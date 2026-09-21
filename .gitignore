@@ -1,0 +1,49 @@
+# ---------------------------------------------------
+# Unreal Engine 5 .gitignore for ProjectWH
+# ---------------------------------------------------
+
+# Visual Studio / Rider files
+.vs/
+.vscode/
+*.sln
+*.suo
+*.xcodeproj
+*.xcworkspace
+.idea/
+
+# Unreal generated folders (rebuilt automatically by the engine)
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vsconfig
+
+# Plugin-local generated folders
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+
+# Auto-generated project files
+*.VC.db
+*.opensdf
+*.sdf
+*.opendb
+*.db
+
+# Compiled source
+*.obj
+*.pdb
+
+# Packaged builds (should never be committed)
+Saved/StagedBuilds/
+Saved/Cooked/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Crash reports / logs
+*.log
+CrashReportClient/
+.claude/settings.local.json
