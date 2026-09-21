@@ -7,6 +7,22 @@ UWHCharacterAttributeSet::UWHCharacterAttributeSet()
 	Health.SetCurrentValue(100.f);
 	MaxHealth.SetBaseValue(100.f);
 	MaxHealth.SetCurrentValue(100.f);
+
+	Mana.SetBaseValue(100.f);
+	Mana.SetCurrentValue(100.f);
+	MaxMana.SetBaseValue(100.f);
+	MaxMana.SetCurrentValue(100.f);
+
+	AttackPower.SetBaseValue(10.f);
+	AttackPower.SetCurrentValue(10.f);
+	Defense.SetBaseValue(5.f);
+	Defense.SetCurrentValue(5.f);
+	AttackSpeed.SetBaseValue(1.f);
+	AttackSpeed.SetCurrentValue(1.f);
+	MoveSpeed.SetBaseValue(600.f);
+	MoveSpeed.SetCurrentValue(600.f);
+	CriticalChance.SetBaseValue(0.05f);
+	CriticalChance.SetCurrentValue(0.05f);
 }
 
 void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -15,6 +31,14 @@ void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Health, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, MaxHealth, COND_None, REPNOTIFY_Always);
+
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Mana, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, MaxMana, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, AttackPower, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Defense, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, AttackSpeed, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, MoveSpeed, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, CriticalChance, COND_OwnerOnly, REPNOTIFY_Always);
 }
 
 void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
@@ -24,6 +48,23 @@ void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attr
 	if (Attribute == GetHealthAttribute())
 	{
 		NewValue = FMath::Clamp(NewValue, 0.f, GetMaxHealth());
+	}
+	else if (Attribute == GetManaAttribute())
+	{
+		NewValue = FMath::Clamp(NewValue, 0.f, GetMaxMana());
+	}
+	else if (Attribute == GetCriticalChanceAttribute())
+	{
+		NewValue = FMath::Clamp(NewValue, 0.f, 1.f);
+	}
+	else if (Attribute == GetAttackSpeedAttribute())
+	{
+		// ADR-002: 공격간격 = 기본간격 / Max(AttackSpeed, 0.1) — 0 나눗셈 방지
+		NewValue = FMath::Max(NewValue, 0.1f);
+	}
+	else if (Attribute == GetAttackPowerAttribute() || Attribute == GetDefenseAttribute() || Attribute == GetMoveSpeedAttribute())
+	{
+		NewValue = FMath::Max(NewValue, 0.f);
 	}
 }
 
@@ -35,4 +76,39 @@ void UWHCharacterAttributeSet::OnRep_Health(const FGameplayAttributeData& OldHea
 void UWHCharacterAttributeSet::OnRep_MaxHealth(const FGameplayAttributeData& OldMaxHealth)
 {
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, MaxHealth, OldMaxHealth);
+}
+
+void UWHCharacterAttributeSet::OnRep_Mana(const FGameplayAttributeData& OldMana)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, Mana, OldMana);
+}
+
+void UWHCharacterAttributeSet::OnRep_MaxMana(const FGameplayAttributeData& OldMaxMana)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, MaxMana, OldMaxMana);
+}
+
+void UWHCharacterAttributeSet::OnRep_AttackPower(const FGameplayAttributeData& OldAttackPower)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, AttackPower, OldAttackPower);
+}
+
+void UWHCharacterAttributeSet::OnRep_Defense(const FGameplayAttributeData& OldDefense)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, Defense, OldDefense);
+}
+
+void UWHCharacterAttributeSet::OnRep_AttackSpeed(const FGameplayAttributeData& OldAttackSpeed)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, AttackSpeed, OldAttackSpeed);
+}
+
+void UWHCharacterAttributeSet::OnRep_MoveSpeed(const FGameplayAttributeData& OldMoveSpeed)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, MoveSpeed, OldMoveSpeed);
+}
+
+void UWHCharacterAttributeSet::OnRep_CriticalChance(const FGameplayAttributeData& OldCriticalChance)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, CriticalChance, OldCriticalChance);
 }
