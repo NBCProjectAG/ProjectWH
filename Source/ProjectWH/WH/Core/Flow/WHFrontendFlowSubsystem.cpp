@@ -4,6 +4,7 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameplayTagsManager.h"
 
+const FName UWHFrontendFlowSubsystem::MainMenuLevelName = TEXT("L_WH_MainMenu");
 const FName UWHFrontendFlowSubsystem::TutorialPracticeLevelName = TEXT("L_WH_TutorialPractice");
 const FName UWHFrontendFlowSubsystem::HubLevelName = TEXT("L_WH_Hub");
 
@@ -52,7 +53,17 @@ void UWHFrontendFlowSubsystem::CompleteTutorialPractice()
 		LocalProgress->SaveProgress();
 	}
 
+	ReturnToHub();
+}
+
+void UWHFrontendFlowSubsystem::ReturnToHub()
+{
 	TravelToLevel(HubLevelName, EWHFrontendPhaseType::Hub);
+}
+
+void UWHFrontendFlowSubsystem::ReturnToMainMenu()
+{
+	TravelToLevel(MainMenuLevelName, EWHFrontendPhaseType::MainMenu);
 }
 
 void UWHFrontendFlowSubsystem::ProceedPastIntro()

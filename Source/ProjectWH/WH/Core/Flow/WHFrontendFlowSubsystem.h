@@ -44,6 +44,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Frontend")
 	void CompleteTutorialPractice();
 
+	// 런 종료(결과창) 후 Hub(마을)로 복귀할 때 호출.
+	UFUNCTION(BlueprintCallable, Category = "Frontend")
+	void ReturnToHub();
+
+	// 인게임 일시정지 메뉴 또는 Hub에서 타이틀(메인메뉴)로 나갈 때 호출.
+	UFUNCTION(BlueprintCallable, Category = "Frontend")
+	void ReturnToMainMenu();
+
 	UFUNCTION(BlueprintPure, Category = "Frontend")
 	EWHFrontendPhaseType GetCurrentPhase() const { return CurrentPhase; }
 
@@ -52,6 +60,7 @@ public:
 
 protected:
 	// TODO: 실제 레벨 에셋이 생기면 이 경로를 맞는 값으로 교체할 것 (Content/WH/Maps/ 하위 예정).
+	static const FName MainMenuLevelName;
 	static const FName TutorialPracticeLevelName;
 	static const FName HubLevelName;
 
