@@ -17,7 +17,8 @@ public class ProjectWH : ModuleRules
 			"GameplayAbilities",
 			"GameplayTags",
 			"GameplayTasks",
-			"GameplayMessageRuntime"
+			"GameplayMessageRuntime",
+			"TransitionScreenCore"
 		});
 	}
 }

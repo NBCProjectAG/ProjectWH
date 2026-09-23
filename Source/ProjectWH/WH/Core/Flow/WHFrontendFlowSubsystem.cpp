@@ -3,6 +3,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameplayTagsManager.h"
+#include "TransitionScreenSubsystem.h"
+#include "TransitionScreenTypes.h"
 
 const FName UWHFrontendFlowSubsystem::MainMenuLevelName = TEXT("L_WH_MainMenu");
 const FName UWHFrontendFlowSubsystem::TutorialPracticeLevelName = TEXT("L_WH_TutorialPractice");
@@ -101,5 +103,26 @@ void UWHFrontendFlowSubsystem::SetPhase(EWHFrontendPhaseType NewPhase)
 void UWHFrontendFlowSubsystem::TravelToLevel(FName LevelName, EWHFrontendPhaseType NewPhase)
 {
 	SetPhase(NewPhase);
-	UGameplayStatics::OpenLevel(this, LevelName);
+
+	if (UTransitionScreenSubsystem* TransitionSubsystem = GetGameInstance()->GetSubsystem<UTransitionScreenSubsystem>())
+	{
+		FTransitionRequest Request;
+		const FString LevelString = LevelName.ToString();
+		if (LevelString.StartsWith(TEXT("/")))
+		{
+			Request.TargetLevel = TSoftObjectPtr<UWorld>(FSoftObjectPath(LevelString));
+		}
+		else
+		{
+			// 패키지 경로를 가정하지 않고 FName 단축 이름을 전달하여 엔진의 기본 맵 탐색 메커니즘을 사용
+			Request.TargetLevelName = LevelName;
+		}
+		Request.bPerformLocalOpenLevel = true;
+		Request.bRequiresPeerSync = false;
+		TransitionSubsystem->RequestTransition(Request);
+	}
+	else
+	{
+		UGameplayStatics::OpenLevel(this, LevelName);
+	}
 }
