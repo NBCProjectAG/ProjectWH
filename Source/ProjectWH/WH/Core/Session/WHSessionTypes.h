@@ -1,0 +1,102 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "FindSessionsCallbackProxy.h"
+#include "WHSessionTypes.generated.h"
+
+/**
+ * @brief 방 생성 시 방장이 지정하는 설정값
+ */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHCreateSessionSettingsStruct
+{
+	GENERATED_BODY()
+
+	FWHCreateSessionSettingsStruct()
+		: RoomName(TEXT(""))
+		, bFriendsOnly(false)
+		, PlayerCount(3)
+	{
+	}
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Session")
+	FString RoomName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Session")
+	bool bFriendsOnly = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Session", meta = (ClampMin = "1", ClampMax = "3"))
+	int32 PlayerCount = 3;
+};
+
+/**
+ * @brief 로비 방 목록 조회 시 표시할 세션 정보 구조체
+ */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHLobbySessionEntryStruct
+{
+	GENERATED_BODY()
+
+	FWHLobbySessionEntryStruct()
+		: RoomName(TEXT(""))
+		, CurrentPlayers(0)
+		, MaxPlayers(3)
+		, MapName(TEXT(""))
+	{
+	}
+
+	/** @brief 방 이름 (다국어 지원) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
+	FString RoomName;
+
+	/** @brief 현재 참가 인원수 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
+	int32 CurrentPlayers = 0;
+
+	/** @brief 최대 방 정원 (1~3인) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
+	int32 MaxPlayers = 3;
+
+	/** @brief 표시용 맵 이름 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
+	FString MapName;
+
+	/** @brief 방 입장 시 JoinSession에 전달할 세션 데이터 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
+	FBlueprintSessionResult SessionResult;
+};
+
+/**
+ * @brief 로비에서 인게임으로 전환 시 플레이어의 슬롯 정보를 보존하기 위한 데이터 구조체 (PvP 팀 요소 제거, 협동 3인용)
+ */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHLobbySavedPlayerDataStruct
+{
+	GENERATED_BODY()
+
+	FWHLobbySavedPlayerDataStruct()
+		: UniqueNetId(TEXT(""))
+		, PlayerName(TEXT(""))
+		, SlotIndex(INDEX_NONE)
+	{
+	}
+
+	FWHLobbySavedPlayerDataStruct(const FString& InUniqueNetId, const FString& InPlayerName, int32 InSlotIndex)
+		: UniqueNetId(InUniqueNetId)
+		, PlayerName(InPlayerName)
+		, SlotIndex(InSlotIndex)
+	{
+	}
+
+	/** @brief 플레이어 고유 Net ID (스팀 CSteamID 등) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Session")
+	FString UniqueNetId;
+
+	/** @brief 플레이어 표시 닉네임 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Session")
+	FString PlayerName;
+
+	/** @brief 플레이어가 점유 중인 슬롯 인덱스 (0~2) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Session")
+	int32 SlotIndex = INDEX_NONE;
+};

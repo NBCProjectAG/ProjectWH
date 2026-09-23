@@ -18,7 +18,10 @@ public class ProjectWH : ModuleRules
 			"GameplayTags",
 			"GameplayTasks",
 			"GameplayMessageRuntime",
-			"TransitionScreenCore"
+			"TransitionScreenCore",
+			"OnlineSubsystem",
+			"OnlineSubsystemUtils",
+			"OnlineSubsystemSteam"
 		});
 	}
 }
