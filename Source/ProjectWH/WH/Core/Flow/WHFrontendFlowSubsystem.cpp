@@ -6,9 +6,9 @@
 #include "TransitionScreenSubsystem.h"
 #include "TransitionScreenTypes.h"
 
-const FName UWHFrontendFlowSubsystem::MainMenuLevelName = TEXT("L_WH_MainMenu");
-const FName UWHFrontendFlowSubsystem::TutorialPracticeLevelName = TEXT("L_WH_TutorialPractice");
-const FName UWHFrontendFlowSubsystem::HubLevelName = TEXT("L_WH_Hub");
+const FName UWHFrontendFlowSubsystem::MainMenuLevelName = TEXT("L_MainMenu");
+const FName UWHFrontendFlowSubsystem::TutorialPracticeLevelName = TEXT("L_Tutorial");
+const FName UWHFrontendFlowSubsystem::HubLevelName = TEXT("L_Hub");
 
 void UWHFrontendFlowSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {

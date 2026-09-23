@@ -17,7 +17,7 @@
 - **파일명 규칙**: 파일명에는 `A`나 `U` 접두사를 붙이지 않고 `WH`로 시작 (`WHGameMode.h`, `WHCharacter.h` 등).
 - Public/Private 분리 없이 직관적인 도메인 폴더 구조 유지.
 - 에셋 네이밍은 Epic 프리픽스 준수 (`BP_`, `WBP_`, `GA_`, `GE_`, `AS_`, `SM_`, `SK_`, `M_`, `NS_`, `IA_`, `IMC_`, `A_`, `ABP_`, `DT_`, `DA_`, `L_`).
-- 자세한 내용은 [README.md](README.md) 참고.
+- 자세한 내용은 README.md 참고.
 
 ## 폴더 구조
 

@@ -64,13 +64,13 @@ public:
 	void EndSession();
 
 	/**
-	 * @brief 세션을 정리하고 Hub 레벨(L_WH_Hub)로 이동합니다.
+	 * @brief 세션을 정리하고 Hub 레벨(L_Hub)로 이동합니다.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "WH|Session")
 	void ReturnToHub();
 
 	/**
-	 * @brief 세션을 정리하고 메인 메뉴 레벨(L_WH_MainMenu)로 이동합니다.
+	 * @brief 세션을 정리하고 메인 메뉴 레벨(L_MainMenu)로 이동합니다.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "WH|Session")
 	void ReturnToMainMenu();

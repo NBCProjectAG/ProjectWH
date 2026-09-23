@@ -18,8 +18,8 @@
 #include "../Flow/WHFrontendFlowSubsystem.h"
 
 const FName UWHSessionSubsystem::LobbyLevelName(TEXT("/Game/WH/Maps/L_Lobby"));
-const FName UWHSessionSubsystem::HubLevelName(TEXT("L_WH_Hub"));
-const FName UWHSessionSubsystem::MainMenuLevelName(TEXT("L_WH_MainMenu"));
+const FName UWHSessionSubsystem::HubLevelName(TEXT("L_Hub"));
+const FName UWHSessionSubsystem::MainMenuLevelName(TEXT("L_MainMenu"));
 
 UWHSessionSubsystem::UWHSessionSubsystem()
 {

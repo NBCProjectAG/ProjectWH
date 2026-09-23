@@ -5,7 +5,7 @@
 
 /**
  * EWHTutorialStepType
- * Steps for the solo practice tutorial level (L_WH_TutorialPractice).
+ * Steps for the solo practice tutorial level (L_Tutorial).
  * Evaluated linearly in local solo environment.
  */
 UENUM(BlueprintType)

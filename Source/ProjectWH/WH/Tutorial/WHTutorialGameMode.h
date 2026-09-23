@@ -9,7 +9,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FWHOnTutorialStepChangedDelegate, E
 
 /**
  * AWHTutorialGameMode
- * Lightweight single-player GameMode for the solo practice tutorial level (L_WH_TutorialPractice).
+ * Lightweight single-player GameMode for the solo practice tutorial level (L_Tutorial).
  * Manages the linear progression of tutorial training steps (Move -> Attack -> Dodge -> Parry -> Portal).
  * No replication: purely client-local progression before matchmaking opens.
  */
