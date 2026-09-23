@@ -1,5 +1,6 @@
 #include "WHCharacterAttributeSet.h"
 #include "Net/UnrealNetwork.h"
+#include "GameplayEffectExtension.h"
 
 UWHCharacterAttributeSet::UWHCharacterAttributeSet()
 {
@@ -111,4 +112,14 @@ void UWHCharacterAttributeSet::OnRep_MoveSpeed(const FGameplayAttributeData& Old
 void UWHCharacterAttributeSet::OnRep_CriticalChance(const FGameplayAttributeData& OldCriticalChance)
 {
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, CriticalChance, OldCriticalChance);
+}
+
+void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
+{
+	Super::PostGameplayEffectExecute(Data);
+
+	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
+	{
+		SetHealth(FMath::Clamp(GetHealth(), 0.f, GetMaxHealth()));
+	}
 }
