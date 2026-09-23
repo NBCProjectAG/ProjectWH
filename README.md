@@ -47,7 +47,13 @@ Unreal Engine 5.7, C++ + Blueprint, GAS, GMR
 | Animation Blueprint | `ABP_` | `ABP_Wizard01` |
 | DataTable | `DT_` | `DT_MonsterStats` |
 | DataAsset | `DA_` | `DA_HealthPotion` |
-| Level/Map | `L_` | `L_Floor_Duel` |
+| Level/Map | `L_` | `L_MainMenu`, `L_Tutorial`, `L_Hub`, `L_Lobby` |
+
+* **표준 레벨 규약**:
+  - `L_MainMenu`: 타이틀 화면 (게임 시작, 옵션, 크레딧)
+  - `L_Tutorial`: 신규 유저 필수 조작 실습 솔로 레벨 (이동, 기본 공격, 저스트 회피, 패링)
+  - `L_Hub`: 메인 마을/전초기지 (솔로 인스턴스, 정비 및 상점)
+  - `L_Lobby`: 1~3인 파티 세션 대기실 (호스트 리슨서버, 전원 레디 시 데디서버 출발)
 
 * **접두사가 겹칠 때**: 접두사가 겹쳐도 실제 쓰이는 프로퍼티 타입(노출 범위)까지 겹치는 경우는 거의 없어서 큰 문제는 안 됨. 다만 두 애셋이 같은 계열(예: 둘 다 3D 메시)이라 혼동 위험이 크면, 풀네임에서 처음 갈라지는 지점을 반영해 한쪽 접두사를 확장한다 (예: `SM_`/`SK_`는 Epic 표준이라 그대로, 새로운 충돌이 생기면 이 방식으로 해결).
 
@@ -72,7 +78,7 @@ Source/ProjectWH/
     └── UI/               # UIManagerSubsystem, ViewModels, Widgets
 
 Content/WH/
-├── Maps/                 # 레벨 (.umap) — L_ 프리픽스
+├── Maps/                 # 레벨 (.umap) — L_MainMenu, L_Tutorial, L_Hub, L_Lobby
 │   └── Sandbox/          # 개인별 테스트 샌드박스 맵
 ├── AbilitySystem/
 ├── Characters/

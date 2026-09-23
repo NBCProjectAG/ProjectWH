@@ -1,0 +1,907 @@
+/**
+ * @file WHSessionSubsystem.cpp
+ * @brief UWHSessionSubsystem 구현부
+ */
+
+#include "WHSessionSubsystem.h"
+#include "OnlineSubsystem.h"
+#include "OnlineSessionSettings.h"
+#include "Online/OnlineSessionNames.h"
+#include "Interfaces/OnlineIdentityInterface.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/Base64.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "Engine/GameInstance.h"
+#include "../Flow/WHFrontendFlowSubsystem.h"
+
+const FName UWHSessionSubsystem::LobbyLevelName(TEXT("/Game/WH/Maps/L_Lobby"));
+const FName UWHSessionSubsystem::HubLevelName(TEXT("L_Hub"));
+const FName UWHSessionSubsystem::MainMenuLevelName(TEXT("L_MainMenu"));
+
+UWHSessionSubsystem::UWHSessionSubsystem()
+{
+}
+
+void UWHSessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	IOnlineSubsystem* Subsystem = IOnlineSubsystem::Get();
+	if (Subsystem)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] OnlineSubsystem initialized (%s)"), *Subsystem->GetSubsystemName().ToString());
+		SessionInterface = Subsystem->GetSessionInterface();
+		if (SessionInterface.IsValid())
+		{
+			CreateSessionCompleteDelegateHandle = SessionInterface->AddOnCreateSessionCompleteDelegate_Handle(
+				FOnCreateSessionCompleteDelegate::CreateUObject(this, &UWHSessionSubsystem::HandleCreateSessionComplete)
+			);
+			JoinSessionCompleteDelegateHandle = SessionInterface->AddOnJoinSessionCompleteDelegate_Handle(
+				FOnJoinSessionCompleteDelegate::CreateUObject(this, &UWHSessionSubsystem::HandleJoinSessionComplete)
+			);
+			DestroySessionCompleteDelegateHandle = SessionInterface->AddOnDestroySessionCompleteDelegate_Handle(
+				FOnDestroySessionCompleteDelegate::CreateUObject(this, &UWHSessionSubsystem::HandleDestroySessionComplete)
+			);
+			FindSessionsCompleteDelegateHandle = SessionInterface->AddOnFindSessionsCompleteDelegate_Handle(
+				FOnFindSessionsCompleteDelegate::CreateUObject(this, &UWHSessionSubsystem::HandleFindSessionsComplete)
+			);
+			SessionUserInviteAcceptedDelegateHandle = SessionInterface->AddOnSessionUserInviteAcceptedDelegate_Handle(
+				FOnSessionUserInviteAcceptedDelegate::CreateUObject(this, &UWHSessionSubsystem::HandleSessionUserInviteAccepted)
+			);
+			UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Successfully bound OnlineSession delegates"));
+		}
+		else
+		{
+			UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] Initialize Failed: SessionInterface is null!"));
+		}
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] Initialize Failed: OnlineSubsystem::Get() returned null!"));
+	}
+
+	if (GEngine)
+	{
+		NetworkFailureDelegateHandle = GEngine->OnNetworkFailure().AddUObject(this, &UWHSessionSubsystem::HandleNetworkFailure);
+		TravelFailureDelegateHandle = GEngine->OnTravelFailure().AddUObject(this, &UWHSessionSubsystem::HandleTravelFailure);
+	}
+}
+
+void UWHSessionSubsystem::Deinitialize()
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Deinitializing WHSessionSubsystem..."));
+
+	if (GEngine)
+	{
+		if (NetworkFailureDelegateHandle.IsValid())
+		{
+			GEngine->OnNetworkFailure().Remove(NetworkFailureDelegateHandle);
+			NetworkFailureDelegateHandle.Reset();
+		}
+		if (TravelFailureDelegateHandle.IsValid())
+		{
+			GEngine->OnTravelFailure().Remove(TravelFailureDelegateHandle);
+			TravelFailureDelegateHandle.Reset();
+		}
+	}
+
+	if (SessionInterface.IsValid())
+	{
+		SessionInterface->ClearOnCreateSessionCompleteDelegate_Handle(CreateSessionCompleteDelegateHandle);
+		SessionInterface->ClearOnJoinSessionCompleteDelegate_Handle(JoinSessionCompleteDelegateHandle);
+		SessionInterface->ClearOnDestroySessionCompleteDelegate_Handle(DestroySessionCompleteDelegateHandle);
+		SessionInterface->ClearOnFindSessionsCompleteDelegate_Handle(FindSessionsCompleteDelegateHandle);
+		SessionInterface->ClearOnSessionUserInviteAcceptedDelegate_Handle(SessionUserInviteAcceptedDelegateHandle);
+	}
+
+	ClearSavedLobbyData();
+	Super::Deinitialize();
+}
+
+void UWHSessionSubsystem::CreateSession(const int32 NumPublicConnections, const bool bIsLANMatch)
+{
+	FWHCreateSessionSettingsStruct CreateSettings;
+	CreateSettings.PlayerCount = FMath::Clamp(NumPublicConnections, 1, 3);
+	CreateSession(CreateSettings, bIsLANMatch);
+}
+
+void UWHSessionSubsystem::CreateSession(const FWHCreateSessionSettingsStruct& Settings, const bool bIsLANMatch)
+{
+	FWHCreateSessionSettingsStruct CreateSettings = Settings;
+	CreateSettings.RoomName = CreateSettings.RoomName.TrimStartAndEnd();
+	CreateSettings.PlayerCount = FMath::Clamp(CreateSettings.PlayerCount, 1, 3);
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[WHSessionSubsystem] CreateSession requested: RoomName='%s', PlayerCount=%d, FriendsOnly=%s, bIsLANMatch=%s"),
+		*CreateSettings.RoomName,
+		CreateSettings.PlayerCount,
+		CreateSettings.bFriendsOnly ? TEXT("TRUE") : TEXT("FALSE"),
+		bIsLANMatch ? TEXT("TRUE") : TEXT("FALSE"));
+
+	ExpectedPlayerCount = CreateSettings.PlayerCount;
+	bSessionTerminationNotified = false;
+	bIsJoiningSession = false;
+	PendingJoinFailureMessage = FText::GetEmpty();
+
+	if (!SessionInterface.IsValid())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] CreateSession Failed: SessionInterface is invalid"));
+		OnCreateSessionComplete.Broadcast(false);
+		return;
+	}
+
+	FNamedOnlineSession* ExistingSession = SessionInterface->GetNamedSession(NAME_GameSession);
+	if (ExistingSession)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Existing session found. Destroying before creating new session..."));
+		SessionInterface->DestroySession(NAME_GameSession);
+	}
+
+	LastSessionSettings = MakeShareable(new FOnlineSessionSettings());
+	LastSessionSettings->bIsLANMatch = bIsLANMatch;
+	LastSessionSettings->NumPublicConnections = CreateSettings.PlayerCount;
+	LastSessionSettings->bAllowJoinInProgress = true;
+	LastSessionSettings->bAllowInvites = true;
+	LastSessionSettings->bShouldAdvertise = true;
+	LastSessionSettings->bUsesPresence = true;
+	LastSessionSettings->bAllowJoinViaPresence = true;
+	LastSessionSettings->bAllowJoinViaPresenceFriendsOnly = CreateSettings.bFriendsOnly;
+	LastSessionSettings->bUseLobbiesIfAvailable = true;
+
+	// 스팀 OSS ANSI_TO_TCHAR 문제로 인한 한글 깨짐 방지를 위해 Base64 인코딩 적용
+	const FString AdvertisedRoomName = CreateSettings.RoomName.IsEmpty()
+		? TEXT("")
+		: FString::Printf(TEXT("B64:%s"), *FBase64::Encode(CreateSettings.RoomName));
+	LastSessionSettings->Set(FName(TEXT("RoomName")), AdvertisedRoomName, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+	LastSessionSettings->Set(FName(TEXT("FriendsOnly")), CreateSettings.bFriendsOnly, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+	LastSessionSettings->Set(FName(TEXT("ProjectName")), FString(TEXT("ProjectWH")), EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+
+	ULocalPlayer* LocalPlayer = GetGameInstance()->GetFirstGamePlayer();
+	if (!LocalPlayer)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] CreateSession Failed: LocalPlayer is null"));
+		OnCreateSessionComplete.Broadcast(false);
+		return;
+	}
+
+	const bool bSuccess = SessionInterface->CreateSession(LocalPlayer->GetControllerId(), NAME_GameSession, *LastSessionSettings);
+	if (!bSuccess)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] CreateSession returned false immediately"));
+		OnCreateSessionComplete.Broadcast(false);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] CreateSession request dispatched to OnlineSubsystem"));
+	}
+}
+
+void UWHSessionSubsystem::NotifyJoinFailure(const FText& FailMessage, const FString& DebugReason)
+{
+	UE_LOG(LogTemp, Warning, TEXT("[WHSessionSubsystem] Join Failed: %s"), *DebugReason);
+
+	bIsJoiningSession = false;
+	ShowToastNotification(FailMessage);
+	PendingJoinFailureMessage = FailMessage;
+
+	OnJoinFailed.Broadcast(FailMessage);
+	OnJoinSessionComplete.Broadcast(false, FString());
+}
+
+void UWHSessionSubsystem::JoinSession(const FBlueprintSessionResult& SessionResult)
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] JoinSession requested"));
+
+	bSessionTerminationNotified = false;
+	PendingJoinFailureMessage = FText::GetEmpty();
+
+	// 1. 유효하지 않은 세션 결과 사전 검증
+	if (!SessionResult.OnlineResult.IsValid())
+	{
+		NotifyJoinFailure(NSLOCTEXT("WHSession", "SessionNotFound", "세션을 찾을 수 없습니다."), TEXT("SessionResult is invalid"));
+		return;
+	}
+
+	// 2. 세션 정원 사전 검증 (만석 차단)
+	if (SessionResult.OnlineResult.Session.NumOpenPublicConnections <= 0)
+	{
+		NotifyJoinFailure(NSLOCTEXT("WHSession", "SessionFull", "방이 만석입니다."),
+			FString::Printf(TEXT("Session is full (OpenConnections=%d)"), SessionResult.OnlineResult.Session.NumOpenPublicConnections));
+		return;
+	}
+
+	bIsJoiningSession = true;
+
+	// 세션 정보 캐싱 (재접속 지원)
+	CacheSessionResult(SessionResult);
+
+	if (!SessionInterface.IsValid())
+	{
+		NotifyJoinFailure(NSLOCTEXT("WHSession", "SessionNotFound", "세션 인터페이스가 유효하지 않습니다."), TEXT("SessionInterface is invalid"));
+		return;
+	}
+
+	ULocalPlayer* LocalPlayer = GetGameInstance()->GetFirstGamePlayer();
+	if (!LocalPlayer)
+	{
+		NotifyJoinFailure(NSLOCTEXT("WHSession", "SessionNotFound", "로컬 플레이어를 찾을 수 없습니다."), TEXT("LocalPlayer is null"));
+		return;
+	}
+
+	// 기존 세션이 있다면 먼저 파괴 후 안전하게 참가
+	FNamedOnlineSession* ExistingSession = SessionInterface->GetNamedSession(NAME_GameSession);
+	if (ExistingSession)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Existing session found before Join. Destroying old session first..."));
+		PendingSessionToJoin = SessionResult;
+		bJoiningPendingSessionAfterDestroy = true;
+		SessionInterface->DestroySession(NAME_GameSession);
+		return;
+	}
+
+	const bool bSuccess = SessionInterface->JoinSession(LocalPlayer->GetControllerId(), NAME_GameSession, SessionResult.OnlineResult);
+	if (!bSuccess)
+	{
+		NotifyJoinFailure(NSLOCTEXT("WHSession", "SessionNotFound", "세션 참가 요청에 실패했습니다."), TEXT("JoinSession returned false immediately"));
+	}
+	else
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] JoinSession request dispatched to OnlineSubsystem"));
+	}
+}
+
+void UWHSessionSubsystem::FindSessions(const int32 MaxSearchResults)
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] FindSessions requested (MaxResults: %d)"), MaxSearchResults);
+
+	if (!SessionInterface.IsValid())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] FindSessions Failed: SessionInterface is invalid"));
+		OnFindSessionsComplete.Broadcast(false, TArray<FWHLobbySessionEntryStruct>());
+		return;
+	}
+
+	if (bFindSessionsInProgress)
+	{
+		UE_LOG(LogTemp, Verbose, TEXT("[WHSessionSubsystem] FindSessions skipped: search already in progress"));
+		return;
+	}
+
+	bFindSessionsInProgress = true;
+	LastSessionSearch = MakeShareable(new FOnlineSessionSearch());
+	LastSessionSearch->MaxSearchResults = FMath::Clamp(MaxSearchResults, 1, 100);
+	LastSessionSearch->bIsLanQuery = false;
+	LastSessionSearch->QuerySettings.Set(SEARCH_LOBBIES, true, EOnlineComparisonOp::Equals);
+
+	ULocalPlayer* LocalPlayer = GetGameInstance()->GetFirstGamePlayer();
+	if (!LocalPlayer)
+	{
+		bFindSessionsInProgress = false;
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] FindSessions Failed: LocalPlayer is null"));
+		OnFindSessionsComplete.Broadcast(false, TArray<FWHLobbySessionEntryStruct>());
+		return;
+	}
+
+	const bool bSuccess = SessionInterface->FindSessions(LocalPlayer->GetControllerId(), LastSessionSearch.ToSharedRef());
+	if (!bSuccess)
+	{
+		bFindSessionsInProgress = false;
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] FindSessions returned false immediately"));
+		OnFindSessionsComplete.Broadcast(false, TArray<FWHLobbySessionEntryStruct>());
+	}
+	else
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] FindSessions request dispatched to OnlineSubsystem"));
+	}
+}
+
+void UWHSessionSubsystem::DestroySession()
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] DestroySession requested"));
+
+	if (!SessionInterface.IsValid())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] DestroySession Failed: SessionInterface is invalid"));
+		OnDestroySessionComplete.Broadcast(false);
+		if (PendingReturnDestination == EWHPendingReturnDestination::Hub)
+		{
+			PerformReturnToHub();
+		}
+		else if (PendingReturnDestination == EWHPendingReturnDestination::MainMenu)
+		{
+			PerformReturnToMainMenu();
+		}
+		return;
+	}
+
+	const bool bSuccess = SessionInterface->DestroySession(NAME_GameSession);
+	if (!bSuccess)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] DestroySession returned false immediately"));
+		OnDestroySessionComplete.Broadcast(false);
+		if (PendingReturnDestination == EWHPendingReturnDestination::Hub)
+		{
+			PerformReturnToHub();
+		}
+		else if (PendingReturnDestination == EWHPendingReturnDestination::MainMenu)
+		{
+			PerformReturnToMainMenu();
+		}
+	}
+}
+
+void UWHSessionSubsystem::EndSession()
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] EndSession requested by Host"));
+	BroadcastSessionTerminatedToClients(TEXT("Host has ended the session."));
+	ReturnToHub();
+}
+
+void UWHSessionSubsystem::ReturnToHub()
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] ReturnToHub requested"));
+	PendingReturnDestination = EWHPendingReturnDestination::Hub;
+
+	if (SessionInterface.IsValid() && SessionInterface->GetNamedSession(NAME_GameSession))
+	{
+		DestroySession();
+	}
+	else
+	{
+		PerformReturnToHub();
+	}
+}
+
+void UWHSessionSubsystem::ReturnToMainMenu()
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] ReturnToMainMenu requested"));
+	PendingReturnDestination = EWHPendingReturnDestination::MainMenu;
+
+	if (SessionInterface.IsValid() && SessionInterface->GetNamedSession(NAME_GameSession))
+	{
+		DestroySession();
+	}
+	else
+	{
+		PerformReturnToMainMenu();
+	}
+}
+
+void UWHSessionSubsystem::PerformReturnToHub()
+{
+	PendingReturnDestination = EWHPendingReturnDestination::None;
+	bSessionTerminationNotified = false;
+	bIsJoiningSession = false;
+
+	UWorld* World = GetWorld();
+	const FString CurrentMapName = World ? World->GetMapName() : FString();
+
+	if (CurrentMapName.Contains(HubLevelName.ToString()))
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Already in Hub level (%s)."), *CurrentMapName);
+		return;
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Opening Hub level: %s"), *HubLevelName.ToString());
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UWHFrontendFlowSubsystem* FrontendFlow = GI->GetSubsystem<UWHFrontendFlowSubsystem>())
+		{
+			FrontendFlow->ReturnToHub();
+			return;
+		}
+	}
+
+	if (World)
+	{
+		UGameplayStatics::OpenLevel(World, HubLevelName);
+	}
+	else
+	{
+		UGameplayStatics::OpenLevel(this, HubLevelName);
+	}
+}
+
+void UWHSessionSubsystem::PerformReturnToMainMenu()
+{
+	PendingReturnDestination = EWHPendingReturnDestination::None;
+	bSessionTerminationNotified = false;
+	bIsJoiningSession = false;
+
+	UWorld* World = GetWorld();
+	const FString CurrentMapName = World ? World->GetMapName() : FString();
+
+	if (CurrentMapName.Contains(MainMenuLevelName.ToString()))
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Already in MainMenu level (%s)."), *CurrentMapName);
+		return;
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Opening MainMenu level: %s"), *MainMenuLevelName.ToString());
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UWHFrontendFlowSubsystem* FrontendFlow = GI->GetSubsystem<UWHFrontendFlowSubsystem>())
+		{
+			FrontendFlow->ReturnToMainMenu();
+			return;
+		}
+	}
+
+	if (World)
+	{
+		UGameplayStatics::OpenLevel(World, MainMenuLevelName);
+	}
+	else
+	{
+		UGameplayStatics::OpenLevel(this, MainMenuLevelName);
+	}
+}
+
+void UWHSessionSubsystem::NotifySessionTerminatedByHost(const FString& Reason)
+{
+	if (bSessionTerminationNotified)
+	{
+		UE_LOG(LogTemp, Verbose, TEXT("[WHSessionSubsystem] NotifySessionTerminatedByHost skipped: Already notified (Reason: %s)"), *Reason);
+		return;
+	}
+	bSessionTerminationNotified = true;
+
+	UE_LOG(LogTemp, Warning, TEXT("[WHSessionSubsystem] NotifySessionTerminatedByHost: %s"), *Reason);
+	OnSessionTerminatedByHost.Broadcast(Reason);
+
+	if (PendingJoinFailureMessage.IsEmpty())
+	{
+		PendingJoinFailureMessage = FText::FromString(Reason);
+	}
+
+	ReturnToHub();
+}
+
+void UWHSessionSubsystem::BroadcastSessionTerminatedToClients(const FString& Reason)
+{
+	UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_Client)
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Host ended session. Reason: %s"), *Reason);
+
+	// TODO(WH-Lobby): AWHPlayerController 및 로비 RPC 도입 시, 원격 클라이언트에게 Client_NotifySessionTerminated(Reason) RPC를 전송할 것.
+	// 이를 통해 클라이언트가 단순 네트워크 단절(NetworkFailure)로 처리되지 않고 "방장에 의한 정상 세션 종료" UI 알림을 받은 뒤 Hub로 복귀하도록 처리.
+}
+
+void UWHSessionSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)
+{
+	const FWorldContext* Context = nullptr;
+	if (GEngine)
+	{
+		Context = World ? GEngine->GetWorldContextFromWorld(World)
+						: GEngine->GetWorldContextFromPendingNetGameNetDriver(NetDriver);
+	}
+
+	if (Context)
+	{
+		if (Context->OwningGameInstance != GetGameInstance())
+		{
+			return;
+		}
+	}
+	else if (World && World != GetWorld())
+	{
+		return;
+	}
+
+	// 방장(서버)은 클라이언트용 연결 끊김 처리 대상이 아님
+	if (World && World->GetNetMode() != NM_Client)
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[WHSessionSubsystem] HandleNetworkFailure: Type=%d, Error='%s'"),
+		static_cast<int32>(FailureType), *ErrorString);
+
+	const bool bIsLobbyFull = ErrorString.Contains(TEXT("Lobby.Full"));
+
+	// 1. 정원 초과이거나 세션 연결 시도 중 발생한 네트워크 실패
+	if (bIsLobbyFull || bIsJoiningSession || FailureType == ENetworkFailure::PendingConnectionFailure)
+	{
+		const FText FailMessage = bIsLobbyFull
+			? NSLOCTEXT("WHSession", "SessionFull", "방이 만석입니다.")
+			: NSLOCTEXT("WHSession", "ConnectionFailed", "세션 연결에 실패했습니다.");
+
+		NotifyJoinFailure(FailMessage, ErrorString);
+		ReturnToHub();
+		return;
+	}
+
+	// 2. 이미 참가 실패 메시지가 설정되어 있다면 덮어쓰지 않음
+	if (!PendingJoinFailureMessage.IsEmpty())
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] HandleNetworkFailure: Already handled pending failure message '%s'."),
+			*PendingJoinFailureMessage.ToString());
+		return;
+	}
+
+	// 3. 정상 접속해 있던 상태에서 방장과의 연결이 끊겼을 때
+	const FText HostLostMessage = NSLOCTEXT("WHSession", "HostLost", "방장과의 연결이 끊어졌습니다.");
+	PendingJoinFailureMessage = HostLostMessage;
+	NotifySessionTerminatedByHost(HostLostMessage.ToString());
+}
+
+void UWHSessionSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString)
+{
+	const FWorldContext* Context = GEngine && World ? GEngine->GetWorldContextFromWorld(World) : nullptr;
+	if (Context)
+	{
+		if (Context->OwningGameInstance != GetGameInstance())
+		{
+			return;
+		}
+	}
+	else if (World && World != GetWorld())
+	{
+		return;
+	}
+
+	if (World && World->GetNetMode() != NM_Client)
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("[WHSessionSubsystem] HandleTravelFailure: Type=%d, Error='%s'"),
+		static_cast<int32>(FailureType), *ErrorString);
+
+	if (bIsJoiningSession)
+	{
+		const bool bIsLobbyFull = ErrorString.Contains(TEXT("Lobby.Full"));
+		const FText FailMessage = bIsLobbyFull
+			? NSLOCTEXT("WHSession", "SessionFull", "방이 만석입니다.")
+			: NSLOCTEXT("WHSession", "TravelFailed", "방으로 이동하는 도중 문제가 발생했습니다.");
+
+		NotifyJoinFailure(FailMessage, ErrorString);
+	}
+}
+
+bool UWHSessionSubsystem::SendSessionInviteToFriend(const FString& FriendUniqueNetIdStr)
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] SendSessionInviteToFriend: FriendNetId='%s'"), *FriendUniqueNetIdStr);
+
+	if (!SessionInterface.IsValid())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] SendSessionInviteToFriend Failed: SessionInterface is invalid"));
+		return false;
+	}
+
+	FNamedOnlineSession* Session = SessionInterface->GetNamedSession(NAME_GameSession);
+	if (Session && Session->NumOpenPublicConnections <= 0)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHSessionSubsystem] SendSessionInviteToFriend Rejected: No open connections remaining in session!"));
+		return false;
+	}
+
+	ULocalPlayer* LocalPlayer = GetGameInstance()->GetFirstGamePlayer();
+	if (!LocalPlayer)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] SendSessionInviteToFriend Failed: LocalPlayer is null"));
+		return false;
+	}
+
+	IOnlineSubsystem* Subsystem = IOnlineSubsystem::Get();
+	if (!Subsystem)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] SendSessionInviteToFriend Failed: OnlineSubsystem is null"));
+		return false;
+	}
+
+	IOnlineIdentityPtr IdentityInterface = Subsystem->GetIdentityInterface();
+	if (!IdentityInterface.IsValid())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] SendSessionInviteToFriend Failed: IdentityInterface is invalid"));
+		return false;
+	}
+
+	FUniqueNetIdPtr FriendNetId = IdentityInterface->CreateUniquePlayerId(FriendUniqueNetIdStr);
+	if (!FriendNetId.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHSessionSubsystem] SendSessionInviteToFriend Failed: Invalid FriendNetId '%s'"), *FriendUniqueNetIdStr);
+		return false;
+	}
+
+	const bool bSuccess = SessionInterface->SendSessionInviteToFriend(LocalPlayer->GetControllerId(), NAME_GameSession, *FriendNetId);
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] SendSessionInviteToFriend result: %s"), bSuccess ? TEXT("TRUE") : TEXT("FALSE"));
+	return bSuccess;
+}
+
+void UWHSessionSubsystem::HandleCreateSessionComplete(FName SessionName, bool bWasSuccessful)
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] HandleCreateSessionComplete - Session: %s, Success: %s"),
+		*SessionName.ToString(), bWasSuccessful ? TEXT("TRUE") : TEXT("FALSE"));
+
+	if (bWasSuccessful)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			const FString LobbyURL = FString::Printf(TEXT("%s?listen"), *LobbyLevelName.ToString());
+			UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Host ServerTravel to Lobby level: %s"), *LobbyURL);
+			World->ServerTravel(LobbyURL);
+		}
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] CreateSession failed on OnlineSubsystem"));
+	}
+
+	OnCreateSessionComplete.Broadcast(bWasSuccessful);
+}
+
+void UWHSessionSubsystem::HandleJoinSessionComplete(FName SessionName, EOnJoinSessionCompleteResult::Type Result)
+{
+	FString ConnectString;
+	const bool bSuccess = (Result == EOnJoinSessionCompleteResult::Success);
+
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] HandleJoinSessionComplete - Session: %s, Result: %d (Success: %s)"),
+		*SessionName.ToString(), static_cast<int32>(Result), bSuccess ? TEXT("TRUE") : TEXT("FALSE"));
+
+	if (bSuccess && SessionInterface.IsValid())
+	{
+		if (SessionInterface->GetResolvedConnectString(SessionName, ConnectString))
+		{
+			if (APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController())
+			{
+				UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Join Session Success! ClientTravel to: %s"), *ConnectString);
+				PC->ClientTravel(ConnectString, ETravelType::TRAVEL_Absolute);
+			}
+			OnJoinSessionComplete.Broadcast(true, ConnectString);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] GetResolvedConnectString failed for session %s"), *SessionName.ToString());
+			NotifyJoinFailure(NSLOCTEXT("WHSession", "ConnectFailed", "연결 주소를 가져오지 못했습니다."), TEXT("GetResolvedConnectString failed"));
+		}
+	}
+	else
+	{
+		const FText FailMessage = (Result == EOnJoinSessionCompleteResult::SessionIsFull)
+			? NSLOCTEXT("WHSession", "SessionFull", "방이 만석입니다.")
+			: NSLOCTEXT("WHSession", "JoinFailed", "세션 참가에 실패했습니다.");
+
+		NotifyJoinFailure(FailMessage, FString::Printf(TEXT("OnlineSubsystem Join failed: %d"), static_cast<int32>(Result)));
+	}
+}
+
+void UWHSessionSubsystem::HandleDestroySessionComplete(FName SessionName, bool bWasSuccessful)
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] HandleDestroySessionComplete - Session: %s, Success: %s"),
+		*SessionName.ToString(), bWasSuccessful ? TEXT("TRUE") : TEXT("FALSE"));
+
+	if (bJoiningPendingSessionAfterDestroy)
+	{
+		bJoiningPendingSessionAfterDestroy = false;
+		UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Old session destroyed. Now joining pending session..."));
+		JoinSession(PendingSessionToJoin);
+		return;
+	}
+
+	OnDestroySessionComplete.Broadcast(bWasSuccessful);
+
+	if (PendingReturnDestination == EWHPendingReturnDestination::Hub)
+	{
+		PerformReturnToHub();
+		return;
+	}
+	else if (PendingReturnDestination == EWHPendingReturnDestination::MainMenu)
+	{
+		PerformReturnToMainMenu();
+		return;
+	}
+}
+
+void UWHSessionSubsystem::HandleFindSessionsComplete(const bool bWasSuccessful)
+{
+	bFindSessionsInProgress = false;
+
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] HandleFindSessionsComplete - Success: %s"),
+		bWasSuccessful ? TEXT("TRUE") : TEXT("FALSE"));
+
+	TArray<FWHLobbySessionEntryStruct> Entries;
+
+	if (bWasSuccessful && LastSessionSearch.IsValid())
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Search completed. Found %d raw session results."),
+			LastSessionSearch->SearchResults.Num());
+
+		for (const FOnlineSessionSearchResult& Result : LastSessionSearch->SearchResults)
+		{
+			if (!Result.IsValid())
+			{
+				continue;
+			}
+
+			// 0. 프로젝트 식별 태그 확인 (Spacewar 480 환경에서 다른 프로젝트 세션 필터링)
+			FString ProjectName;
+			if (!Result.Session.SessionSettings.Get(FName(TEXT("ProjectName")), ProjectName) || ProjectName != TEXT("ProjectWH"))
+			{
+				continue;
+			}
+
+			// 1. 친구 전용 방인지 확인
+			bool bFriendsOnly = false;
+			Result.Session.SessionSettings.Get(FName(TEXT("FriendsOnly")), bFriendsOnly);
+			if (bFriendsOnly)
+			{
+				UE_LOG(LogTemp, Verbose, TEXT("[WHSessionSubsystem] Skipping session '%s': Friends-only"), *Result.GetSessionIdStr());
+				continue;
+			}
+
+			FWHLobbySessionEntryStruct Entry;
+
+			// 2. 방 이름 추출 (Base64 디코딩 복원)
+			FString ExtractedRoomName;
+			if (Result.Session.SessionSettings.Get(FName(TEXT("RoomName")), ExtractedRoomName) && !ExtractedRoomName.IsEmpty())
+			{
+				if (ExtractedRoomName.StartsWith(TEXT("B64:")))
+				{
+					FString DecodedRoomName;
+					if (FBase64::Decode(ExtractedRoomName.RightChop(4), DecodedRoomName))
+					{
+						ExtractedRoomName = DecodedRoomName;
+					}
+				}
+				Entry.RoomName = ExtractedRoomName;
+			}
+			else
+			{
+				Entry.RoomName = Result.Session.OwningUserName.IsEmpty()
+					? TEXT("Party Room")
+					: FString::Printf(TEXT("%s's Party"), *Result.Session.OwningUserName);
+			}
+
+			// 3. 맵 이름 추출
+			FString ExtractedMapName;
+			if (Result.Session.SessionSettings.Get(FName(TEXT("MapName")), ExtractedMapName))
+			{
+				Entry.MapName = ExtractedMapName;
+			}
+
+			// 4. 인원수 계산
+			Entry.MaxPlayers = Result.Session.SessionSettings.NumPublicConnections;
+			Entry.CurrentPlayers = Entry.MaxPlayers - Result.Session.NumOpenPublicConnections;
+			Entry.CurrentPlayers = FMath::Clamp(Entry.CurrentPlayers, 1, Entry.MaxPlayers);
+
+			// 5. 세션 결과 객체 저장
+			Entry.SessionResult.OnlineResult = Result;
+
+			Entries.Add(Entry);
+
+			UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Found Room: '%s' (%d/%d), Host: %s, Ping: %dms"),
+				*Entry.RoomName, Entry.CurrentPlayers, Entry.MaxPlayers, *Result.Session.OwningUserName, Result.PingInMs);
+		}
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHSessionSubsystem] FindSessions failed or search object was invalid."));
+	}
+
+	OnFindSessionsComplete.Broadcast(bWasSuccessful, Entries);
+}
+
+void UWHSessionSubsystem::HandleSessionUserInviteAccepted(const bool bWasSuccessful, const int32 ControllerId, FUniqueNetIdPtr UserId, const FOnlineSessionSearchResult& InviteResult)
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] HandleSessionUserInviteAccepted - Success: %s, ControllerId: %d"),
+		bWasSuccessful ? TEXT("TRUE") : TEXT("FALSE"), ControllerId);
+
+	FBlueprintSessionResult Result;
+	Result.OnlineResult = InviteResult;
+	OnSessionInviteAccepted.Broadcast(bWasSuccessful, Result);
+
+	if (bWasSuccessful)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Session invite accepted! Automatically joining session..."));
+		JoinSession(Result);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHSessionSubsystem] Session invite accepted callback indicated failure"));
+	}
+}
+
+void UWHSessionSubsystem::SaveLobbyPlayerData(const FString& UniqueNetId, const FString& PlayerName, int32 InSlotIndex)
+{
+	if (UniqueNetId.IsEmpty())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHSessionSubsystem] SaveLobbyPlayerData Warning: UniqueNetId is empty for '%s'"), *PlayerName);
+		return;
+	}
+
+	const FWHLobbySavedPlayerDataStruct Data(UniqueNetId, PlayerName, InSlotIndex);
+	SavedLobbyPlayers.Add(UniqueNetId, Data);
+
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Saved Lobby Player Data: UniqueId='%s', Name='%s', SlotIndex=%d"),
+		*UniqueNetId, *PlayerName, InSlotIndex);
+}
+
+bool UWHSessionSubsystem::GetSavedLobbyPlayerData(const FString& UniqueNetId, FString& OutPlayerName, int32& OutSlotIndex) const
+{
+	if (UniqueNetId.IsEmpty())
+	{
+		return false;
+	}
+
+	if (const FWHLobbySavedPlayerDataStruct* FoundData = SavedLobbyPlayers.Find(UniqueNetId))
+	{
+		OutPlayerName = FoundData->PlayerName;
+		OutSlotIndex = FoundData->SlotIndex;
+		return true;
+	}
+
+	return false;
+}
+
+void UWHSessionSubsystem::ClearSavedLobbyData()
+{
+	SavedLobbyPlayers.Empty();
+	ExpectedPlayerCount = 3;
+	bIsJoiningSession = false;
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Cleared Saved Lobby Player Data"));
+}
+
+bool UWHSessionSubsystem::IsLobbyFull() const
+{
+	const UWorld* World = GetWorld();
+	const AGameStateBase* GS = World ? World->GetGameState() : nullptr;
+	if (!GS)
+	{
+		return false;
+	}
+
+	const int32 MaxPlayers = (ExpectedPlayerCount > 0) ? ExpectedPlayerCount : 3;
+	return GS->PlayerArray.Num() >= MaxPlayers;
+}
+
+void UWHSessionSubsystem::CacheSessionResult(const FBlueprintSessionResult& SessionResult)
+{
+	CachedLastSessionResult = SessionResult;
+	bHasCachedSession = SessionResult.OnlineResult.IsValid();
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Cached Last Session Result: Valid=%s, Ping=%d ms"),
+		bHasCachedSession ? TEXT("TRUE") : TEXT("FALSE"), SessionResult.OnlineResult.PingInMs);
+}
+
+void UWHSessionSubsystem::RejoinLastSession()
+{
+	if (!bHasCachedSession || !CachedLastSessionResult.OnlineResult.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHSessionSubsystem] RejoinLastSession Failed: No valid cached session found!"));
+		OnJoinSessionComplete.Broadcast(false, FString());
+		return;
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Rejoining cached session directly..."));
+	JoinSession(CachedLastSessionResult);
+}
+
+void UWHSessionSubsystem::ClearCachedSession()
+{
+	CachedLastSessionResult = FBlueprintSessionResult();
+	bHasCachedSession = false;
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Cleared Cached Session"));
+}
+
+void UWHSessionSubsystem::ShowToastNotification(const FText& InMessage, float Duration, APlayerController* PC)
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Notification: '%s' (Duration: %.1fs)"), *InMessage.ToString(), Duration);
+	PendingJoinFailureMessage = InMessage;
+}
+
+void UWHSessionSubsystem::CheckAndShowPendingJoinFailure(APlayerController* PC)
+{
+	if (!PendingJoinFailureMessage.IsEmpty())
+	{
+		const FText MsgToShow = PendingJoinFailureMessage;
+		PendingJoinFailureMessage = FText::GetEmpty();
+		ShowToastNotification(MsgToShow, 3.0f, PC);
+	}
+}
