@@ -1,9 +1,51 @@
 #include "WHCharacter.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "TimerManager.h"
+#include "../Core/WHPlayerController.h"
 #include "../AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "../AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 
 AWHCharacter::AWHCharacter()
 {
+	PrimaryActorTick.bCanEverTick = false;
+
+	// Don't rotate character when the camera rotates. Let that just affect the camera.
+	bUseControllerRotationPitch = false;
+	bUseControllerRotationYaw = false;
+	bUseControllerRotationRoll = false;
+
+	// Configure character movement
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (MoveComp)
+	{
+		MoveComp->bOrientRotationToMovement = true; // Character moves in the direction of input...
+		MoveComp->RotationRate = FRotator(0.0f, 720.0f, 0.0f); // ...at this rotation rate
+		MoveComp->JumpZVelocity = 600.f;
+		MoveComp->AirControl = 0.35f;
+		MoveComp->MaxWalkSpeed = 600.f;
+		MoveComp->MinAnalogWalkSpeed = 20.f;
+		MoveComp->BrakingDecelerationWalking = 2000.f;
+		MoveComp->BrakingDecelerationFalling = 1500.0f;
+	}
+
+	// Create a camera boom (pulls in towards the player if there is a collision)
+	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
+	CameraBoom->SetupAttachment(RootComponent);
+	CameraBoom->TargetArmLength = 400.0f; // The camera follows at this distance behind the character
+	CameraBoom->SocketOffset = FVector(0.0f, 50.0f, 30.0f); // Battlemage over-the-shoulder offset
+	CameraBoom->bUsePawnControlRotation = true; // Rotate the arm based on the controller
+	CameraBoom->bDoCollisionTest = true;
+
+	// Create a follow camera
+	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
+	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName); // Attach camera to end of boom
+	FollowCamera->bUsePawnControlRotation = false; // Camera does not rotate relative to arm
+
+	// Ability System Setup
 	AbilitySystemComponent = CreateDefaultSubobject<UWHAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UWHCharacterAttributeSet>(TEXT("AttributeSet"));
 }
@@ -23,6 +65,232 @@ void AWHCharacter::OnRep_PlayerState()
 {
 	Super::OnRep_PlayerState();
 	InitAbilityActorInfo();
+}
+
+void AWHCharacter::PawnClientRestart()
+{
+	Super::PawnClientRestart();
+
+	// In multiplayer, PawnClientRestart is called on the local player controller when possessing this pawn
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
+		{
+			Subsystem->ClearAllMappings();
+			if (DefaultMappingContext)
+			{
+				Subsystem->AddMappingContext(DefaultMappingContext, DefaultMappingPriority);
+			}
+		}
+	}
+}
+
+void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+{
+	Super::SetupPlayerInputComponent(PlayerInputComponent);
+
+	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
+	{
+		// Moving (WASD)
+		if (IA_Move)
+		{
+			EnhancedInputComponent->BindAction(IA_Move, ETriggerEvent::Triggered, this, &AWHCharacter::Input_Move);
+		}
+
+		// Looking (Mouse X/Y)
+		if (IA_Look)
+		{
+			EnhancedInputComponent->BindAction(IA_Look, ETriggerEvent::Triggered, this, &AWHCharacter::Input_Look);
+		}
+
+		// Jumping (Space)
+		if (IA_Jump)
+		{
+			EnhancedInputComponent->BindAction(IA_Jump, ETriggerEvent::Started, this, &ACharacter::Jump);
+			EnhancedInputComponent->BindAction(IA_Jump, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
+		}
+
+		// Dash (Left Shift - Instant directional burst)
+		if (IA_Dash)
+		{
+			EnhancedInputComponent->BindAction(IA_Dash, ETriggerEvent::Started, this, &AWHCharacter::Input_Dash);
+		}
+
+		// Dodge (RMB - Just dodge timing window)
+		if (IA_Dodge)
+		{
+			EnhancedInputComponent->BindAction(IA_Dodge, ETriggerEvent::Started, this, &AWHCharacter::Input_Dodge);
+		}
+
+		// Basic Attack & Parry (LMB - Attack and parry counter on telegraph)
+		if (IA_BasicAttack)
+		{
+			EnhancedInputComponent->BindAction(IA_BasicAttack, ETriggerEvent::Started, this, &AWHCharacter::Input_BasicAttack);
+		}
+
+		// Skill 1 (Key 1)
+		if (IA_Skill1)
+		{
+			EnhancedInputComponent->BindAction(IA_Skill1, ETriggerEvent::Started, this, &AWHCharacter::Input_Skill1);
+		}
+
+		// Skill 2 (Key 2)
+		if (IA_Skill2)
+		{
+			EnhancedInputComponent->BindAction(IA_Skill2, ETriggerEvent::Started, this, &AWHCharacter::Input_Skill2);
+		}
+
+		// Interact (Key F)
+		if (IA_Interact)
+		{
+			EnhancedInputComponent->BindAction(IA_Interact, ETriggerEvent::Started, this, &AWHCharacter::Input_Interact);
+		}
+
+		// Map (Tab - Hold to show, release to hide)
+		if (IA_Map)
+		{
+			EnhancedInputComponent->BindAction(IA_Map, ETriggerEvent::Started, this, &AWHCharacter::Input_MapStarted);
+			EnhancedInputComponent->BindAction(IA_Map, ETriggerEvent::Completed, this, &AWHCharacter::Input_MapCompleted);
+		}
+
+		// Quick Slot (Q - Tap to use, Hold to open selection dropdown)
+		if (IA_QuickSlot)
+		{
+			EnhancedInputComponent->BindAction(IA_QuickSlot, ETriggerEvent::Started, this, &AWHCharacter::Input_QuickSlotStarted);
+			EnhancedInputComponent->BindAction(IA_QuickSlot, ETriggerEvent::Completed, this, &AWHCharacter::Input_QuickSlotCompleted);
+		}
+	}
+}
+
+void AWHCharacter::Input_Move(const FInputActionValue& Value)
+{
+	const FVector2D MovementVector = Value.Get<FVector2D>();
+
+	if (Controller != nullptr)
+	{
+		// Find out which way is forward based on camera/controller
+		const FRotator Rotation = Controller->GetControlRotation();
+		const FRotator YawRotation(0, Rotation.Yaw, 0);
+
+		// Get forward vector
+		const FVector ForwardDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+
+		// Get right vector
+		const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+
+		// Add movement in directions
+		AddMovementInput(ForwardDirection, MovementVector.Y);
+		AddMovementInput(RightDirection, MovementVector.X);
+	}
+}
+
+void AWHCharacter::Input_Look(const FInputActionValue& Value)
+{
+	const FVector2D LookAxisVector = Value.Get<FVector2D>();
+
+	if (Controller != nullptr)
+	{
+		AddControllerYawInput(LookAxisVector.X);
+		AddControllerPitchInput(LookAxisVector.Y);
+	}
+}
+
+void AWHCharacter::Input_Dash()
+{
+	// Virtual hook for Dash (Shift) - can be extended for LaunchCharacter / GameplayAbility
+	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Dash triggered"));
+}
+
+void AWHCharacter::Input_Dodge()
+{
+	// Virtual hook for Dodge (RMB) - triggers GA_WHDodge
+	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Dodge triggered"));
+}
+
+void AWHCharacter::Input_BasicAttack()
+{
+	// Virtual hook for Basic Attack & Parry Counter (LMB) - triggers GA_WHBasicAttack
+	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_BasicAttack triggered"));
+}
+
+void AWHCharacter::Input_Skill1()
+{
+	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Skill1 triggered"));
+}
+
+void AWHCharacter::Input_Skill2()
+{
+	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Skill2 triggered"));
+}
+
+void AWHCharacter::Input_Interact()
+{
+	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Interact triggered"));
+}
+
+void AWHCharacter::Input_MapStarted()
+{
+	// Tab key pressed: Notify controller to show map UI
+	if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetController()))
+	{
+		WHPC->RequestSetMapVisibility(true);
+	}
+}
+
+void AWHCharacter::Input_MapCompleted()
+{
+	// Tab key released: Notify controller to hide map UI
+	if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetController()))
+	{
+		WHPC->RequestSetMapVisibility(false);
+	}
+}
+
+void AWHCharacter::Input_QuickSlotStarted()
+{
+	bQuickSlotHoldTriggered = false;
+
+	// Start timer for Hold threshold (e.g. 0.35s)
+	GetWorldTimerManager().SetTimer(
+		QuickSlotHoldTimerHandle,
+		this,
+		&AWHCharacter::Input_QuickSlotHold,
+		QuickSlotHoldThreshold,
+		false
+	);
+}
+
+void AWHCharacter::Input_QuickSlotCompleted()
+{
+	// If key was released before hold threshold, it's a Tap (Use Item)
+	if (GetWorldTimerManager().IsTimerActive(QuickSlotHoldTimerHandle))
+	{
+		GetWorldTimerManager().ClearTimer(QuickSlotHoldTimerHandle);
+	}
+
+	if (!bQuickSlotHoldTriggered)
+	{
+		Input_QuickSlotTap();
+	}
+}
+
+void AWHCharacter::Input_QuickSlotTap()
+{
+	// Short press (Tap): Notify controller to use registered quick slot item
+	if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetController()))
+	{
+		WHPC->RequestUseQuickSlot();
+	}
+}
+
+void AWHCharacter::Input_QuickSlotHold()
+{
+	// Long press (Hold): Notify controller to open registrable item dropdown menu
+	bQuickSlotHoldTriggered = true;
+	if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetController()))
+	{
+		WHPC->RequestOpenQuickSlotMenu();
+	}
 }
 
 void AWHCharacter::InitAbilityActorInfo()
