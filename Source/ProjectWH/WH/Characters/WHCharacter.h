@@ -12,6 +12,7 @@ class UInputMappingContext;
 class UInputAction;
 class UWHAbilitySystemComponent;
 class UWHCharacterAttributeSet;
+class UWHGameplayAbility;
 
 UCLASS()
 class PROJECTWH_API AWHCharacter : public ACharacter, public IAbilitySystemInterface
@@ -92,6 +93,39 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|AbilitySystem")
 	TObjectPtr<UWHCharacterAttributeSet> AttributeSet;
 
+	/** Startup abilities granted to this character on spawn */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TArray<TSubclassOf<UWHGameplayAbility>> StartupAbilities;
+
+	/** Ability class assigned to Basic Attack (LMB) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TSubclassOf<UWHGameplayAbility> BasicAttackAbilityClass;
+
+	/** Ability class assigned to Dash (Shift) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TSubclassOf<UWHGameplayAbility> DashAbilityClass;
+
+	/** Ability class assigned to Dodge (RMB) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TSubclassOf<UWHGameplayAbility> DodgeAbilityClass;
+
+	/** Ability class assigned to Skill 1 (Key 1) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TSubclassOf<UWHGameplayAbility> Skill1AbilityClass;
+
+	/** Ability class assigned to Skill 2 (Key 2) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TSubclassOf<UWHGameplayAbility> Skill2AbilityClass;
+
+	/** Grants startup abilities to the AbilitySystemComponent on server */
+	virtual void GiveStartupAbilities();
+
+	/** Attempts local activation; falls back to server RPC if client abilities haven't replicated yet upon initial spawn */
+	void ActivateOrRequestAbility(TSubclassOf<UWHGameplayAbility> InAbilityClass);
+
+	UFUNCTION(Server, Reliable, WithValidation)
+	void ServerTryActivateAbilityByClass(TSubclassOf<UWHGameplayAbility> InAbilityToActivate);
+
 	/** Input Handlers */
 	virtual void Input_Move(const FInputActionValue& Value);
 	virtual void Input_Look(const FInputActionValue& Value);
@@ -111,6 +145,7 @@ protected:
 private:
 	void InitAbilityActorInfo();
 
+	bool bAbilitiesGiven = false;
 	FTimerHandle QuickSlotHoldTimerHandle;
 	bool bQuickSlotHoldTriggered = false;
 };

@@ -5,9 +5,11 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "TimerManager.h"
+#include "Abilities/GameplayAbility.h"
 #include "../Core/WHPlayerController.h"
 #include "../AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "../AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "../AbilitySystem/Ability/WHGameplayAbility.h"
 
 AWHCharacter::AWHCharacter()
 {
@@ -59,6 +61,50 @@ void AWHCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
 	InitAbilityActorInfo();
+	GiveStartupAbilities();
+}
+
+void AWHCharacter::GiveStartupAbilities()
+{
+	// In multiplayer, abilities must only be granted on the server authority
+	if (!HasAuthority() || !AbilitySystemComponent || bAbilitiesGiven)
+	{
+		return;
+	}
+
+	// Grant action-specific ability classes
+	if (BasicAttackAbilityClass)
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(BasicAttackAbilityClass, 1, INDEX_NONE, this));
+	}
+	if (DashAbilityClass)
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(DashAbilityClass, 1, INDEX_NONE, this));
+	}
+	if (DodgeAbilityClass)
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(DodgeAbilityClass, 1, INDEX_NONE, this));
+	}
+	if (Skill1AbilityClass)
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Skill1AbilityClass, 1, INDEX_NONE, this));
+	}
+	if (Skill2AbilityClass)
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Skill2AbilityClass, 1, INDEX_NONE, this));
+	}
+
+	// Grant generic startup abilities
+	for (const TSubclassOf<UWHGameplayAbility>& AbilityClass : StartupAbilities)
+	{
+		if (AbilityClass)
+		{
+			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, this));
+		}
+	}
+
+	bAbilitiesGiven = true;
+	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] Startup abilities successfully granted to %s"), *GetName());
 }
 
 void AWHCharacter::OnRep_PlayerState()
@@ -70,6 +116,9 @@ void AWHCharacter::OnRep_PlayerState()
 void AWHCharacter::PawnClientRestart()
 {
 	Super::PawnClientRestart();
+
+	// Ensure AbilityActorInfo is initialized on client with local PlayerController
+	InitAbilityActorInfo();
 
 	// In multiplayer, PawnClientRestart is called on the local player controller when possessing this pawn
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -195,32 +244,63 @@ void AWHCharacter::Input_Look(const FInputActionValue& Value)
 	}
 }
 
+void AWHCharacter::ActivateOrRequestAbility(TSubclassOf<UWHGameplayAbility> InAbilityClass)
+{
+	if (!InAbilityClass || !AbilitySystemComponent)
+	{
+		return;
+	}
+
+	const bool bSuccess = AbilitySystemComponent->TryActivateAbilityByClass(InAbilityClass);
+
+	// If activation failed on client, check if this specific ability hasn't replicated from server yet
+	if (!bSuccess && IsLocallyControlled() && !HasAuthority())
+	{
+		// If the spec has not arrived yet, request activation from server via Reliable RPC
+		// If spec is already present, failure was legitimate (cooldown, cost, stun) and should not bypass
+		if (!AbilitySystemComponent->FindAbilitySpecFromClass(InAbilityClass))
+		{
+			ServerTryActivateAbilityByClass(InAbilityClass);
+		}
+	}
+}
+
+bool AWHCharacter::ServerTryActivateAbilityByClass_Validate(TSubclassOf<UWHGameplayAbility> InAbilityToActivate)
+{
+	return InAbilityToActivate != nullptr;
+}
+
+void AWHCharacter::ServerTryActivateAbilityByClass_Implementation(TSubclassOf<UWHGameplayAbility> InAbilityToActivate)
+{
+	if (AbilitySystemComponent && InAbilityToActivate)
+	{
+		AbilitySystemComponent->TryActivateAbilityByClass(InAbilityToActivate);
+	}
+}
+
 void AWHCharacter::Input_Dash()
 {
-	// Virtual hook for Dash (Shift) - can be extended for LaunchCharacter / GameplayAbility
-	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Dash triggered"));
+	ActivateOrRequestAbility(DashAbilityClass);
 }
 
 void AWHCharacter::Input_Dodge()
 {
-	// Virtual hook for Dodge (RMB) - triggers GA_WHDodge
-	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Dodge triggered"));
+	ActivateOrRequestAbility(DodgeAbilityClass);
 }
 
 void AWHCharacter::Input_BasicAttack()
 {
-	// Virtual hook for Basic Attack & Parry Counter (LMB) - triggers GA_WHBasicAttack
-	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_BasicAttack triggered"));
+	ActivateOrRequestAbility(BasicAttackAbilityClass);
 }
 
 void AWHCharacter::Input_Skill1()
 {
-	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Skill1 triggered"));
+	ActivateOrRequestAbility(Skill1AbilityClass);
 }
 
 void AWHCharacter::Input_Skill2()
 {
-	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Skill2 triggered"));
+	ActivateOrRequestAbility(Skill2AbilityClass);
 }
 
 void AWHCharacter::Input_Interact()
