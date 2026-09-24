@@ -30,6 +30,10 @@ public:
 	void SetDamageEffectClass(TSubclassOf<UGameplayEffect> InClass) { DamageEffectClass = InClass; }
 	void SetStaggerEffectClass(TSubclassOf<UGameplayEffect> InClass) { StaggerEffectClass = InClass; }
 
+	/** Returns true if the target is an ally (shares identical TeamTag with instigator) */
+	UFUNCTION(BlueprintCallable, Category = "WH|Combat")
+	bool IsFriendlyTarget(const AActor* TargetActor) const;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -51,6 +55,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Parry")
 	FGameplayTag ParryTelegraphTag;
 
+	UPROPERTY()
+	bool bHasImpacted = false;
+
 	UFUNCTION()
 	virtual void OnHit(
 		UPrimitiveComponent* HitComponent,
@@ -58,6 +65,10 @@ protected:
 		UPrimitiveComponent* OtherComp,
 		FVector NormalImpulse,
 		const FHitResult& Hit);
+
+	/** Multicast RPC to broadcast impact VFX/SFX to all clients */
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_OnImpact(const FHitResult& HitResult);
 
 	/** Blueprint hook for spawning impact VFX / SFX */
 	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Projectile")

@@ -4,6 +4,7 @@
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Combat/WHProjectile.h"
+#include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
 
@@ -28,6 +29,18 @@ void UWHAbility_BasicAttack::ActivateAbility(
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
+	}
+
+	// Turn character to face camera aim direction (홱 돌기)
+	if (AWHCharacter* Character = GetWHCharacterFromActorInfo())
+	{
+		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+		{
+			FVector CamLoc;
+			FRotator CamRot;
+			PC->GetPlayerViewPoint(CamLoc, CamRot);
+			Character->SetActorRotation(FRotator(0.0f, CamRot.Yaw, 0.0f));
+		}
 	}
 
 	// Determine if target is in melee range or ranged
@@ -162,9 +175,42 @@ void UWHAbility_BasicAttack::PerformRangedAttack()
 		return;
 	}
 
-	const FVector Forward = Character->GetActorForwardVector();
-	const FVector SpawnLocation = Character->GetActorLocation() + (Forward * 80.0f) + FVector(0.f, 0.f, 40.0f);
-	const FRotator SpawnRotation = Character->GetActorRotation();
+	// 1. Get Camera ViewPoint (Screen Center)
+	FVector CameraLocation;
+	FRotator CameraRotation;
+	if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+	{
+		PC->GetPlayerViewPoint(CameraLocation, CameraRotation);
+	}
+	else
+	{
+		CameraLocation = Character->GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
+		CameraRotation = Character->GetActorRotation();
+	}
+
+	// 2. Ensure character is facing camera aim direction (홱 돌기)
+	Character->SetActorRotation(FRotator(0.0f, CameraRotation.Yaw, 0.0f));
+
+	// 3. Find screen center target point via raycast
+	const FVector TraceEnd = CameraLocation + (CameraRotation.Vector() * 10000.0f); // 100m raycast
+	FHitResult CameraHit;
+	FCollisionQueryParams TraceParams;
+	TraceParams.AddIgnoredActor(Character);
+	TraceParams.bTraceComplex = false;
+
+	const bool bHit = World->LineTraceSingleByChannel(CameraHit, CameraLocation, TraceEnd, ECC_Visibility, TraceParams);
+	const FVector TargetPoint = bHit ? CameraHit.ImpactPoint : TraceEnd;
+
+	// 4. Calculate spawn location in front of newly oriented character
+	const FVector SpawnLocation = Character->GetActorLocation() + (Character->GetActorForwardVector() * 80.0f) + FVector(0.0f, 0.0f, 40.0f);
+
+	// 5. Aim vector toward screen center target point
+	FVector AimDir = (TargetPoint - SpawnLocation).GetSafeNormal();
+	if (FVector::DotProduct(AimDir, CameraRotation.Vector()) < 0.0f)
+	{
+		AimDir = CameraRotation.Vector();
+	}
+	const FRotator SpawnRotation = AimDir.Rotation();
 
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.Owner = Character;

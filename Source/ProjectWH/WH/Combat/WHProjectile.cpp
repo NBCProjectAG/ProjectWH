@@ -4,6 +4,8 @@
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
+#include "WH/Characters/WHCharacter.h"
+#include "EngineUtils.h"
 
 AWHProjectile::AWHProjectile()
 {
@@ -34,6 +36,31 @@ AWHProjectile::AWHProjectile()
 	InitialLifeSpan = 5.0f;
 }
 
+bool AWHProjectile::IsFriendlyTarget(const AActor* TargetActor) const
+{
+	if (!TargetActor || !GetInstigator())
+	{
+		return false;
+	}
+
+	const AWHCharacter* InstigatorChar = Cast<AWHCharacter>(GetInstigator());
+	const AWHCharacter* TargetChar = Cast<AWHCharacter>(TargetActor);
+
+	if (InstigatorChar && TargetChar)
+	{
+		const FGameplayTag InstigatorTeam = InstigatorChar->GetTeamTag();
+		const FGameplayTag TargetTeam = TargetChar->GetTeamTag();
+
+		// If both have valid team tags and they match, treat as friendly (e.g. Team.Player == Team.Player)
+		if (InstigatorTeam.IsValid() && TargetTeam.IsValid() && InstigatorTeam.MatchesTagExact(TargetTeam))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void AWHProjectile::BeginPlay()
 {
 	Super::BeginPlay();
@@ -42,6 +69,21 @@ void AWHProjectile::BeginPlay()
 	if (CollisionComponent && GetInstigator())
 	{
 		CollisionComponent->IgnoreActorWhenMoving(GetInstigator(), true);
+	}
+
+	// In co-op, ignore movement collision with allied characters of the same team
+	if (CollisionComponent && GetInstigator())
+	{
+		for (TActorIterator<AWHCharacter> It(GetWorld()); It; ++It)
+		{
+			if (AWHCharacter* OtherChar = *It)
+			{
+				if (IsFriendlyTarget(OtherChar))
+				{
+					CollisionComponent->IgnoreActorWhenMoving(OtherChar, true);
+				}
+			}
+		}
 	}
 }
 
@@ -58,9 +100,21 @@ void AWHProjectile::OnHit(
 		return;
 	}
 
+	// Friendly fire filter: Ignore hits between allies with matching team tag
+	if (IsFriendlyTarget(OtherActor))
+	{
+		return;
+	}
+
 	// Server handles gameplay consequences (damage, parry)
 	if (HasAuthority())
 	{
+		if (bHasImpacted)
+		{
+			return;
+		}
+		bHasImpacted = true;
+
 		if (UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(OtherActor))
 		{
 			// Check for Parry Counter window on target (GDD: both melee and ranged attacks can trigger parry)
@@ -86,27 +140,46 @@ void AWHProjectile::OnHit(
 			if (DamageEffectClass)
 			{
 				UAbilitySystemComponent* SourceASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetInstigator());
-				if (!SourceASC)
+				if (SourceASC)
 				{
-					SourceASC = TargetASC;
-				}
-
-				FGameplayEffectContextHandle ContextHandle = SourceASC->MakeEffectContext();
-				ContextHandle.AddInstigator(GetInstigator(), this);
-				FGameplayEffectSpecHandle DamageSpec = SourceASC->MakeOutgoingSpec(DamageEffectClass, 1.0f, ContextHandle);
-				if (DamageSpec.IsValid())
-				{
-					const FGameplayTag MagicDamageTag = FGameplayTag::RequestGameplayTag(TEXT("Combat.Damage.Magic"), false);
-					if (MagicDamageTag.IsValid())
+					FGameplayEffectContextHandle ContextHandle = SourceASC->MakeEffectContext();
+					ContextHandle.AddInstigator(GetInstigator(), this);
+					FGameplayEffectSpecHandle DamageSpec = SourceASC->MakeOutgoingSpec(DamageEffectClass, 1.0f, ContextHandle);
+					if (DamageSpec.IsValid())
 					{
-						DamageSpec.Data->AddDynamicAssetTag(MagicDamageTag);
+						const FGameplayTag MagicDamageTag = FGameplayTag::RequestGameplayTag(TEXT("Combat.Damage.Magic"), false);
+						if (MagicDamageTag.IsValid())
+						{
+							DamageSpec.Data->AddDynamicAssetTag(MagicDamageTag);
+						}
+						TargetASC->ApplyGameplayEffectSpecToSelf(*DamageSpec.Data.Get());
 					}
-					TargetASC->ApplyGameplayEffectSpecToSelf(*DamageSpec.Data.Get());
+				}
+				else
+				{
+					UE_LOG(LogTemp, Warning, TEXT("[AWHProjectile] Damage skipped: Instigator ASC is null for %s!"), *GetNameSafe(GetInstigator()));
 				}
 			}
 		}
 
-		OnProjectileImpact(Hit);
+		// Disable collision immediately to prevent duplicate hits during teardown
+		if (CollisionComponent)
+		{
+			CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+
+		// Broadcast impact VFX/SFX to all clients
+		Multicast_OnImpact(Hit);
+
 		Destroy();
+	}
+}
+
+void AWHProjectile::Multicast_OnImpact_Implementation(const FHitResult& HitResult)
+{
+	// Dedicated server is headless, only clients and listen host execute cosmetic events
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		OnProjectileImpact(HitResult);
 	}
 }

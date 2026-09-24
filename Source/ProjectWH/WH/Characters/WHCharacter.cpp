@@ -37,8 +37,9 @@ AWHCharacter::AWHCharacter()
 	// Create a camera boom (pulls in towards the player if there is a collision)
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
-	CameraBoom->TargetArmLength = 400.0f; // The camera follows at this distance behind the character
-	CameraBoom->SocketOffset = FVector(0.0f, 50.0f, 30.0f); // Battlemage over-the-shoulder offset
+	CameraBoom->TargetArmLength = 350.0f; // Comfortable 3rd person distance
+	CameraBoom->SocketOffset = FVector::ZeroVector; // Centered behind character (no lopsided offset)
+	CameraBoom->TargetOffset = FVector(0.0f, 0.0f, 50.0f); // Look at upper body/shoulders, not pelvis
 	CameraBoom->bUsePawnControlRotation = true; // Rotate the arm based on the controller
 	CameraBoom->bDoCollisionTest = true;
 
@@ -50,6 +51,9 @@ AWHCharacter::AWHCharacter()
 	// Ability System Setup
 	AbilitySystemComponent = CreateDefaultSubobject<UWHAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UWHCharacterAttributeSet>(TEXT("AttributeSet"));
+
+	// Default team tag for hero characters
+	TeamTag = FGameplayTag::RequestGameplayTag(TEXT("Team.Player"), false);
 }
 
 UAbilitySystemComponent* AWHCharacter::GetAbilitySystemComponent() const

@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
 #include "InputActionValue.h"
+#include "GameplayTagContainer.h"
 #include "WHCharacter.generated.h"
 
 class USpringArmComponent;
@@ -32,7 +33,17 @@ public:
 	USpringArmComponent* GetCameraBoom() const { return CameraBoom; }
 	UCameraComponent* GetFollowCamera() const { return FollowCamera; }
 
+	UFUNCTION(BlueprintCallable, Category = "WH|Team")
+	FGameplayTag GetTeamTag() const { return TeamTag; }
+
+	UFUNCTION(BlueprintCallable, Category = "WH|Team")
+	void SetTeamTag(const FGameplayTag& InTag) { TeamTag = InTag; }
+
 protected:
+	/** Team identification tag (e.g. Team.Player, Team.Monster) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Team")
+	FGameplayTag TeamTag;
+
 	/** Camera boom positioning the camera behind the character */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Camera")
 	TObjectPtr<USpringArmComponent> CameraBoom;
