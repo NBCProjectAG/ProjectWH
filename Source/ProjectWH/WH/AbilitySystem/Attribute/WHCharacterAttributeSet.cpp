@@ -25,6 +25,11 @@ UWHCharacterAttributeSet::UWHCharacterAttributeSet()
 	MoveSpeed.SetCurrentValue(600.f);
 	CriticalChance.SetBaseValue(0.05f);
 	CriticalChance.SetCurrentValue(0.05f);
+
+	ProjectileCount.SetBaseValue(1.f);
+	ProjectileCount.SetCurrentValue(1.f);
+	SkillCooldownReductionPercent.SetBaseValue(0.f);
+	SkillCooldownReductionPercent.SetCurrentValue(0.f);
 }
 
 void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -41,6 +46,8 @@ void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, AttackSpeed, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, MoveSpeed, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, CriticalChance, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, ProjectileCount, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, SkillCooldownReductionPercent, COND_OwnerOnly, REPNOTIFY_Always);
 }
 
 void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
@@ -67,6 +74,14 @@ void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attr
 	else if (Attribute == GetAttackPowerAttribute() || Attribute == GetDefenseAttribute() || Attribute == GetMoveSpeedAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 0.f);
+	}
+	else if (Attribute == GetProjectileCountAttribute())
+	{
+		NewValue = FMath::Max(NewValue, 1.f);
+	}
+	else if (Attribute == GetSkillCooldownReductionPercentAttribute())
+	{
+		NewValue = FMath::Clamp(NewValue, 0.f, 0.9f);
 	}
 }
 
@@ -113,6 +128,16 @@ void UWHCharacterAttributeSet::OnRep_MoveSpeed(const FGameplayAttributeData& Old
 void UWHCharacterAttributeSet::OnRep_CriticalChance(const FGameplayAttributeData& OldCriticalChance)
 {
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, CriticalChance, OldCriticalChance);
+}
+
+void UWHCharacterAttributeSet::OnRep_ProjectileCount(const FGameplayAttributeData& OldProjectileCount)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, ProjectileCount, OldProjectileCount);
+}
+
+void UWHCharacterAttributeSet::OnRep_SkillCooldownReductionPercent(const FGameplayAttributeData& OldSkillCooldownReductionPercent)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, SkillCooldownReductionPercent, OldSkillCooldownReductionPercent);
 }
 
 void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)

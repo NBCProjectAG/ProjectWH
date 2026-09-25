@@ -58,6 +58,16 @@ public:
 	FGameplayAttributeData CriticalChance;
 	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, CriticalChance)
 
+	// Shared augment tree attributes — read by both GA_WHBasicAttack and skill abilities so a
+	// "공용트리" augment upgrades basic attack and skills together (see GAS_AUGMENT_SYSTEM.md 2.4)
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_ProjectileCount, Category = "Attributes")
+	FGameplayAttributeData ProjectileCount;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, ProjectileCount)
+
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_SkillCooldownReductionPercent, Category = "Attributes")
+	FGameplayAttributeData SkillCooldownReductionPercent;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, SkillCooldownReductionPercent)
+
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
 	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
@@ -89,4 +99,10 @@ protected:
 
 	UFUNCTION()
 	virtual void OnRep_CriticalChance(const FGameplayAttributeData& OldCriticalChance);
+
+	UFUNCTION()
+	virtual void OnRep_ProjectileCount(const FGameplayAttributeData& OldProjectileCount);
+
+	UFUNCTION()
+	virtual void OnRep_SkillCooldownReductionPercent(const FGameplayAttributeData& OldSkillCooldownReductionPercent);
 };

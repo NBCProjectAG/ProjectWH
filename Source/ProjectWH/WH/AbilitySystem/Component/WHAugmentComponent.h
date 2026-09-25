@@ -1,0 +1,116 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "GameplayTagContainer.h"
+#include "GameplayEffectTypes.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "WHAugmentTypes.h"
+#include "WHAugmentComponent.generated.h"
+
+class UAbilitySystemComponent;
+class UDataTable;
+class UGameplayEffect;
+struct FStreamableHandle;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnAugmentOfferReceived, const TArray<FName>&, CandidateNodeIDs);
+
+/**
+ * Tracks selected augment nodes for the owning character and applies their effects.
+ * See ProjectWH-Docs/gameplay/GAS_AUGMENT_SYSTEM.md for the design behind this.
+ *
+ * Lives on AWHCharacter (not PlayerState) per ADR-001: this project never destroys/respawns
+ * the pawn on death (spectator mode instead), so the "pawn destroyed, state lost" concern
+ * that normally justifies a PlayerState-owned component doesn't apply here.
+ */
+UCLASS(ClassGroup = (WH), meta = (BlueprintSpawnableComponent))
+class PROJECTWH_API UWHAugmentComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UWHAugmentComponent();
+
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/**
+	 * Authoritative apply. Server-only — returns false immediately if called without authority.
+	 * Client selection should go through the GMR "Augment.Selected" channel (see OnAugmentSelectedMessage),
+	 * which relays to the server via Server_TryApplyAugmentNode automatically.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
+	bool TryApplyAugmentNode(FName NodeID);
+
+	/**
+	 * Server-only: picks up to NumChoices currently-selectable nodes at random, remembers them as
+	 * the only NodeIDs Server_TryApplyAugmentNode will accept until the next offer, preloads their
+	 * ActorOverrideClass assets, and RPCs the list to the owning client (which broadcasts
+	 * OnAugmentOfferReceived for the UI to render). Call this instead of opening the popup directly.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
+	void ServerOfferAugmentChoices(int32 NumChoices = 3);
+
+	/** Bind on the owning client to know when a new augment offer arrived (see ServerOfferAugmentChoices). */
+	UPROPERTY(BlueprintAssignable, Category = "WH|Augment")
+	FWHOnAugmentOfferReceived OnAugmentOfferReceived;
+
+	/**
+	 * Call when the augment pick popup opens so the candidate nodes' ActorOverrideClass assets
+	 * are already loaded by the time the player clicks one (avoids a LoadSynchronous hitch).
+	 * ServerOfferAugmentChoices already does this for its own candidates; only call directly if
+	 * you're driving the popup some other way.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
+	void PreloadCandidateNodes(const TArray<FName>& CandidateNodeIDs);
+
+	/** Current behavior/visual override actor class for a tree, or nullptr if not yet unlocked. */
+	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
+	TSubclassOf<AActor> GetActorOverride(FGameplayTag TreeTag) const;
+
+	/** Whether a node's prerequisite is met and its exclusive group isn't locked by another node. */
+	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
+	bool IsNodeSelectable(FName NodeID) const;
+
+protected:
+	/** Table of FWHAugmentNodeRow entries (RowName = NodeID) this character can select from. */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Augment")
+	TObjectPtr<UDataTable> AugmentTable;
+
+private:
+	/** GMR handler for the Augment.Selected channel (client-local — relays to the server if not authority). */
+	void OnAugmentSelectedMessage(FGameplayTag Channel, const FWHAugmentSelectedMessage& Message);
+
+	/** Server RPC: the actual cross-network hop for a client's augment pick. */
+	UFUNCTION(Server, Reliable)
+	void Server_TryApplyAugmentNode(FName NodeID);
+
+	/** Client RPC: delivers the server-chosen offer to the owning client's UI. */
+	UFUNCTION(Client, Reliable)
+	void Client_ReceiveAugmentOffer(const TArray<FName>& CandidateNodeIDs);
+
+	const FWHAugmentNodeRow* FindRow(FName NodeID) const;
+
+	UPROPERTY()
+	TObjectPtr<UAbilitySystemComponent> CachedASC;
+
+	// Per-tree currently active GE handle + its class, so TryApplyAugmentNode knows whether to
+	// relevel the existing effect or remove it and apply a different one.
+	TMap<FGameplayTag, FActiveGameplayEffectHandle> ActiveTreeEffects;
+	TMap<FGameplayTag, TSubclassOf<UGameplayEffect>> ActiveTreeEffectClasses;
+
+	// Per-tree currently selected behavior/visual override.
+	TMap<FGameplayTag, TSubclassOf<AActor>> TreeActorOverrides;
+
+	TSet<FName> AppliedNodeIDs;
+	TSet<FGameplayTag> LockedExclusiveGroups;
+
+	// Exact NodeIDs from the most recent ServerOfferAugmentChoices call. Server_TryApplyAugmentNode
+	// only accepts a pick from this set — closes off picking un-offered nodes from the client.
+	TSet<FName> PendingOfferNodeIDs;
+
+	// Kept alive while an augment pick popup is open; reset on the next PreloadCandidateNodes call.
+	TArray<TSharedPtr<FStreamableHandle>> PendingPreloadHandles;
+
+	FGameplayMessageListenerHandle AugmentSelectedListenerHandle;
+};

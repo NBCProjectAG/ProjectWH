@@ -14,6 +14,7 @@ class UInputAction;
 class UWHAbilitySystemComponent;
 class UWHCharacterAttributeSet;
 class UWHGameplayAbility;
+class UWHAugmentComponent;
 
 UCLASS()
 class PROJECTWH_API AWHCharacter : public ACharacter, public IAbilitySystemInterface
@@ -38,6 +39,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "WH|Team")
 	void SetTeamTag(const FGameplayTag& InTag) { TeamTag = InTag; }
+
+	UWHAugmentComponent* GetAugmentComponent() const { return AugmentComponent; }
 
 	UFUNCTION(BlueprintPure, Category = "WH|Death")
 	bool IsDead() const;
@@ -118,6 +121,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|AbilitySystem")
 	TObjectPtr<UWHCharacterAttributeSet> AttributeSet;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|AbilitySystem")
+	TObjectPtr<UWHAugmentComponent> AugmentComponent;
 
 	/** Startup abilities granted to this character on spawn */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")

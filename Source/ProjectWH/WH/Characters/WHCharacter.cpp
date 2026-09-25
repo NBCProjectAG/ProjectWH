@@ -8,6 +8,7 @@
 #include "Abilities/GameplayAbility.h"
 #include "../Core/WHPlayerController.h"
 #include "../AbilitySystem/Component/WHAbilitySystemComponent.h"
+#include "../AbilitySystem/Component/WHAugmentComponent.h"
 #include "../AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "../AbilitySystem/Ability/WHGameplayAbility.h"
 
@@ -51,6 +52,7 @@ AWHCharacter::AWHCharacter()
 	// Ability System Setup
 	AbilitySystemComponent = CreateDefaultSubobject<UWHAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UWHCharacterAttributeSet>(TEXT("AttributeSet"));
+	AugmentComponent = CreateDefaultSubobject<UWHAugmentComponent>(TEXT("AugmentComponent"));
 
 	// Default team tag for hero characters
 	TeamTag = FGameplayTag::RequestGameplayTag(TEXT("Team.Player"), false);
