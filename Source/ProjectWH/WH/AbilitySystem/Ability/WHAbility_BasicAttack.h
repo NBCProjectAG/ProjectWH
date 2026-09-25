@@ -73,10 +73,4 @@ protected:
 
 	/** Applies damage GE to the target with appropriate combat tags */
 	virtual void ApplyDamageToTarget(AActor* TargetActor, const FGameplayTag& DamageTypeTag);
-
-	UFUNCTION()
-	virtual void OnMontageCompleted();
-
-	UFUNCTION()
-	virtual void OnMontageInterrupted();
 };

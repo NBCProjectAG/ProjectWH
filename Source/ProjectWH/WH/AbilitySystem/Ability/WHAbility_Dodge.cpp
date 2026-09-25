@@ -3,6 +3,7 @@
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Combat/WHCombatStatics.h"
 #include "Engine/World.h"
 #include "Engine/OverlapResult.h"
 #include "CollisionQueryParams.h"
@@ -14,6 +15,15 @@ UWHAbility_Dodge::UWHAbility_Dodge()
 
 	InvulnerableTag = FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Invulnerable"), false);
 	DodgeableTelegraphTag = FGameplayTag::RequestGameplayTag(TEXT("State.Monster.Telegraph.Dodgeable"), false);
+
+	// Mutual exclusion with BasicAttack/Dash: can't dodge while attacking, dashing, or already mid-dodge
+	AbilityTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dodge"), false));
+	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
+	// Auto-granted/removed by the engine for the exact duration the ability is active (start of ActivateAbility to EndAbility)
+	ActivationOwnedTags.AddTag(InvulnerableTag);
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
 }
 
 void UWHAbility_Dodge::ActivateAbility(
@@ -31,17 +41,6 @@ void UWHAbility_Dodge::ActivateAbility(
 	}
 
 	AWHCharacter* Character = GetWHCharacterFromActorInfo();
-	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
-
-	// Grant temporary invulnerability tag during dodge roll
-	const FGameplayTag InvulnTag = InvulnerableTag.IsValid()
-		? InvulnerableTag
-		: FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Invulnerable"), false);
-
-	if (ASC && InvulnTag.IsValid())
-	{
-		ASC->AddLooseGameplayTag(InvulnTag);
-	}
 
 	// Check if this dodge was timed with a dodgeable enemy telegraph (Perfect Dodge)
 	if (CheckPerfectDodgeWindow())
@@ -85,28 +84,14 @@ void UWHAbility_Dodge::EndAbility(
 	bool bReplicateEndAbility,
 	bool bWasCancelled)
 {
-	// Clean up invulnerability tag when dodge ends for ANY reason (completed, interrupted, cancelled)
-	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
-	{
-		const FGameplayTag InvulnTag = InvulnerableTag.IsValid()
-			? InvulnerableTag
-			: FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Invulnerable"), false);
-
-		if (InvulnTag.IsValid())
-		{
-			ASC->RemoveLooseGameplayTag(InvulnTag);
-		}
-	}
-
+	// Invulnerability tag is cleaned up automatically by the engine (ActivationOwnedTags) on EndAbility
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
 bool UWHAbility_Dodge::CheckPerfectDodgeWindow() const
 {
 	AWHCharacter* Character = GetWHCharacterFromActorInfo();
-	const FGameplayTag CheckTag = DodgeableTelegraphTag.IsValid()
-		? DodgeableTelegraphTag
-		: FGameplayTag::RequestGameplayTag(TEXT("State.Monster.Telegraph.Dodgeable"), false);
+	const FGameplayTag CheckTag = FWHCombatStatics::ResolveTag(DodgeableTelegraphTag, TEXT("State.Monster.Telegraph.Dodgeable"));
 
 	if (!Character || !CheckTag.IsValid())
 	{
@@ -156,7 +141,7 @@ bool UWHAbility_Dodge::CheckPerfectDodgeWindow() const
 
 void UWHAbility_Dodge::ApplyPerfectDodgeReward()
 {
-	UE_LOG(LogTemp, Log, TEXT("[UWHAbility_Dodge] >>> PERFECT DODGE TRIGGERED! <<<"));
+	UE_LOG(LogTemp, Verbose, TEXT("[UWHAbility_Dodge] Perfect dodge triggered"));
 
 	// Apply random stat boost buff if server
 	if (HasAuthority(&CurrentActivationInfo) && PerfectDodgeBuffClass)
@@ -170,14 +155,4 @@ void UWHAbility_Dodge::ApplyPerfectDodgeReward()
 			}
 		}
 	}
-}
-
-void UWHAbility_Dodge::OnMontageCompleted()
-{
-	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
-}
-
-void UWHAbility_Dodge::OnMontageInterrupted()
-{
-	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }

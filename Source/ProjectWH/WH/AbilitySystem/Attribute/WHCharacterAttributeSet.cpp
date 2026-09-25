@@ -1,6 +1,7 @@
 #include "WHCharacterAttributeSet.h"
 #include "Net/UnrealNetwork.h"
 #include "GameplayEffectExtension.h"
+#include "WH/Characters/WHCharacter.h"
 
 UWHCharacterAttributeSet::UWHCharacterAttributeSet()
 {
@@ -121,5 +122,14 @@ void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMo
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
 	{
 		SetHealth(FMath::Clamp(GetHealth(), 0.f, GetMaxHealth()));
+
+		if (GetHealth() <= 0.f)
+		{
+			AActor* AvatarActor = Data.Target.AbilityActorInfo.IsValid() ? Data.Target.AbilityActorInfo->AvatarActor.Get() : nullptr;
+			if (AWHCharacter* Character = Cast<AWHCharacter>(AvatarActor))
+			{
+				Character->HandleDeath();
+			}
+		}
 	}
 }

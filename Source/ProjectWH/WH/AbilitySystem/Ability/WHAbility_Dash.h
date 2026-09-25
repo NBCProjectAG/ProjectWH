@@ -33,10 +33,4 @@ protected:
 	/** Dash animation montage */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dash")
 	TObjectPtr<UAnimMontage> DashMontage;
-
-	UFUNCTION()
-	virtual void OnMontageCompleted();
-
-	UFUNCTION()
-	virtual void OnMontageInterrupted();
 };

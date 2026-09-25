@@ -377,6 +377,51 @@ void AWHCharacter::Input_QuickSlotHold()
 	}
 }
 
+bool AWHCharacter::IsDead() const
+{
+	return bIsDead;
+}
+
+void AWHCharacter::HandleDeath()
+{
+	// Death is decided by the server only; clients receive the state via replicated tag + Multicast_OnDeath
+	if (!HasAuthority() || bIsDead)
+	{
+		return;
+	}
+	bIsDead = true;
+
+	if (AbilitySystemComponent)
+	{
+		AbilitySystemComponent->CancelAllAbilities();
+
+		const FGameplayTag DeadTag = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"), false);
+		if (DeadTag.IsValid())
+		{
+			AbilitySystemComponent->AddLooseGameplayTag(DeadTag, 1, EGameplayTagReplicationState::TagAndCountToAll);
+		}
+	}
+
+	// Stop further movement input from being processed; MovementMode replicates to the owning client
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->DisableMovement();
+	}
+
+	Multicast_OnDeath();
+
+	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] %s died"), *GetName());
+}
+
+void AWHCharacter::Multicast_OnDeath_Implementation()
+{
+	// Dedicated server is headless, only clients and listen host execute cosmetic events
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		OnDeath();
+	}
+}
+
 void AWHCharacter::InitAbilityActorInfo()
 {
 	if (AbilitySystemComponent)

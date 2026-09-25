@@ -7,6 +7,13 @@ UWHAbility_Dash::UWHAbility_Dash()
 {
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
+
+	// Mutual exclusion with BasicAttack/Dodge: can't dash while attacking, dodging, or already mid-dash
+	AbilityTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dash"), false));
+	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
 }
 
 void UWHAbility_Dash::ActivateAbility(
@@ -54,14 +61,4 @@ void UWHAbility_Dash::ActivateAbility(
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 	}
-}
-
-void UWHAbility_Dash::OnMontageCompleted()
-{
-	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
-}
-
-void UWHAbility_Dash::OnMontageInterrupted()
-{
-	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }

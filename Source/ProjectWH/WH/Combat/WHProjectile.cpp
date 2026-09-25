@@ -5,6 +5,7 @@
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WHCombatStatics.h"
 #include "EngineUtils.h"
 
 AWHProjectile::AWHProjectile()
@@ -117,24 +118,27 @@ void AWHProjectile::OnHit(
 
 		if (UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(OtherActor))
 		{
-			// Check for Parry Counter window on target (GDD: both melee and ranged attacks can trigger parry)
-			const FGameplayTag CheckTag = ParryTelegraphTag.IsValid()
-				? ParryTelegraphTag
-				: FGameplayTag::RequestGameplayTag(TEXT("State.Monster.Telegraph.Parryable"), false);
-
-			if (CheckTag.IsValid() && TargetASC->HasMatchingGameplayTag(CheckTag))
+			// Invulnerable targets (e.g. mid-dodge) take no damage and cannot be parry-countered
+			if (FWHCombatStatics::IsInvulnerable(TargetASC))
 			{
-				UE_LOG(LogTemp, Log, TEXT("[AWHProjectile] >>> RANGED PARRY COUNTER TRIGGERED on %s! <<<"), *OtherActor->GetName());
-
-				if (StaggerEffectClass)
+				if (CollisionComponent)
 				{
-					FGameplayEffectSpecHandle StaggerSpec = TargetASC->MakeOutgoingSpec(StaggerEffectClass, 1.0f, TargetASC->MakeEffectContext());
-					if (StaggerSpec.IsValid())
-					{
-						TargetASC->ApplyGameplayEffectSpecToSelf(*StaggerSpec.Data.Get());
-					}
+					CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				}
+				Multicast_OnImpact(Hit);
+				Destroy();
+				return;
 			}
+
+			// Check for Parry Counter window on target (GDD: both melee and ranged attacks can trigger parry)
+			const FGameplayTag CheckTag = FWHCombatStatics::ResolveTag(ParryTelegraphTag, TEXT("State.Monster.Telegraph.Parryable"));
+
+			FGameplayEffectSpecHandle StaggerSpec;
+			if (StaggerEffectClass && CheckTag.IsValid() && TargetASC->HasMatchingGameplayTag(CheckTag))
+			{
+				StaggerSpec = TargetASC->MakeOutgoingSpec(StaggerEffectClass, 1.0f, TargetASC->MakeEffectContext());
+			}
+			FWHCombatStatics::TryApplyParryStagger(TargetASC, CheckTag, StaggerSpec, OtherActor);
 
 			// Apply magic projectile damage
 			if (DamageEffectClass)

@@ -66,10 +66,4 @@ protected:
 
 	/** Triggered when perfect dodge conditions are met */
 	virtual void ApplyPerfectDodgeReward();
-
-	UFUNCTION()
-	virtual void OnMontageCompleted();
-
-	UFUNCTION()
-	virtual void OnMontageInterrupted();
 };

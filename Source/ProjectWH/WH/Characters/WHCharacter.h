@@ -39,10 +39,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|Team")
 	void SetTeamTag(const FGameplayTag& InTag) { TeamTag = InTag; }
 
+	UFUNCTION(BlueprintPure, Category = "WH|Death")
+	bool IsDead() const;
+
+	/** Server-authoritative: cancels abilities, blocks movement/input, and applies the dead state tag. Safe to call multiple times. */
+	UFUNCTION(BlueprintCallable, Category = "WH|Death")
+	virtual void HandleDeath();
+
 protected:
 	/** Team identification tag (e.g. Team.Player, Team.Monster) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Team")
 	FGameplayTag TeamTag;
+
+	/** Broadcasts the cosmetic death event to all non-dedicated-server machines */
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_OnDeath();
+
+	/** Blueprint hook for death VFX/animation/ragdoll */
+	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Death")
+	void OnDeath();
 
 	/** Camera boom positioning the camera behind the character */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Camera")
@@ -159,4 +174,5 @@ private:
 	bool bAbilitiesGiven = false;
 	FTimerHandle QuickSlotHoldTimerHandle;
 	bool bQuickSlotHoldTriggered = false;
+	bool bIsDead = false;
 };

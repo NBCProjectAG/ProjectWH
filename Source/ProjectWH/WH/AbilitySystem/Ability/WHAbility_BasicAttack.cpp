@@ -4,6 +4,7 @@
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Combat/WHProjectile.h"
+#include "WH/Combat/WHCombatStatics.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
@@ -14,6 +15,13 @@ UWHAbility_BasicAttack::UWHAbility_BasicAttack()
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
 
 	ParryTelegraphTag = FGameplayTag::RequestGameplayTag(TEXT("State.Monster.Telegraph.Parryable"), false);
+
+	// Mutual exclusion with Dash/Dodge: can't attack while dashing, dodging, or already mid-attack
+	AbilityTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"), false));
+	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
 }
 
 void UWHAbility_BasicAttack::ActivateAbility(
@@ -128,24 +136,14 @@ void UWHAbility_BasicAttack::PerformMeleeAttack(const FHitResult& HitResult)
 	// Check for Parry Counter window on target
 	if (UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(TargetActor))
 	{
-		const FGameplayTag CheckTag = ParryTelegraphTag.IsValid()
-			? ParryTelegraphTag
-			: FGameplayTag::RequestGameplayTag(TEXT("State.Monster.Telegraph.Parryable"), false);
+		const FGameplayTag CheckTag = FWHCombatStatics::ResolveTag(ParryTelegraphTag, TEXT("State.Monster.Telegraph.Parryable"));
 
-		if (CheckTag.IsValid() && TargetASC->HasMatchingGameplayTag(CheckTag))
+		FGameplayEffectSpecHandle StaggerSpec;
+		if (HasAuthority(&CurrentActivationInfo) && StaggerEffectClass)
 		{
-			// Boss telegraph parry window detected! Trigger parry counter
-			UE_LOG(LogTemp, Log, TEXT("[UWHAbility_BasicAttack] >>> PARRY COUNTER TRIGGERED on %s! <<<"), *TargetActor->GetName());
-
-			if (HasAuthority(&CurrentActivationInfo) && StaggerEffectClass)
-			{
-				FGameplayEffectSpecHandle StaggerSpec = MakeOutgoingGameplayEffectSpec(StaggerEffectClass);
-				if (StaggerSpec.IsValid())
-				{
-					TargetASC->ApplyGameplayEffectSpecToSelf(*StaggerSpec.Data.Get());
-				}
-			}
+			StaggerSpec = MakeOutgoingGameplayEffectSpec(StaggerEffectClass);
 		}
+		FWHCombatStatics::TryApplyParryStagger(TargetASC, CheckTag, StaggerSpec, TargetActor);
 	}
 
 	// Apply melee physical damage
@@ -175,42 +173,12 @@ void UWHAbility_BasicAttack::PerformRangedAttack()
 		return;
 	}
 
-	// 1. Get Camera ViewPoint (Screen Center)
-	FVector CameraLocation;
-	FRotator CameraRotation;
-	if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+	FVector SpawnLocation;
+	FRotator SpawnRotation;
+	if (!ComputeProjectileSpawnTransform(SpawnLocation, SpawnRotation))
 	{
-		PC->GetPlayerViewPoint(CameraLocation, CameraRotation);
+		return;
 	}
-	else
-	{
-		CameraLocation = Character->GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
-		CameraRotation = Character->GetActorRotation();
-	}
-
-	// 2. Ensure character is facing camera aim direction (홱 돌기)
-	Character->SetActorRotation(FRotator(0.0f, CameraRotation.Yaw, 0.0f));
-
-	// 3. Find screen center target point via raycast
-	const FVector TraceEnd = CameraLocation + (CameraRotation.Vector() * 10000.0f); // 100m raycast
-	FHitResult CameraHit;
-	FCollisionQueryParams TraceParams;
-	TraceParams.AddIgnoredActor(Character);
-	TraceParams.bTraceComplex = false;
-
-	const bool bHit = World->LineTraceSingleByChannel(CameraHit, CameraLocation, TraceEnd, ECC_Visibility, TraceParams);
-	const FVector TargetPoint = bHit ? CameraHit.ImpactPoint : TraceEnd;
-
-	// 4. Calculate spawn location in front of newly oriented character
-	const FVector SpawnLocation = Character->GetActorLocation() + (Character->GetActorForwardVector() * 80.0f) + FVector(0.0f, 0.0f, 40.0f);
-
-	// 5. Aim vector toward screen center target point
-	FVector AimDir = (TargetPoint - SpawnLocation).GetSafeNormal();
-	if (FVector::DotProduct(AimDir, CameraRotation.Vector()) < 0.0f)
-	{
-		AimDir = CameraRotation.Vector();
-	}
-	const FRotator SpawnRotation = AimDir.Rotation();
 
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.Owner = Character;
@@ -234,6 +202,12 @@ void UWHAbility_BasicAttack::ApplyDamageToTarget(AActor* TargetActor, const FGam
 
 	if (UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(TargetActor))
 	{
+		// Invulnerable targets (e.g. mid-dodge) take no damage
+		if (FWHCombatStatics::IsInvulnerable(TargetASC))
+		{
+			return;
+		}
+
 		FGameplayEffectSpecHandle DamageSpec = MakeOutgoingGameplayEffectSpec(DamageEffectClass);
 		if (DamageSpec.IsValid())
 		{
@@ -244,14 +218,4 @@ void UWHAbility_BasicAttack::ApplyDamageToTarget(AActor* TargetActor, const FGam
 			TargetASC->ApplyGameplayEffectSpecToSelf(*DamageSpec.Data.Get());
 		}
 	}
-}
-
-void UWHAbility_BasicAttack::OnMontageCompleted()
-{
-	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
-}
-
-void UWHAbility_BasicAttack::OnMontageInterrupted()
-{
-	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
