@@ -21,7 +21,10 @@ public class ProjectWH : ModuleRules
 			"TransitionScreenCore",
 			"OnlineSubsystem",
 			"OnlineSubsystemUtils",
-			"OnlineSubsystemSteam"
+			"OnlineSubsystemSteam",
+			"UMG",
+            "GridInventoryRuntime",
+            "GridInventoryUI"
 		});
 	}
 }
