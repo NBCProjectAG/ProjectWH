@@ -49,6 +49,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|Death")
 	virtual void HandleDeath();
 
+	/** PIE console test helper for the Stage1 element selection flow — no real UI exists yet. Usage: Debug_SelectElement Fire */
+	UFUNCTION(Exec)
+	void Debug_SelectElement(const FString& ElementName);
+
+	/** PIE console test helper: applies an arbitrary DataTable RowName directly. Usage: Debug_ApplyAugmentNode Skill1_FireAmplify_T2 */
+	UFUNCTION(Exec)
+	void Debug_ApplyAugmentNode(const FString& NodeID);
+
 protected:
 	/** Team identification tag (e.g. Team.Player, Team.Monster) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Team")

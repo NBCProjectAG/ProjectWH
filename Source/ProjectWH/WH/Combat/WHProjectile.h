@@ -30,6 +30,15 @@ public:
 	void SetDamageEffectClass(TSubclassOf<UGameplayEffect> InClass) { DamageEffectClass = InClass; }
 	void SetStaggerEffectClass(TSubclassOf<UGameplayEffect> InClass) { StaggerEffectClass = InClass; }
 
+	/**
+	 * Tags identifying the ability that spawned this projectile (e.g. Ability.Skill1). Stamped onto
+	 * the damage GE spec's Source Tags on hit so a shared damage GE's Execution Calculation
+	 * (WHBasicDamageExecution) can tell which skill dealt the hit and apply the right coefficient.
+	 * The projectile is spawned directly via the ASC (not UGameplayAbility::MakeOutgoingGameplayEffectSpec),
+	 * so AbilityTags wouldn't otherwise reach the spec's Source Tags at all.
+	 */
+	void SetSourceAbilityTags(const FGameplayTagContainer& InTags) { SourceAbilityTags = InTags; }
+
 	/** Returns true if the target is an ally (shares identical TeamTag with instigator) */
 	UFUNCTION(BlueprintCallable, Category = "WH|Combat")
 	bool IsFriendlyTarget(const AActor* TargetActor) const;
@@ -57,6 +66,9 @@ protected:
 
 	UPROPERTY()
 	bool bHasImpacted = false;
+
+	UPROPERTY()
+	FGameplayTagContainer SourceAbilityTags;
 
 	UFUNCTION()
 	virtual void OnHit(

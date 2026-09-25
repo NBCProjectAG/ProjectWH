@@ -156,6 +156,7 @@ void AWHProjectile::OnHit(
 						{
 							DamageSpec.Data->AddDynamicAssetTag(MagicDamageTag);
 						}
+						DamageSpec.Data->CapturedSourceTags.GetSpecTags().AppendTags(SourceAbilityTags);
 						TargetASC->ApplyGameplayEffectSpecToSelf(*DamageSpec.Data.Get());
 					}
 				}

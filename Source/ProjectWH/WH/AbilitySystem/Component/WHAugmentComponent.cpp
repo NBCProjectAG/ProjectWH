@@ -4,10 +4,25 @@
 #include "GameplayEffect.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
+#include "ProjectWH.h"
 
 namespace WHAugmentChannels
 {
 	static const FName AugmentSelected(TEXT("Augment.Selected"));
+}
+
+namespace
+{
+	const TCHAR* GetElementName(EWHElementType Element)
+	{
+		switch (Element)
+		{
+		case EWHElementType::Fire: return TEXT("Fire");
+		case EWHElementType::Ice: return TEXT("Ice");
+		case EWHElementType::Lightning: return TEXT("Lightning");
+		default: return TEXT("Fire");
+		}
+	}
 }
 
 UWHAugmentComponent::UWHAugmentComponent()
@@ -121,8 +136,13 @@ bool UWHAugmentComponent::TryApplyAugmentNode(FName NodeID)
 	const FWHAugmentNodeRow* Row = FindRow(NodeID);
 	if (!Row || !CachedASC || !IsNodeSelectable(NodeID))
 	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("TryApplyAugmentNode(%s) rejected on %s (Row=%d ASC=%d Selectable=%d)"),
+			*NodeID.ToString(), *GetNameSafe(GetOwner()), Row != nullptr, CachedASC != nullptr, Row ? IsNodeSelectable(NodeID) : false);
 		return false;
 	}
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("TryApplyAugmentNode(%s) applying on %s (Tree=%s Tier=%d)"),
+		*NodeID.ToString(), *GetNameSafe(GetOwner()), *Row->TreeTag.ToString(), Row->Tier);
 
 	// 1) Stat/behavior GE: relevel if the same GE class is already active for this tree,
 	//    otherwise remove the old handle and apply the new class (its own Target Tags
@@ -173,6 +193,41 @@ bool UWHAugmentComponent::TryApplyAugmentNode(FName NodeID)
 
 	AppliedNodeIDs.Add(NodeID);
 	return true;
+}
+
+void UWHAugmentComponent::RequestSelectStartingElement(EWHElementType Element)
+{
+	// Same client-or-server pattern as OnAugmentSelectedMessage: apply directly under authority
+	// (listen-server/PIE host), otherwise relay via the Server RPC.
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		Server_SelectStartingElement_Implementation(Element);
+	}
+	else
+	{
+		Server_SelectStartingElement(Element);
+	}
+}
+
+void UWHAugmentComponent::Server_SelectStartingElement_Implementation(EWHElementType Element)
+{
+	const FString ElementName = GetElementName(Element);
+	TryApplyAugmentNode(*FString::Printf(TEXT("Skill1_%sAmplify_T1"), *ElementName));
+	TryApplyAugmentNode(*FString::Printf(TEXT("Skill2_%sPersistent_T1"), *ElementName));
+}
+
+void UWHAugmentComponent::PromptStartingElementSelection()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	Client_PromptStartingElementSelection();
+}
+
+void UWHAugmentComponent::Client_PromptStartingElementSelection_Implementation()
+{
+	OnElementSelectionPrompted.Broadcast();
 }
 
 void UWHAugmentComponent::ServerOfferAugmentChoices(int32 NumChoices)

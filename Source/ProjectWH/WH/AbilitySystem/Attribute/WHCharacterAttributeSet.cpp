@@ -30,6 +30,11 @@ UWHCharacterAttributeSet::UWHCharacterAttributeSet()
 	ProjectileCount.SetCurrentValue(1.f);
 	SkillCooldownReductionPercent.SetBaseValue(0.f);
 	SkillCooldownReductionPercent.SetCurrentValue(0.f);
+
+	Skill1Coefficient.SetBaseValue(1.f);
+	Skill1Coefficient.SetCurrentValue(1.f);
+	Skill2Coefficient.SetBaseValue(1.f);
+	Skill2Coefficient.SetCurrentValue(1.f);
 }
 
 void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -48,6 +53,8 @@ void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, CriticalChance, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, ProjectileCount, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, SkillCooldownReductionPercent, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Skill1Coefficient, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Skill2Coefficient, COND_OwnerOnly, REPNOTIFY_Always);
 }
 
 void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
@@ -82,6 +89,10 @@ void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attr
 	else if (Attribute == GetSkillCooldownReductionPercentAttribute())
 	{
 		NewValue = FMath::Clamp(NewValue, 0.f, 0.9f);
+	}
+	else if (Attribute == GetSkill1CoefficientAttribute() || Attribute == GetSkill2CoefficientAttribute())
+	{
+		NewValue = FMath::Max(NewValue, 0.f);
 	}
 }
 
@@ -138,6 +149,16 @@ void UWHCharacterAttributeSet::OnRep_ProjectileCount(const FGameplayAttributeDat
 void UWHCharacterAttributeSet::OnRep_SkillCooldownReductionPercent(const FGameplayAttributeData& OldSkillCooldownReductionPercent)
 {
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, SkillCooldownReductionPercent, OldSkillCooldownReductionPercent);
+}
+
+void UWHCharacterAttributeSet::OnRep_Skill1Coefficient(const FGameplayAttributeData& OldSkill1Coefficient)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, Skill1Coefficient, OldSkill1Coefficient);
+}
+
+void UWHCharacterAttributeSet::OnRep_Skill2Coefficient(const FGameplayAttributeData& OldSkill2Coefficient)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, Skill2Coefficient, OldSkill2Coefficient);
 }
 
 void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)

@@ -68,6 +68,16 @@ public:
 	FGameplayAttributeData SkillCooldownReductionPercent;
 	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, SkillCooldownReductionPercent)
 
+	// Per-skill damage coefficients (1.0 = 100%) — set by the Amplify/Persistent augment tree GEs,
+	// isolated per skill so a Skill1 augment never affects Skill2 or basic attack damage.
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Skill1Coefficient, Category = "Attributes")
+	FGameplayAttributeData Skill1Coefficient;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, Skill1Coefficient)
+
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Skill2Coefficient, Category = "Attributes")
+	FGameplayAttributeData Skill2Coefficient;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, Skill2Coefficient)
+
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
 	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
@@ -105,4 +115,10 @@ protected:
 
 	UFUNCTION()
 	virtual void OnRep_SkillCooldownReductionPercent(const FGameplayAttributeData& OldSkillCooldownReductionPercent);
+
+	UFUNCTION()
+	virtual void OnRep_Skill1Coefficient(const FGameplayAttributeData& OldSkill1Coefficient);
+
+	UFUNCTION()
+	virtual void OnRep_Skill2Coefficient(const FGameplayAttributeData& OldSkill2Coefficient);
 };

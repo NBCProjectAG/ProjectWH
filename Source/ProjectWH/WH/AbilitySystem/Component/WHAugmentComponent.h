@@ -14,6 +14,7 @@ class UGameplayEffect;
 struct FStreamableHandle;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnAugmentOfferReceived, const TArray<FName>&, CandidateNodeIDs);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnElementSelectionPrompted);
 
 /**
  * Tracks selected augment nodes for the owning character and applies their effects.
@@ -72,6 +73,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
 	bool IsNodeSelectable(FName NodeID) const;
 
+	/**
+	 * Stage1 empty-room element altar entry point. Call from the client (works from either side —
+	 * applies directly under authority, otherwise relays via Server_SelectStartingElement).
+	 * Applies "Skill1_{Element}Amplify_T1" and "Skill2_{Element}Persistent_T1" to this character.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
+	void RequestSelectStartingElement(EWHElementType Element);
+
+	/** Server-only: tells the owning client's UI to open the Stage1 element selection prompt. */
+	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
+	void PromptStartingElementSelection();
+
+	/** Bind on the owning client's UI to know when to open the element selection prompt. */
+	UPROPERTY(BlueprintAssignable, Category = "WH|Augment")
+	FWHOnElementSelectionPrompted OnElementSelectionPrompted;
+
 protected:
 	/** Table of FWHAugmentNodeRow entries (RowName = NodeID) this character can select from. */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Augment")
@@ -88,6 +105,14 @@ private:
 	/** Client RPC: delivers the server-chosen offer to the owning client's UI. */
 	UFUNCTION(Client, Reliable)
 	void Client_ReceiveAugmentOffer(const TArray<FName>& CandidateNodeIDs);
+
+	/** Server RPC: the actual cross-network hop for a client's Stage1 element pick. */
+	UFUNCTION(Server, Reliable)
+	void Server_SelectStartingElement(EWHElementType Element);
+
+	/** Client RPC: tells the owning client to open the element selection prompt. */
+	UFUNCTION(Client, Reliable)
+	void Client_PromptStartingElementSelection();
 
 	const FWHAugmentNodeRow* FindRow(FName NodeID) const;
 

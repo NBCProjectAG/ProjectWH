@@ -11,6 +11,7 @@
 #include "../AbilitySystem/Component/WHAugmentComponent.h"
 #include "../AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "../AbilitySystem/Ability/WHGameplayAbility.h"
+#include "ProjectWH.h"
 
 AWHCharacter::AWHCharacter()
 {
@@ -382,6 +383,40 @@ void AWHCharacter::Input_QuickSlotHold()
 bool AWHCharacter::IsDead() const
 {
 	return bIsDead;
+}
+
+void AWHCharacter::Debug_SelectElement(const FString& ElementName)
+{
+	if (!AugmentComponent)
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("Debug_SelectElement: no AugmentComponent on %s"), *GetName());
+		return;
+	}
+
+	EWHElementType Element = EWHElementType::Fire;
+	if (ElementName.Equals(TEXT("Ice"), ESearchCase::IgnoreCase))
+	{
+		Element = EWHElementType::Ice;
+	}
+	else if (ElementName.Equals(TEXT("Lightning"), ESearchCase::IgnoreCase))
+	{
+		Element = EWHElementType::Lightning;
+	}
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("Debug_SelectElement: %s requesting element %s"), *GetName(), *ElementName);
+	AugmentComponent->RequestSelectStartingElement(Element);
+}
+
+void AWHCharacter::Debug_ApplyAugmentNode(const FString& NodeID)
+{
+	if (!AugmentComponent)
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("Debug_ApplyAugmentNode: no AugmentComponent on %s"), *GetName());
+		return;
+	}
+
+	const bool bApplied = AugmentComponent->TryApplyAugmentNode(FName(*NodeID));
+	UE_LOG(LogProjectWHGAS, Log, TEXT("Debug_ApplyAugmentNode(%s) on %s -> %s"), *NodeID, *GetName(), bApplied ? TEXT("applied") : TEXT("rejected"));
 }
 
 void AWHCharacter::HandleDeath()

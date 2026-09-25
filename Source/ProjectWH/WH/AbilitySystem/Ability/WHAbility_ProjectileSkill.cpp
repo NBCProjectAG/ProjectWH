@@ -49,6 +49,7 @@ void UWHAbility_ProjectileSkill::ActivateAbility(
 			if (AWHProjectile* Projectile = World->SpawnActor<AWHProjectile>(ProjectileClass, SpawnLocation, SpawnRotation, SpawnParams))
 			{
 				Projectile->SetDamageEffectClass(DamageEffectClass);
+				Projectile->SetSourceAbilityTags(AbilityTags);
 			}
 		}
 	}

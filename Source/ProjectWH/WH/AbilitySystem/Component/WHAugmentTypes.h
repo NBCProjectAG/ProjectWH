@@ -7,6 +7,15 @@
 
 class UGameplayEffect;
 
+/** Stage1 starting element choice. Drives which per-element T1 rows get auto-applied to Skill1/Skill2. */
+UENUM(BlueprintType)
+enum class EWHElementType : uint8
+{
+	Fire,
+	Ice,
+	Lightning
+};
+
 /**
  * One row = one augment tree node. See ProjectWH-Docs/gameplay/GAS_AUGMENT_SYSTEM.md.
  */
@@ -15,11 +24,11 @@ struct PROJECTWH_API FWHAugmentNodeRow : public FTableRowBase
 {
 	GENERATED_BODY()
 
-	/** Skill this node belongs to (Ability.Skill1, Ability.Skill2, ...) */
+	/** Skill this node belongs to (Ability.Skill1, Ability.Skill2, Ability.Shared, ...) */
 	UPROPERTY(EditAnywhere, Category = "Augment")
 	FGameplayTag SkillTag;
 
-	/** Tree identifier within the skill (Skill1.Tree.Damage, Skill1.Tree.Shared, ...) */
+	/** Tree identifier (Skill1.Tree.Amplify, Skill2.Tree.Persistent, Tree.Shared, ...) */
 	UPROPERTY(EditAnywhere, Category = "Augment")
 	FGameplayTag TreeTag;
 
