@@ -2,11 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "Abilities/GameplayAbility.h"
+#include "GameplayTagContainer.h"
 #include "WHGameplayAbility.generated.h"
 
 class AWHCharacter;
 class AWHPlayerController;
 class UWHAbilitySystemComponent;
+class AWHProjectile;
+class UGameplayEffect;
 
 UCLASS()
 class PROJECTWH_API UWHGameplayAbility : public UGameplayAbility
@@ -46,4 +49,16 @@ protected:
 	/** Shared AbilityTask_PlayMontageAndWait interrupt/cancel handler: ends the ability as cancelled. */
 	UFUNCTION()
 	virtual void OnMontageInterrupted();
+
+	/**
+	 * Spawns ProjectileClassToSpawn in a fan spread (fixed 30-degree total width, evenly divided)
+	 * based on the caster's ProjectileCount attribute (2/4/8 from the shared augment tree). Shared by
+	 * BasicAttack and skill abilities so a ProjectileCount buff affects every projectile-throwing
+	 * ability consistently, not just the one that first implemented it.
+	 */
+	void SpawnFannedProjectiles(
+		TSubclassOf<AWHProjectile> ProjectileClassToSpawn,
+		TSubclassOf<UGameplayEffect> DamageEffectClass,
+		TSubclassOf<UGameplayEffect> StaggerEffectClass,
+		const FGameplayTagContainer& InSourceAbilityTags);
 };

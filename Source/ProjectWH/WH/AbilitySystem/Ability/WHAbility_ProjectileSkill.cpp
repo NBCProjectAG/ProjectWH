@@ -1,8 +1,15 @@
 #include "WHAbility_ProjectileSkill.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Combat/WHProjectile.h"
-#include "Engine/World.h"
+#include "WH/AbilitySystem/Component/WHAugmentComponent.h"
+#include "ProjectWH.h"
+
+namespace
+{
+	const FName LaunchProjectileEventTagName(TEXT("Event.Ability.LaunchProjectile"));
+}
 
 UWHAbility_ProjectileSkill::UWHAbility_ProjectileSkill()
 {
@@ -24,34 +31,14 @@ void UWHAbility_ProjectileSkill::ActivateAbility(
 {
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
+	UE_LOG(LogProjectWHGAS, Log, TEXT("ProjectileSkill::ActivateAbility: ENTER (CastMontage=%s)"), *GetNameSafe(CastMontage));
+
 	// Check resource cost and cooldown
 	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("ProjectileSkill::ActivateAbility: CommitAbility FAILED (cost/cooldown blocked)"));
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
-	}
-
-	// Projectiles are spawned on the server authority
-	if (HasAuthority(&CurrentActivationInfo) && ProjectileClass)
-	{
-		AWHCharacter* Character = GetWHCharacterFromActorInfo();
-		UWorld* World = Character ? Character->GetWorld() : nullptr;
-
-		FVector SpawnLocation;
-		FRotator SpawnRotation;
-		if (World && ComputeProjectileSpawnTransform(SpawnLocation, SpawnRotation))
-		{
-			FActorSpawnParameters SpawnParams;
-			SpawnParams.Owner = Character;
-			SpawnParams.Instigator = Character;
-			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-
-			if (AWHProjectile* Projectile = World->SpawnActor<AWHProjectile>(ProjectileClass, SpawnLocation, SpawnRotation, SpawnParams))
-			{
-				Projectile->SetDamageEffectClass(DamageEffectClass);
-				Projectile->SetSourceAbilityTags(AbilityTags);
-			}
-		}
 	}
 
 	if (CastMontage)
@@ -65,9 +52,53 @@ void UWHAbility_ProjectileSkill::ActivateAbility(
 		MontageTask->OnInterrupted.AddDynamic(this, &UWHAbility_ProjectileSkill::OnMontageInterrupted);
 		MontageTask->OnCancelled.AddDynamic(this, &UWHAbility_ProjectileSkill::OnMontageInterrupted);
 		MontageTask->ReadyForActivation();
+
+		// Projectile launch is deferred to a specific frame of the cast montage (see
+		// WHAnimNotify_SendGameplayEvent) so windup VFX (e.g. a magic circle) can play first.
+		const FGameplayTag LaunchTag = FGameplayTag::RequestGameplayTag(LaunchProjectileEventTagName, false);
+		UAbilityTask_WaitGameplayEvent* WaitLaunchTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, LaunchTag);
+		WaitLaunchTask->EventReceived.AddDynamic(this, &UWHAbility_ProjectileSkill::OnLaunchProjectileEvent);
+		WaitLaunchTask->ReadyForActivation();
 	}
 	else
 	{
+		// No cast montage assigned (e.g. still in early testing) — launch immediately, same as
+		// before the montage/notify timing was added.
+		SpawnSkillProjectiles();
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 	}
+}
+
+void UWHAbility_ProjectileSkill::OnLaunchProjectileEvent(FGameplayEventData Payload)
+{
+	SpawnSkillProjectiles();
+}
+
+void UWHAbility_ProjectileSkill::SpawnSkillProjectiles()
+{
+	if (!ProjectileClass)
+	{
+		return;
+	}
+
+	// Augment tree override (e.g. T1 red / T2 blue-big / T3 giant fireball) replaces the
+	// ability's default ProjectileClass when the owning tree has one active. Abilities that
+	// never override (e.g. basic attack) leave AugmentTreeTag unset, so this is skipped.
+	TSubclassOf<AWHProjectile> SpawnClass = ProjectileClass;
+	if (AugmentTreeTag.IsValid())
+	{
+		AWHCharacter* Character = GetWHCharacterFromActorInfo();
+		if (UWHAugmentComponent* AugmentComponent = Character ? Character->GetAugmentComponent() : nullptr)
+		{
+			if (TSubclassOf<AActor> Override = AugmentComponent->GetActorOverride(AugmentTreeTag))
+			{
+				if (Override->IsChildOf(AWHProjectile::StaticClass()))
+				{
+					SpawnClass = TSubclassOf<AWHProjectile>(Override);
+				}
+			}
+		}
+	}
+
+	SpawnFannedProjectiles(SpawnClass, DamageEffectClass, nullptr, AbilityTags);
 }

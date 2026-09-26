@@ -8,6 +8,7 @@
 class USphereComponent;
 class UProjectileMovementComponent;
 class UGameplayEffect;
+class UNiagaraComponent;
 
 /**
  * AWHProjectile
@@ -52,8 +53,21 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Projectile")
 	TObjectPtr<UProjectileMovementComponent> ProjectileMovementComponent;
 
-	/** Gameplay Effect applying magic damage to hit target */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Damage")
+	/**
+	 * Every projectile variant's looping travel VFX (e.g. a fireball's flame trail). Exists on the
+	 * base class so every subclass gets this slot automatically instead of each BP having to add
+	 * its own visual component by hand. Assign the Niagara System per-BP in Class Defaults.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Projectile")
+	TObjectPtr<UNiagaraComponent> VFXComponent;
+
+	/**
+	 * Gameplay Effect applying magic damage to hit target. Not EditDefaultsOnly on purpose: every
+	 * spawner (WHAbility_ProjectileSkill, WHAbility_BasicAttack) always calls SetDamageEffectClass
+	 * right after spawning, so a per-BP default here would be dead data that only invites mistakes
+	 * (e.g. wiring an augment tree's self-buff GE here instead of the actual on-hit damage GE).
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Damage")
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 
 	/** Gameplay Effect applying stagger/groggy upon successful parry */

@@ -18,6 +18,7 @@ public class ProjectWH : ModuleRules
 			"GameplayTags",
 			"GameplayTasks",
 			"GameplayMessageRuntime",
+			"Niagara",
 			"TransitionScreenCore",
 			"OnlineSubsystem",
 			"OnlineSubsystemUtils",

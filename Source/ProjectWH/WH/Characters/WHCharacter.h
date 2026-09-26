@@ -49,13 +49,74 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|Death")
 	virtual void HandleDeath();
 
-	/** PIE console test helper for the Stage1 element selection flow — no real UI exists yet. Usage: Debug_SelectElement Fire */
-	UFUNCTION(Exec)
+	/**
+	 * PIE test helper for the Stage1 element selection flow — no real UI exists yet.
+	 * Callable from the console (Debug_SelectElement Fire) or from a Blueprint debug button.
+	 */
+	UFUNCTION(Exec, BlueprintCallable, Category = "WH|Debug")
 	void Debug_SelectElement(const FString& ElementName);
 
-	/** PIE console test helper: applies an arbitrary DataTable RowName directly. Usage: Debug_ApplyAugmentNode Skill1_FireAmplify_T2 */
-	UFUNCTION(Exec)
+	/**
+	 * PIE test helper: applies an arbitrary DataTable RowName directly.
+	 * Callable from the console (Debug_ApplyAugmentNode Skill1_FireAmplify_T2) or a Blueprint debug button.
+	 */
+	UFUNCTION(Exec, BlueprintCallable, Category = "WH|Debug")
 	void Debug_ApplyAugmentNode(const FString& NodeID);
+
+	// --- Click-in-Details-panel debug buttons (select this actor in the viewport/outliner during
+	// PIE to see them) — same underlying calls as the console commands above, no widget needed.
+
+	/** Details-panel text field read by Debug_ApplyEnteredNode. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Debug")
+	FString DebugNodeID;
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug")
+	void Debug_ApplyEnteredNode();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug")
+	void Debug_SelectFire();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug")
+	void Debug_SelectIce();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug")
+	void Debug_SelectLightning();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill1 Amplify")
+	void Debug_Skill1Amplify_T1();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill1 Amplify")
+	void Debug_Skill1Amplify_T2();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill1 Amplify")
+	void Debug_Skill1Amplify_T3();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill2 Persistent")
+	void Debug_Skill2Persistent_T1();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill2 Persistent")
+	void Debug_Skill2Persistent_T2();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill2 Persistent")
+	void Debug_Skill2Persistent_T3();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Shared ProjectileCount")
+	void Debug_SharedCount_T1();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Shared ProjectileCount")
+	void Debug_SharedCount_T2();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Shared ProjectileCount")
+	void Debug_SharedCount_T3();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Shared CooldownReduction")
+	void Debug_SharedCD_T1();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Shared CooldownReduction")
+	void Debug_SharedCD_T2();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Shared CooldownReduction")
+	void Debug_SharedCD_T3();
 
 protected:
 	/** Team identification tag (e.g. Team.Player, Team.Monster) */

@@ -2,9 +2,21 @@
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Core/WHPlayerController.h"
 #include "WH/AbilitySystem/Component/WHAbilitySystemComponent.h"
+#include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "WH/Combat/WHProjectile.h"
+#include "Components/SphereComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
+#include "ProjectWH.h"
+
+namespace
+{
+	// Total angular width of the fan spread when ProjectileCount > 1. Individual projectiles are
+	// spaced evenly within this fixed width regardless of count, so more projectiles means a
+	// denser fan, not a wider one.
+	constexpr float ProjectileFanSpreadDegrees = 30.f;
+}
 
 UWHGameplayAbility::UWHGameplayAbility()
 {
@@ -86,6 +98,87 @@ bool UWHGameplayAbility::ComputeProjectileSpawnTransform(
 	OutSpawnRotation = AimDir.Rotation();
 
 	return true;
+}
+
+void UWHGameplayAbility::SpawnFannedProjectiles(
+	TSubclassOf<AWHProjectile> ProjectileClassToSpawn,
+	TSubclassOf<UGameplayEffect> DamageEffectClass,
+	TSubclassOf<UGameplayEffect> StaggerEffectClass,
+	const FGameplayTagContainer& InSourceAbilityTags)
+{
+	UE_LOG(LogProjectWHGAS, Log, TEXT("SpawnFannedProjectiles: ENTER (HasAuthority=%d, Class=%s)"),
+		HasAuthority(&CurrentActivationInfo), *GetNameSafe(ProjectileClassToSpawn.Get()));
+
+	if (!HasAuthority(&CurrentActivationInfo) || !ProjectileClassToSpawn)
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("SpawnFannedProjectiles: aborted (no authority or null ProjectileClass)"));
+		return;
+	}
+
+	AWHCharacter* Character = GetWHCharacterFromActorInfo();
+	UWorld* World = Character ? Character->GetWorld() : nullptr;
+
+	FVector SpawnLocation;
+	FRotator SpawnRotation;
+	if (!World || !ComputeProjectileSpawnTransform(SpawnLocation, SpawnRotation))
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("SpawnFannedProjectiles: aborted (World=%d, ComputeProjectileSpawnTransform failed)"), World != nullptr);
+		return;
+	}
+
+	int32 NumProjectiles = 1;
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		NumProjectiles = FMath::Max(1, FMath::RoundToInt(ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetProjectileCountAttribute())));
+	}
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("SpawnFannedProjectiles: NumProjectiles=%d (Class=%s)"), NumProjectiles, *GetNameSafe(ProjectileClassToSpawn.Get()));
+
+	const float AngleStep = (NumProjectiles > 1) ? ProjectileFanSpreadDegrees / (NumProjectiles - 1) : 0.f;
+	const float StartYaw = SpawnRotation.Yaw - ProjectileFanSpreadDegrees / 2.f;
+
+	// Fan-spread siblings all spawn at the same SpawnLocation (only their Yaw differs), so without
+	// this they'd physically block each other at spawn (Projectile-vs-Projectile collision) and
+	// stop dead before ever moving apart, even though OnHit already ignores the gameplay reaction.
+	TArray<AWHProjectile*> SpawnedThisVolley;
+
+	for (int32 i = 0; i < NumProjectiles; ++i)
+	{
+		FRotator ThisRotation = SpawnRotation;
+		ThisRotation.Yaw = (NumProjectiles > 1) ? (StartYaw + AngleStep * i) : SpawnRotation.Yaw;
+
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = Character;
+		SpawnParams.Instigator = Character;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+		if (AWHProjectile* Projectile = World->SpawnActor<AWHProjectile>(ProjectileClassToSpawn, SpawnLocation, ThisRotation, SpawnParams))
+		{
+			UE_LOG(LogProjectWHGAS, Log, TEXT("SpawnFannedProjectiles: [%d] spawned %s at %s (Yaw=%.1f)"),
+				i, *Projectile->GetName(), *SpawnLocation.ToString(), ThisRotation.Yaw);
+			Projectile->SetDamageEffectClass(DamageEffectClass);
+			Projectile->SetStaggerEffectClass(StaggerEffectClass);
+			Projectile->SetSourceAbilityTags(InSourceAbilityTags);
+
+			for (AWHProjectile* Sibling : SpawnedThisVolley)
+			{
+				if (Sibling->GetCollisionComponent())
+				{
+					Sibling->GetCollisionComponent()->IgnoreActorWhenMoving(Projectile, true);
+				}
+				if (Projectile->GetCollisionComponent())
+				{
+					Projectile->GetCollisionComponent()->IgnoreActorWhenMoving(Sibling, true);
+				}
+			}
+			SpawnedThisVolley.Add(Projectile);
+		}
+		else
+		{
+			UE_LOG(LogProjectWHGAS, Warning, TEXT("SpawnFannedProjectiles: [%d] SpawnActor FAILED (class=%s, loc=%s)"),
+				i, *GetNameSafe(ProjectileClassToSpawn.Get()), *SpawnLocation.ToString());
+		}
+	}
 }
 
 void UWHGameplayAbility::OnMontageCompleted()

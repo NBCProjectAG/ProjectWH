@@ -1,6 +1,7 @@
 #include "WHProjectile.h"
 #include "Components/SphereComponent.h"
 #include "GameFramework/ProjectileMovementComponent.h"
+#include "NiagaraComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
@@ -33,6 +34,12 @@ AWHProjectile::AWHProjectile()
 	ProjectileMovementComponent->bRotationFollowsVelocity = true;
 	ProjectileMovementComponent->bShouldBounce = false;
 	ProjectileMovementComponent->ProjectileGravityScale = 0.0f;
+
+	// No Niagara System assigned here — each subclass BP picks its own asset in Class Defaults.
+	// Auto-activates so simply assigning an asset is enough to see it play, no code needed per-BP.
+	VFXComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("VFXComponent"));
+	VFXComponent->SetupAttachment(RootComponent);
+	VFXComponent->bAutoActivate = true;
 
 	InitialLifeSpan = 5.0f;
 }
@@ -97,6 +104,13 @@ void AWHProjectile::OnHit(
 {
 	// Ignore self or instigator
 	if (!OtherActor || OtherActor == this || OtherActor == GetInstigator())
+	{
+		return;
+	}
+
+	// Ignore other projectiles (e.g. a fan-spread volley spawns several at the same point, which
+	// would otherwise register an immediate mutual hit and destroy each other before ever moving)
+	if (OtherActor->IsA<AWHProjectile>())
 	{
 		return;
 	}

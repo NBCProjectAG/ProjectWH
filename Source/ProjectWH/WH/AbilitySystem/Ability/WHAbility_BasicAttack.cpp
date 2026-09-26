@@ -3,11 +3,11 @@
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
-#include "WH/Combat/WHProjectile.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
+#include "ProjectWH.h"
 
 UWHAbility_BasicAttack::UWHAbility_BasicAttack()
 {
@@ -54,6 +54,8 @@ void UWHAbility_BasicAttack::ActivateAbility(
 	// Determine if target is in melee range or ranged
 	FHitResult MeleeHit;
 	const bool bIsMelee = CheckMeleeTarget(MeleeHit);
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("BasicAttack::ActivateAbility: bIsMelee=%d"), bIsMelee);
 
 	if (bIsMelee)
 	{
@@ -155,41 +157,9 @@ void UWHAbility_BasicAttack::PerformRangedAttack()
 {
 	UE_LOG(LogTemp, Verbose, TEXT("[UWHAbility_BasicAttack] Ranged magic energy bolt fired"));
 
-	// Projectiles are spawned on the server authority
-	if (!HasAuthority(&CurrentActivationInfo) || !ProjectileClass)
-	{
-		return;
-	}
-
-	AWHCharacter* Character = GetWHCharacterFromActorInfo();
-	if (!Character)
-	{
-		return;
-	}
-
-	UWorld* World = Character->GetWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	FVector SpawnLocation;
-	FRotator SpawnRotation;
-	if (!ComputeProjectileSpawnTransform(SpawnLocation, SpawnRotation))
-	{
-		return;
-	}
-
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.Owner = Character;
-	SpawnParams.Instigator = Character;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-
-	if (AWHProjectile* Projectile = World->SpawnActor<AWHProjectile>(ProjectileClass, SpawnLocation, SpawnRotation, SpawnParams))
-	{
-		Projectile->SetDamageEffectClass(DamageEffectClass);
-		Projectile->SetStaggerEffectClass(StaggerEffectClass);
-	}
+	// Fan spread + ProjectileCount handled by the shared helper so the augment tree's projectile
+	// count buff applies to basic attack the same way it does to Skill1/Skill2.
+	SpawnFannedProjectiles(ProjectileClass, DamageEffectClass, StaggerEffectClass, AbilityTags);
 }
 
 void UWHAbility_BasicAttack::ApplyDamageToTarget(AActor* TargetActor, const FGameplayTag& DamageTypeTag)

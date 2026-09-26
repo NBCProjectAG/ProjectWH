@@ -419,6 +419,42 @@ void AWHCharacter::Debug_ApplyAugmentNode(const FString& NodeID)
 	UE_LOG(LogProjectWHGAS, Log, TEXT("Debug_ApplyAugmentNode(%s) on %s -> %s"), *NodeID, *GetName(), bApplied ? TEXT("applied") : TEXT("rejected"));
 }
 
+void AWHCharacter::Debug_ApplyEnteredNode()
+{
+	Debug_ApplyAugmentNode(DebugNodeID);
+}
+
+void AWHCharacter::Debug_SelectFire()
+{
+	Debug_SelectElement(TEXT("Fire"));
+}
+
+void AWHCharacter::Debug_SelectIce()
+{
+	Debug_SelectElement(TEXT("Ice"));
+}
+
+void AWHCharacter::Debug_SelectLightning()
+{
+	Debug_SelectElement(TEXT("Lightning"));
+}
+
+void AWHCharacter::Debug_Skill1Amplify_T1() { Debug_ApplyAugmentNode(TEXT("Skill1_FireAmplify_T1")); }
+void AWHCharacter::Debug_Skill1Amplify_T2() { Debug_ApplyAugmentNode(TEXT("Skill1_FireAmplify_T2")); }
+void AWHCharacter::Debug_Skill1Amplify_T3() { Debug_ApplyAugmentNode(TEXT("Skill1_FireAmplify_T3")); }
+
+void AWHCharacter::Debug_Skill2Persistent_T1() { Debug_ApplyAugmentNode(TEXT("Skill2_FirePersistent_T1")); }
+void AWHCharacter::Debug_Skill2Persistent_T2() { Debug_ApplyAugmentNode(TEXT("Skill2_FirePersistent_T2")); }
+void AWHCharacter::Debug_Skill2Persistent_T3() { Debug_ApplyAugmentNode(TEXT("Skill2_FirePersistent_T3")); }
+
+void AWHCharacter::Debug_SharedCount_T1() { Debug_ApplyAugmentNode(TEXT("Shared_Count_T1")); }
+void AWHCharacter::Debug_SharedCount_T2() { Debug_ApplyAugmentNode(TEXT("Shared_Count_T2")); }
+void AWHCharacter::Debug_SharedCount_T3() { Debug_ApplyAugmentNode(TEXT("Shared_Count_T3")); }
+
+void AWHCharacter::Debug_SharedCD_T1() { Debug_ApplyAugmentNode(TEXT("Shared_CD_T1")); }
+void AWHCharacter::Debug_SharedCD_T2() { Debug_ApplyAugmentNode(TEXT("Shared_CD_T2")); }
+void AWHCharacter::Debug_SharedCD_T3() { Debug_ApplyAugmentNode(TEXT("Shared_CD_T3")); }
+
 void AWHCharacter::HandleDeath()
 {
 	// Death is decided by the server only; clients receive the state via replicated tag + Multicast_OnDeath
