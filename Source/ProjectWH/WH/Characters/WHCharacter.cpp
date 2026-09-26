@@ -5,9 +5,14 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "TimerManager.h"
+#include "Abilities/GameplayAbility.h"
 #include "../Core/WHPlayerController.h"
 #include "../AbilitySystem/Component/WHAbilitySystemComponent.h"
+#include "../AbilitySystem/Component/WHAugmentComponent.h"
 #include "../AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "../AbilitySystem/Ability/WHGameplayAbility.h"
+#include "../AbilitySystem/Ability/WHTargetActor_FieldGrid.h"
+#include "ProjectWH.h"
 
 AWHCharacter::AWHCharacter()
 {
@@ -35,8 +40,9 @@ AWHCharacter::AWHCharacter()
 	// Create a camera boom (pulls in towards the player if there is a collision)
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
-	CameraBoom->TargetArmLength = 400.0f; // The camera follows at this distance behind the character
-	CameraBoom->SocketOffset = FVector(0.0f, 50.0f, 30.0f); // Battlemage over-the-shoulder offset
+	CameraBoom->TargetArmLength = 350.0f; // Comfortable 3rd person distance
+	CameraBoom->SocketOffset = FVector::ZeroVector; // Centered behind character (no lopsided offset)
+	CameraBoom->TargetOffset = FVector(0.0f, 0.0f, 50.0f); // Look at upper body/shoulders, not pelvis
 	CameraBoom->bUsePawnControlRotation = true; // Rotate the arm based on the controller
 	CameraBoom->bDoCollisionTest = true;
 
@@ -48,6 +54,10 @@ AWHCharacter::AWHCharacter()
 	// Ability System Setup
 	AbilitySystemComponent = CreateDefaultSubobject<UWHAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UWHCharacterAttributeSet>(TEXT("AttributeSet"));
+	AugmentComponent = CreateDefaultSubobject<UWHAugmentComponent>(TEXT("AugmentComponent"));
+
+	// Default team tag for hero characters
+	TeamTag = FGameplayTag::RequestGameplayTag(TEXT("Team.Player"), false);
 }
 
 UAbilitySystemComponent* AWHCharacter::GetAbilitySystemComponent() const
@@ -59,6 +69,50 @@ void AWHCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
 	InitAbilityActorInfo();
+	GiveStartupAbilities();
+}
+
+void AWHCharacter::GiveStartupAbilities()
+{
+	// In multiplayer, abilities must only be granted on the server authority
+	if (!HasAuthority() || !AbilitySystemComponent || bAbilitiesGiven)
+	{
+		return;
+	}
+
+	// Grant action-specific ability classes
+	if (BasicAttackAbilityClass)
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(BasicAttackAbilityClass, 1, INDEX_NONE, this));
+	}
+	if (DashAbilityClass)
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(DashAbilityClass, 1, INDEX_NONE, this));
+	}
+	if (DodgeAbilityClass)
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(DodgeAbilityClass, 1, INDEX_NONE, this));
+	}
+	if (Skill1AbilityClass)
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Skill1AbilityClass, 1, INDEX_NONE, this));
+	}
+	if (Skill2AbilityClass)
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Skill2AbilityClass, 1, INDEX_NONE, this));
+	}
+
+	// Grant generic startup abilities
+	for (const TSubclassOf<UWHGameplayAbility>& AbilityClass : StartupAbilities)
+	{
+		if (AbilityClass)
+		{
+			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, this));
+		}
+	}
+
+	bAbilitiesGiven = true;
+	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] Startup abilities successfully granted to %s"), *GetName());
 }
 
 void AWHCharacter::OnRep_PlayerState()
@@ -70,6 +124,9 @@ void AWHCharacter::OnRep_PlayerState()
 void AWHCharacter::PawnClientRestart()
 {
 	Super::PawnClientRestart();
+
+	// Ensure AbilityActorInfo is initialized on client with local PlayerController
+	InitAbilityActorInfo();
 
 	// In multiplayer, PawnClientRestart is called on the local player controller when possessing this pawn
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -122,7 +179,9 @@ void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 			EnhancedInputComponent->BindAction(IA_Dodge, ETriggerEvent::Started, this, &AWHCharacter::Input_Dodge);
 		}
 
-		// Basic Attack & Parry (LMB - Attack and parry counter on telegraph)
+		// Basic Attack & Parry (LMB - Attack and parry counter on telegraph). Also doubles as the
+		// ground-targeting confirm button (see Input_BasicAttack) — deliberately a single binding so
+		// the "am I targeting?" check and the action it gates can't run out of order.
 		if (IA_BasicAttack)
 		{
 			EnhancedInputComponent->BindAction(IA_BasicAttack, ETriggerEvent::Started, this, &AWHCharacter::Input_BasicAttack);
@@ -166,6 +225,14 @@ void AWHCharacter::Input_Move(const FInputActionValue& Value)
 {
 	const FVector2D MovementVector = Value.Get<FVector2D>();
 
+	// While a ground-targeting reticle (e.g. Skill2's field grid) is active, WASD nudges the reticle
+	// across the ground instead of moving the character.
+	if (ActiveFieldTargetActor)
+	{
+		ActiveFieldTargetActor->MoveCenter(MovementVector, GetWorld()->GetDeltaSeconds());
+		return;
+	}
+
 	if (Controller != nullptr)
 	{
 		// Find out which way is forward based on camera/controller
@@ -195,32 +262,78 @@ void AWHCharacter::Input_Look(const FInputActionValue& Value)
 	}
 }
 
+void AWHCharacter::ActivateOrRequestAbility(TSubclassOf<UWHGameplayAbility> InAbilityClass)
+{
+	if (!InAbilityClass || !AbilitySystemComponent)
+	{
+		return;
+	}
+
+	const bool bSuccess = AbilitySystemComponent->TryActivateAbilityByClass(InAbilityClass);
+
+	// If activation failed on client, check if this specific ability hasn't replicated from server yet
+	if (!bSuccess && IsLocallyControlled() && !HasAuthority())
+	{
+		// If the spec has not arrived yet, request activation from server via Reliable RPC
+		// If spec is already present, failure was legitimate (cooldown, cost, stun) and should not bypass
+		if (!AbilitySystemComponent->FindAbilitySpecFromClass(InAbilityClass))
+		{
+			ServerTryActivateAbilityByClass(InAbilityClass);
+		}
+	}
+}
+
+bool AWHCharacter::ServerTryActivateAbilityByClass_Validate(TSubclassOf<UWHGameplayAbility> InAbilityToActivate)
+{
+	return InAbilityToActivate != nullptr;
+}
+
+void AWHCharacter::ServerTryActivateAbilityByClass_Implementation(TSubclassOf<UWHGameplayAbility> InAbilityToActivate)
+{
+	if (AbilitySystemComponent && InAbilityToActivate)
+	{
+		AbilitySystemComponent->TryActivateAbilityByClass(InAbilityToActivate);
+	}
+}
+
 void AWHCharacter::Input_Dash()
 {
-	// Virtual hook for Dash (Shift) - can be extended for LaunchCharacter / GameplayAbility
-	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Dash triggered"));
+	ActivateOrRequestAbility(DashAbilityClass);
 }
 
 void AWHCharacter::Input_Dodge()
 {
-	// Virtual hook for Dodge (RMB) - triggers GA_WHDodge
-	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Dodge triggered"));
+	ActivateOrRequestAbility(DodgeAbilityClass);
 }
 
 void AWHCharacter::Input_BasicAttack()
 {
-	// Virtual hook for Basic Attack & Parry Counter (LMB) - triggers GA_WHBasicAttack
-	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_BasicAttack triggered"));
+	// Same button also confirms ground-targeting (e.g. Skill2's field grid). Checked and consumed
+	// as ONE atomic branch — never both — because ConfirmTargeting synchronously clears
+	// ActiveFieldTargetActor, so a separate "check flag, then separately confirm" binding could run
+	// its confirm first and leave the basic-attack binding seeing a stale cleared flag.
+	if (ActiveFieldTargetActor)
+	{
+		UE_LOG(LogProjectWHGAS, Log, TEXT("Input_BasicAttack: consumed as targeting confirm (ActiveFieldTargetActor=%s)"), *ActiveFieldTargetActor->GetName());
+		if (AbilitySystemComponent)
+		{
+			AbilitySystemComponent->LocalInputConfirm();
+		}
+		return;
+	}
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("Input_BasicAttack: ActiveFieldTargetActor=None, proceeding to ActivateOrRequestAbility"));
+	ActivateOrRequestAbility(BasicAttackAbilityClass);
 }
 
 void AWHCharacter::Input_Skill1()
 {
-	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Skill1 triggered"));
+	ActivateOrRequestAbility(Skill1AbilityClass);
 }
 
 void AWHCharacter::Input_Skill2()
 {
-	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Skill2 triggered"));
+	ActivateOrRequestAbility(Skill2AbilityClass);
 }
 
 void AWHCharacter::Input_Interact()
@@ -290,6 +403,121 @@ void AWHCharacter::Input_QuickSlotHold()
 	if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetController()))
 	{
 		WHPC->RequestOpenQuickSlotMenu();
+	}
+}
+
+bool AWHCharacter::IsDead() const
+{
+	return bIsDead;
+}
+
+void AWHCharacter::Debug_SelectElement(const FString& ElementName)
+{
+	if (!AugmentComponent)
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("Debug_SelectElement: no AugmentComponent on %s"), *GetName());
+		return;
+	}
+
+	EWHElementType Element = EWHElementType::Fire;
+	if (ElementName.Equals(TEXT("Ice"), ESearchCase::IgnoreCase))
+	{
+		Element = EWHElementType::Ice;
+	}
+	else if (ElementName.Equals(TEXT("Lightning"), ESearchCase::IgnoreCase))
+	{
+		Element = EWHElementType::Lightning;
+	}
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("Debug_SelectElement: %s requesting element %s"), *GetName(), *ElementName);
+	AugmentComponent->RequestSelectStartingElement(Element);
+}
+
+void AWHCharacter::Debug_ApplyAugmentNode(const FString& NodeID)
+{
+	if (!AugmentComponent)
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("Debug_ApplyAugmentNode: no AugmentComponent on %s"), *GetName());
+		return;
+	}
+
+	const bool bApplied = AugmentComponent->TryApplyAugmentNode(FName(*NodeID));
+	UE_LOG(LogProjectWHGAS, Log, TEXT("Debug_ApplyAugmentNode(%s) on %s -> %s"), *NodeID, *GetName(), bApplied ? TEXT("applied") : TEXT("rejected"));
+}
+
+void AWHCharacter::Debug_ApplyEnteredNode()
+{
+	Debug_ApplyAugmentNode(DebugNodeID);
+}
+
+void AWHCharacter::Debug_SelectFire()
+{
+	Debug_SelectElement(TEXT("Fire"));
+}
+
+void AWHCharacter::Debug_SelectIce()
+{
+	Debug_SelectElement(TEXT("Ice"));
+}
+
+void AWHCharacter::Debug_SelectLightning()
+{
+	Debug_SelectElement(TEXT("Lightning"));
+}
+
+void AWHCharacter::Debug_Skill1Amplify_T1() { Debug_ApplyAugmentNode(TEXT("Skill1_FireAmplify_T1")); }
+void AWHCharacter::Debug_Skill1Amplify_T2() { Debug_ApplyAugmentNode(TEXT("Skill1_FireAmplify_T2")); }
+void AWHCharacter::Debug_Skill1Amplify_T3() { Debug_ApplyAugmentNode(TEXT("Skill1_FireAmplify_T3")); }
+
+void AWHCharacter::Debug_Skill2Persistent_T1() { Debug_ApplyAugmentNode(TEXT("Skill2_FirePersistent_T1")); }
+void AWHCharacter::Debug_Skill2Persistent_T2() { Debug_ApplyAugmentNode(TEXT("Skill2_FirePersistent_T2")); }
+void AWHCharacter::Debug_Skill2Persistent_T3() { Debug_ApplyAugmentNode(TEXT("Skill2_FirePersistent_T3")); }
+
+void AWHCharacter::Debug_SharedCount_T1() { Debug_ApplyAugmentNode(TEXT("Shared_Count_T1")); }
+void AWHCharacter::Debug_SharedCount_T2() { Debug_ApplyAugmentNode(TEXT("Shared_Count_T2")); }
+void AWHCharacter::Debug_SharedCount_T3() { Debug_ApplyAugmentNode(TEXT("Shared_Count_T3")); }
+
+void AWHCharacter::Debug_SharedCD_T1() { Debug_ApplyAugmentNode(TEXT("Shared_CD_T1")); }
+void AWHCharacter::Debug_SharedCD_T2() { Debug_ApplyAugmentNode(TEXT("Shared_CD_T2")); }
+void AWHCharacter::Debug_SharedCD_T3() { Debug_ApplyAugmentNode(TEXT("Shared_CD_T3")); }
+
+void AWHCharacter::HandleDeath()
+{
+	// Death is decided by the server only; clients receive the state via replicated tag + Multicast_OnDeath
+	if (!HasAuthority() || bIsDead)
+	{
+		return;
+	}
+	bIsDead = true;
+
+	if (AbilitySystemComponent)
+	{
+		AbilitySystemComponent->CancelAllAbilities();
+
+		const FGameplayTag DeadTag = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"), false);
+		if (DeadTag.IsValid())
+		{
+			AbilitySystemComponent->AddLooseGameplayTag(DeadTag, 1, EGameplayTagReplicationState::TagAndCountToAll);
+		}
+	}
+
+	// Stop further movement input from being processed; MovementMode replicates to the owning client
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->DisableMovement();
+	}
+
+	Multicast_OnDeath();
+
+	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] %s died"), *GetName());
+}
+
+void AWHCharacter::Multicast_OnDeath_Implementation()
+{
+	// Dedicated server is headless, only clients and listen host execute cosmetic events
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		OnDeath();
 	}
 }
 

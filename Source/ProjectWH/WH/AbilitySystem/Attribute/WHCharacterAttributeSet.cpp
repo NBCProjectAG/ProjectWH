@@ -1,6 +1,7 @@
 #include "WHCharacterAttributeSet.h"
 #include "Net/UnrealNetwork.h"
 #include "GameplayEffectExtension.h"
+#include "WH/Characters/WHCharacter.h"
 
 UWHCharacterAttributeSet::UWHCharacterAttributeSet()
 {
@@ -24,6 +25,16 @@ UWHCharacterAttributeSet::UWHCharacterAttributeSet()
 	MoveSpeed.SetCurrentValue(600.f);
 	CriticalChance.SetBaseValue(0.05f);
 	CriticalChance.SetCurrentValue(0.05f);
+
+	ProjectileCount.SetBaseValue(1.f);
+	ProjectileCount.SetCurrentValue(1.f);
+	SkillCooldownReductionPercent.SetBaseValue(0.f);
+	SkillCooldownReductionPercent.SetCurrentValue(0.f);
+
+	Skill1Coefficient.SetBaseValue(1.f);
+	Skill1Coefficient.SetCurrentValue(1.f);
+	Skill2Coefficient.SetBaseValue(1.f);
+	Skill2Coefficient.SetCurrentValue(1.f);
 }
 
 void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -40,6 +51,10 @@ void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, AttackSpeed, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, MoveSpeed, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, CriticalChance, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, ProjectileCount, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, SkillCooldownReductionPercent, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Skill1Coefficient, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Skill2Coefficient, COND_OwnerOnly, REPNOTIFY_Always);
 }
 
 void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
@@ -64,6 +79,18 @@ void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attr
 		NewValue = FMath::Max(NewValue, 0.1f);
 	}
 	else if (Attribute == GetAttackPowerAttribute() || Attribute == GetDefenseAttribute() || Attribute == GetMoveSpeedAttribute())
+	{
+		NewValue = FMath::Max(NewValue, 0.f);
+	}
+	else if (Attribute == GetProjectileCountAttribute())
+	{
+		NewValue = FMath::Max(NewValue, 1.f);
+	}
+	else if (Attribute == GetSkillCooldownReductionPercentAttribute())
+	{
+		NewValue = FMath::Clamp(NewValue, 0.f, 0.9f);
+	}
+	else if (Attribute == GetSkill1CoefficientAttribute() || Attribute == GetSkill2CoefficientAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 0.f);
 	}
@@ -114,6 +141,26 @@ void UWHCharacterAttributeSet::OnRep_CriticalChance(const FGameplayAttributeData
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, CriticalChance, OldCriticalChance);
 }
 
+void UWHCharacterAttributeSet::OnRep_ProjectileCount(const FGameplayAttributeData& OldProjectileCount)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, ProjectileCount, OldProjectileCount);
+}
+
+void UWHCharacterAttributeSet::OnRep_SkillCooldownReductionPercent(const FGameplayAttributeData& OldSkillCooldownReductionPercent)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, SkillCooldownReductionPercent, OldSkillCooldownReductionPercent);
+}
+
+void UWHCharacterAttributeSet::OnRep_Skill1Coefficient(const FGameplayAttributeData& OldSkill1Coefficient)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, Skill1Coefficient, OldSkill1Coefficient);
+}
+
+void UWHCharacterAttributeSet::OnRep_Skill2Coefficient(const FGameplayAttributeData& OldSkill2Coefficient)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, Skill2Coefficient, OldSkill2Coefficient);
+}
+
 void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
 {
 	Super::PostGameplayEffectExecute(Data);
@@ -121,5 +168,14 @@ void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMo
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
 	{
 		SetHealth(FMath::Clamp(GetHealth(), 0.f, GetMaxHealth()));
+
+		if (GetHealth() <= 0.f)
+		{
+			AActor* AvatarActor = Data.Target.AbilityActorInfo.IsValid() ? Data.Target.AbilityActorInfo->AvatarActor.Get() : nullptr;
+			if (AWHCharacter* Character = Cast<AWHCharacter>(AvatarActor))
+			{
+				Character->HandleDeath();
+			}
+		}
 	}
 }

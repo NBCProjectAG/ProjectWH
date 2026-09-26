@@ -47,3 +47,9 @@ desktop.ini
 *.log
 CrashReportClient/
 .claude/settings.local.json
+
+# Local test sandbox
+Content/WH/Sandbox/
+Content/WH/Sandbox
+
+

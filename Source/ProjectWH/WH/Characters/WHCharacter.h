@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
 #include "InputActionValue.h"
+#include "GameplayTagContainer.h"
 #include "WHCharacter.generated.h"
 
 class USpringArmComponent;
@@ -12,6 +13,9 @@ class UInputMappingContext;
 class UInputAction;
 class UWHAbilitySystemComponent;
 class UWHCharacterAttributeSet;
+class UWHGameplayAbility;
+class UWHAugmentComponent;
+class AWHTargetActor_FieldGrid;
 
 UCLASS()
 class PROJECTWH_API AWHCharacter : public ACharacter, public IAbilitySystemInterface
@@ -31,7 +35,106 @@ public:
 	USpringArmComponent* GetCameraBoom() const { return CameraBoom; }
 	UCameraComponent* GetFollowCamera() const { return FollowCamera; }
 
+	UFUNCTION(BlueprintCallable, Category = "WH|Team")
+	FGameplayTag GetTeamTag() const { return TeamTag; }
+
+	UFUNCTION(BlueprintCallable, Category = "WH|Team")
+	void SetTeamTag(const FGameplayTag& InTag) { TeamTag = InTag; }
+
+	UWHAugmentComponent* GetAugmentComponent() const { return AugmentComponent; }
+
+	/** While set, WASD (Input_Move) drives this reticle's ground cursor instead of moving the character. */
+	void SetActiveFieldTargetActor(AWHTargetActor_FieldGrid* InTargetActor) { ActiveFieldTargetActor = InTargetActor; }
+
+	UFUNCTION(BlueprintPure, Category = "WH|Death")
+	bool IsDead() const;
+
+	/** Server-authoritative: cancels abilities, blocks movement/input, and applies the dead state tag. Safe to call multiple times. */
+	UFUNCTION(BlueprintCallable, Category = "WH|Death")
+	virtual void HandleDeath();
+
+	/**
+	 * PIE test helper for the Stage1 element selection flow — no real UI exists yet.
+	 * Callable from the console (Debug_SelectElement Fire) or from a Blueprint debug button.
+	 */
+	UFUNCTION(Exec, BlueprintCallable, Category = "WH|Debug")
+	void Debug_SelectElement(const FString& ElementName);
+
+	/**
+	 * PIE test helper: applies an arbitrary DataTable RowName directly.
+	 * Callable from the console (Debug_ApplyAugmentNode Skill1_FireAmplify_T2) or a Blueprint debug button.
+	 */
+	UFUNCTION(Exec, BlueprintCallable, Category = "WH|Debug")
+	void Debug_ApplyAugmentNode(const FString& NodeID);
+
+	// --- Click-in-Details-panel debug buttons (select this actor in the viewport/outliner during
+	// PIE to see them) — same underlying calls as the console commands above, no widget needed.
+
+	/** Details-panel text field read by Debug_ApplyEnteredNode. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Debug")
+	FString DebugNodeID;
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug")
+	void Debug_ApplyEnteredNode();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug")
+	void Debug_SelectFire();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug")
+	void Debug_SelectIce();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug")
+	void Debug_SelectLightning();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill1 Amplify")
+	void Debug_Skill1Amplify_T1();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill1 Amplify")
+	void Debug_Skill1Amplify_T2();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill1 Amplify")
+	void Debug_Skill1Amplify_T3();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill2 Persistent")
+	void Debug_Skill2Persistent_T1();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill2 Persistent")
+	void Debug_Skill2Persistent_T2();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill2 Persistent")
+	void Debug_Skill2Persistent_T3();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Shared ProjectileCount")
+	void Debug_SharedCount_T1();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Shared ProjectileCount")
+	void Debug_SharedCount_T2();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Shared ProjectileCount")
+	void Debug_SharedCount_T3();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Shared CooldownReduction")
+	void Debug_SharedCD_T1();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Shared CooldownReduction")
+	void Debug_SharedCD_T2();
+
+	UFUNCTION(CallInEditor, Category = "WH|Debug|Shared CooldownReduction")
+	void Debug_SharedCD_T3();
+
 protected:
+	/** Team identification tag (e.g. Team.Player, Team.Monster) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Team")
+	FGameplayTag TeamTag;
+
+	/** Broadcasts the cosmetic death event to all non-dedicated-server machines */
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_OnDeath();
+
+	/** Blueprint hook for death VFX/animation/ragdoll */
+	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Death")
+	void OnDeath();
+
 	/** Camera boom positioning the camera behind the character */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Camera")
 	TObjectPtr<USpringArmComponent> CameraBoom;
@@ -92,6 +195,43 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|AbilitySystem")
 	TObjectPtr<UWHCharacterAttributeSet> AttributeSet;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|AbilitySystem")
+	TObjectPtr<UWHAugmentComponent> AugmentComponent;
+
+	/** Startup abilities granted to this character on spawn */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TArray<TSubclassOf<UWHGameplayAbility>> StartupAbilities;
+
+	/** Ability class assigned to Basic Attack (LMB) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TSubclassOf<UWHGameplayAbility> BasicAttackAbilityClass;
+
+	/** Ability class assigned to Dash (Shift) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TSubclassOf<UWHGameplayAbility> DashAbilityClass;
+
+	/** Ability class assigned to Dodge (RMB) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TSubclassOf<UWHGameplayAbility> DodgeAbilityClass;
+
+	/** Ability class assigned to Skill 1 (Key 1) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TSubclassOf<UWHGameplayAbility> Skill1AbilityClass;
+
+	/** Ability class assigned to Skill 2 (Key 2) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TSubclassOf<UWHGameplayAbility> Skill2AbilityClass;
+
+	/** Grants startup abilities to the AbilitySystemComponent on server */
+	virtual void GiveStartupAbilities();
+
+	/** Attempts local activation; falls back to server RPC if client abilities haven't replicated yet upon initial spawn */
+	void ActivateOrRequestAbility(TSubclassOf<UWHGameplayAbility> InAbilityClass);
+
+
+	UFUNCTION(Server, Reliable, WithValidation)
+	void ServerTryActivateAbilityByClass(TSubclassOf<UWHGameplayAbility> InAbilityToActivate);
+
 	/** Input Handlers */
 	virtual void Input_Move(const FInputActionValue& Value);
 	virtual void Input_Look(const FInputActionValue& Value);
@@ -111,6 +251,11 @@ protected:
 private:
 	void InitAbilityActorInfo();
 
+	bool bAbilitiesGiven = false;
 	FTimerHandle QuickSlotHoldTimerHandle;
+
+	UPROPERTY()
+	TObjectPtr<AWHTargetActor_FieldGrid> ActiveFieldTargetActor;
 	bool bQuickSlotHoldTriggered = false;
+	bool bIsDead = false;
 };

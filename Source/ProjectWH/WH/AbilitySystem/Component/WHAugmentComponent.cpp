@@ -1,0 +1,307 @@
+#include "WHAugmentComponent.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemInterface.h"
+#include "GameplayEffect.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
+#include "ProjectWH.h"
+
+namespace WHAugmentChannels
+{
+	static const FName AugmentSelected(TEXT("Augment.Selected"));
+}
+
+namespace
+{
+	const TCHAR* GetElementName(EWHElementType Element)
+	{
+		switch (Element)
+		{
+		case EWHElementType::Fire: return TEXT("Fire");
+		case EWHElementType::Ice: return TEXT("Ice");
+		case EWHElementType::Lightning: return TEXT("Lightning");
+		default: return TEXT("Fire");
+		}
+	}
+}
+
+UWHAugmentComponent::UWHAugmentComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+	// Replicated so the component can own Server/Client RPCs (Server_TryApplyAugmentNode,
+	// Client_ReceiveAugmentOffer). Node/tier state itself isn't replicated as properties —
+	// it lives implicitly in the GE effects the ASC already replicates, plus the server-picked
+	// offer list sent to the owning client (see ServerOfferAugmentChoices).
+	SetIsReplicatedByDefault(true);
+}
+
+void UWHAugmentComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (IAbilitySystemInterface* ASI = Cast<IAbilitySystemInterface>(GetOwner()))
+	{
+		CachedASC = ASI->GetAbilitySystemComponent();
+	}
+
+	const FGameplayTag Channel = FGameplayTag::RequestGameplayTag(WHAugmentChannels::AugmentSelected, false);
+	if (Channel.IsValid())
+	{
+		AugmentSelectedListenerHandle = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			Channel, this, &UWHAugmentComponent::OnAugmentSelectedMessage);
+	}
+}
+
+void UWHAugmentComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (AugmentSelectedListenerHandle.IsValid() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		UGameplayMessageSubsystem::Get(this).UnregisterListener(AugmentSelectedListenerHandle);
+	}
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void UWHAugmentComponent::OnAugmentSelectedMessage(FGameplayTag Channel, const FWHAugmentSelectedMessage& Message)
+{
+	// GMR is machine-local: this only fires on whichever machine the UI broadcast on. On a
+	// listen-server host (or in PIE with authority) that's already the server, so apply directly;
+	// otherwise this is a client and the pick has to cross the network via RPC.
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		TryApplyAugmentNode(Message.NodeID);
+	}
+	else
+	{
+		Server_TryApplyAugmentNode(Message.NodeID);
+	}
+}
+
+void UWHAugmentComponent::Server_TryApplyAugmentNode_Implementation(FName NodeID)
+{
+	// Reject anything the server didn't actually offer (see ServerOfferAugmentChoices) — this
+	// also blocks a client from picking an arbitrary un-offered NodeID outright.
+	if (PendingOfferNodeIDs.Num() > 0 && !PendingOfferNodeIDs.Contains(NodeID))
+	{
+		return;
+	}
+
+	if (TryApplyAugmentNode(NodeID))
+	{
+		PendingOfferNodeIDs.Reset();
+	}
+}
+
+const FWHAugmentNodeRow* UWHAugmentComponent::FindRow(FName NodeID) const
+{
+	if (!AugmentTable)
+	{
+		return nullptr;
+	}
+	return AugmentTable->FindRow<FWHAugmentNodeRow>(NodeID, TEXT("UWHAugmentComponent"));
+}
+
+bool UWHAugmentComponent::IsNodeSelectable(FName NodeID) const
+{
+	const FWHAugmentNodeRow* Row = FindRow(NodeID);
+	if (!Row)
+	{
+		return false;
+	}
+
+	// Already-applied node's own group lock shouldn't block re-selecting it (idempotent no-op).
+	if (Row->ExclusiveGroupTag.IsValid() && LockedExclusiveGroups.Contains(Row->ExclusiveGroupTag) && !AppliedNodeIDs.Contains(NodeID))
+	{
+		return false;
+	}
+
+	if (!Row->PrerequisiteNodeID.IsNone() && !AppliedNodeIDs.Contains(Row->PrerequisiteNodeID))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool UWHAugmentComponent::TryApplyAugmentNode(FName NodeID)
+{
+	// Server-authoritative: ApplyGameplayEffectSpecToSelf/SetActiveGameplayEffectLevel must run
+	// on the server for the result to replicate correctly. Client callers should go through
+	// the GMR channel (OnAugmentSelectedMessage), which relays via Server_TryApplyAugmentNode.
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return false;
+	}
+
+	const FWHAugmentNodeRow* Row = FindRow(NodeID);
+	if (!Row || !CachedASC || !IsNodeSelectable(NodeID))
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("TryApplyAugmentNode(%s) rejected on %s (Row=%d ASC=%d Selectable=%d)"),
+			*NodeID.ToString(), *GetNameSafe(GetOwner()), Row != nullptr, CachedASC != nullptr, Row ? IsNodeSelectable(NodeID) : false);
+		return false;
+	}
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("TryApplyAugmentNode(%s) applying on %s (Tree=%s Tier=%d)"),
+		*NodeID.ToString(), *GetNameSafe(GetOwner()), *Row->TreeTag.ToString(), Row->Tier);
+
+	// 1) Stat/behavior GE: relevel if the same GE class is already active for this tree,
+	//    otherwise remove the old handle and apply the new class (its own Target Tags
+	//    component then grants/replaces this tree's behavior tags automatically).
+	if (Row->GameplayEffectClass)
+	{
+		const TSubclassOf<UGameplayEffect>* ExistingClass = ActiveTreeEffectClasses.Find(Row->TreeTag);
+		if (ExistingClass && *ExistingClass == Row->GameplayEffectClass)
+		{
+			if (const FActiveGameplayEffectHandle* Handle = ActiveTreeEffects.Find(Row->TreeTag))
+			{
+				CachedASC->SetActiveGameplayEffectLevel(*Handle, Row->Tier);
+			}
+		}
+		else
+		{
+			if (const FActiveGameplayEffectHandle* OldHandle = ActiveTreeEffects.Find(Row->TreeTag))
+			{
+				CachedASC->RemoveActiveGameplayEffect(*OldHandle);
+			}
+
+			const FGameplayEffectSpecHandle Spec = CachedASC->MakeOutgoingSpec(Row->GameplayEffectClass, static_cast<float>(Row->Tier), CachedASC->MakeEffectContext());
+			if (Spec.IsValid())
+			{
+				ActiveTreeEffects.Add(Row->TreeTag, CachedASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get()));
+				ActiveTreeEffectClasses.Add(Row->TreeTag, Row->GameplayEffectClass);
+			}
+		}
+	}
+
+	// 2) Behavior/visual override. Falls back to a synchronous load if the caller skipped
+	//    PreloadCandidateNodes (should already be resident in the common path).
+	if (!Row->ActorOverrideClass.IsNull())
+	{
+		UClass* OverrideClass = Row->ActorOverrideClass.Get();
+		if (!OverrideClass)
+		{
+			OverrideClass = Row->ActorOverrideClass.LoadSynchronous();
+		}
+		TreeActorOverrides.Add(Row->TreeTag, OverrideClass);
+	}
+
+	// 3) Lock out the rest of this node's exclusive group ("hold this line").
+	if (Row->ExclusiveGroupTag.IsValid())
+	{
+		LockedExclusiveGroups.Add(Row->ExclusiveGroupTag);
+	}
+
+	AppliedNodeIDs.Add(NodeID);
+	return true;
+}
+
+void UWHAugmentComponent::RequestSelectStartingElement(EWHElementType Element)
+{
+	// Same client-or-server pattern as OnAugmentSelectedMessage: apply directly under authority
+	// (listen-server/PIE host), otherwise relay via the Server RPC.
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		Server_SelectStartingElement_Implementation(Element);
+	}
+	else
+	{
+		Server_SelectStartingElement(Element);
+	}
+}
+
+void UWHAugmentComponent::Server_SelectStartingElement_Implementation(EWHElementType Element)
+{
+	const FString ElementName = GetElementName(Element);
+	TryApplyAugmentNode(*FString::Printf(TEXT("Skill1_%sAmplify_T1"), *ElementName));
+	TryApplyAugmentNode(*FString::Printf(TEXT("Skill2_%sPersistent_T1"), *ElementName));
+
+	// Gates Skill1/Skill2 activation (see UWHAbility_ProjectileSkill's ActivationRequiredTags) so
+	// they can't be used before an element — and therefore their damage/behavior GEs — is chosen.
+	if (CachedASC)
+	{
+		const FGameplayTag ElementSelectedTag = FGameplayTag::RequestGameplayTag(TEXT("State.Element.Selected"), false);
+		if (ElementSelectedTag.IsValid())
+		{
+			CachedASC->SetLooseGameplayTagCount(ElementSelectedTag, 1);
+		}
+	}
+}
+
+void UWHAugmentComponent::PromptStartingElementSelection()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	Client_PromptStartingElementSelection();
+}
+
+void UWHAugmentComponent::Client_PromptStartingElementSelection_Implementation()
+{
+	OnElementSelectionPrompted.Broadcast();
+}
+
+void UWHAugmentComponent::ServerOfferAugmentChoices(int32 NumChoices)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !AugmentTable)
+	{
+		return;
+	}
+
+	TArray<FName> Selectable;
+	for (const FName& RowName : AugmentTable->GetRowNames())
+	{
+		if (IsNodeSelectable(RowName))
+		{
+			Selectable.Add(RowName);
+		}
+	}
+
+	// Fisher-Yates shuffle, then take the first NumChoices.
+	for (int32 i = Selectable.Num() - 1; i > 0; --i)
+	{
+		const int32 j = FMath::RandRange(0, i);
+		Selectable.Swap(i, j);
+	}
+	if (Selectable.Num() > NumChoices)
+	{
+		Selectable.SetNum(NumChoices);
+	}
+
+	PendingOfferNodeIDs = TSet<FName>(Selectable);
+	PreloadCandidateNodes(Selectable);
+	Client_ReceiveAugmentOffer(Selectable);
+}
+
+void UWHAugmentComponent::Client_ReceiveAugmentOffer_Implementation(const TArray<FName>& CandidateNodeIDs)
+{
+	PreloadCandidateNodes(CandidateNodeIDs);
+	OnAugmentOfferReceived.Broadcast(CandidateNodeIDs);
+}
+
+void UWHAugmentComponent::PreloadCandidateNodes(const TArray<FName>& CandidateNodeIDs)
+{
+	PendingPreloadHandles.Reset();
+
+	TArray<FSoftObjectPath> PathsToLoad;
+	for (const FName& NodeID : CandidateNodeIDs)
+	{
+		if (const FWHAugmentNodeRow* Row = FindRow(NodeID))
+		{
+			if (!Row->ActorOverrideClass.IsNull())
+			{
+				PathsToLoad.Add(Row->ActorOverrideClass.ToSoftObjectPath());
+			}
+		}
+	}
+
+	if (PathsToLoad.Num() > 0)
+	{
+		PendingPreloadHandles.Add(UAssetManager::GetStreamableManager().RequestAsyncLoad(PathsToLoad));
+	}
+}
+
+TSubclassOf<AActor> UWHAugmentComponent::GetActorOverride(FGameplayTag TreeTag) const
+{
+	return TreeActorOverrides.FindRef(TreeTag);
+}
