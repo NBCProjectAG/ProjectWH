@@ -20,6 +20,7 @@ public class ProjectWH : ModuleRules
 			"GameplayMessageRuntime",
 			"Niagara",
 			"TransitionScreenCore",
+			"TransitionScreenMultiplayer",
 			"OnlineSubsystem",
 			"OnlineSubsystemUtils",
 			"OnlineSubsystemSteam",

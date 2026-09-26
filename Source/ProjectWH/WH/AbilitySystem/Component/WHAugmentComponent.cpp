@@ -5,11 +5,7 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "ProjectWH.h"
-
-namespace WHAugmentChannels
-{
-	static const FName AugmentSelected(TEXT("Augment.Selected"));
-}
+#include "WH/Core/Message/WHMessageTags.h"
 
 namespace
 {
@@ -44,12 +40,8 @@ void UWHAugmentComponent::BeginPlay()
 		CachedASC = ASI->GetAbilitySystemComponent();
 	}
 
-	const FGameplayTag Channel = FGameplayTag::RequestGameplayTag(WHAugmentChannels::AugmentSelected, false);
-	if (Channel.IsValid())
-	{
-		AugmentSelectedListenerHandle = UGameplayMessageSubsystem::Get(this).RegisterListener(
-			Channel, this, &UWHAugmentComponent::OnAugmentSelectedMessage);
-	}
+	AugmentSelectedListenerHandle = UGameplayMessageSubsystem::Get(this).RegisterListener(
+		WHMessageTags::Augment_Selected, this, &UWHAugmentComponent::OnAugmentSelectedMessage);
 }
 
 void UWHAugmentComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -239,6 +231,10 @@ void UWHAugmentComponent::PromptStartingElementSelection()
 void UWHAugmentComponent::Client_PromptStartingElementSelection_Implementation()
 {
 	OnElementSelectionPrompted.Broadcast();
+
+	FWHAugmentOfferMessageStruct Message;
+	Message.Owner = GetOwner();
+	WHMessageTags::Broadcast(this, WHMessageTags::Augment_ElementSelectionPrompted, Message);
 }
 
 void UWHAugmentComponent::ServerOfferAugmentChoices(int32 NumChoices)
@@ -277,6 +273,11 @@ void UWHAugmentComponent::Client_ReceiveAugmentOffer_Implementation(const TArray
 {
 	PreloadCandidateNodes(CandidateNodeIDs);
 	OnAugmentOfferReceived.Broadcast(CandidateNodeIDs);
+
+	FWHAugmentOfferMessageStruct Message;
+	Message.Owner = GetOwner();
+	Message.CandidateNodeIDs = CandidateNodeIDs;
+	WHMessageTags::Broadcast(this, WHMessageTags::Augment_OfferReceived, Message);
 }
 
 void UWHAugmentComponent::PreloadCandidateNodes(const TArray<FName>& CandidateNodeIDs)

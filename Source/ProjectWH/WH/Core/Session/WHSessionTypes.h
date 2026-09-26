@@ -2,7 +2,50 @@
 
 #include "CoreMinimal.h"
 #include "FindSessionsCallbackProxy.h"
+#include "GameFramework/PlayerState.h"
 #include "WHSessionTypes.generated.h"
+
+/**
+ * @brief 매칭 서브플로우 상태 (GAME_FLOW.md §3 "EWHSessionState").
+ *        Idle/CreatingMatch/FindingMatch/JoiningMatch는 L_Hub 위의 UI 단계, InMatch부터는 L_Lobby.
+ */
+UENUM(BlueprintType)
+enum class EWHSessionStateType : uint8
+{
+	Idle,
+	CreatingMatch,
+	FindingMatch,
+	JoiningMatch,
+	InMatch,
+	AllReady
+};
+
+/** GMR payload: Message.Session.StateChanged */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHSessionStateChangedMessageStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Session")
+	EWHSessionStateType NewState = EWHSessionStateType::Idle;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Session")
+	EWHSessionStateType PreviousState = EWHSessionStateType::Idle;
+};
+
+/** GMR payload: Message.Session.CreateCompleted / JoinCompleted / Terminated / ToastRequested */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHSessionResultMessageStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Session")
+	bool bSuccess = false;
+
+	/** 실패/종료 사유 또는 토스트 문구. 성공 시 비어 있음. */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Session")
+	FText Message;
+};
 
 /**
  * @brief 방 생성 시 방장이 지정하는 설정값
@@ -64,6 +107,39 @@ struct PROJECTWH_API FWHLobbySessionEntryStruct
 	/** @brief 방 입장 시 JoinSession에 전달할 세션 데이터 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
 	FBlueprintSessionResult SessionResult;
+};
+
+/** GMR payload: Message.Session.FindCompleted */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHSessionFindCompletedMessageStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Session")
+	bool bSuccess = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Session")
+	TArray<FWHLobbySessionEntryStruct> Results;
+};
+
+/** GMR payload: Message.Lobby.ReadyChanged / Message.Lobby.AllReady */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHLobbyReadyChangedMessageStruct
+{
+	GENERATED_BODY()
+
+	/** 레디를 바꾼 플레이어. AllReady에서는 null. */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Lobby")
+	TObjectPtr<APlayerState> PlayerState = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Lobby")
+	bool bReady = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Lobby")
+	int32 ReadyCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Lobby")
+	int32 TotalCount = 0;
 };
 
 /**

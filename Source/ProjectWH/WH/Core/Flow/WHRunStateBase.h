@@ -6,6 +6,7 @@
 
 class AWHGameState;
 class UWHRunStateManagerComponent;
+class APawn;
 
 /**
  * UWHRunStateBase
@@ -35,6 +36,15 @@ public:
 
 	// Populates minimal data that needs to be replicated to clients (e.g. countdown timer, ready players).
 	virtual void GetReplicatedPayload(FWHRunPhasePayloadStruct& OutPayload) const {}
+
+	// 외부 시스템 -> FSM 입력 이벤트 (서버 전용). AWHGameMode::Notify*()가 현재 상태로 그대로 전달한다.
+	// 기본은 무시 — 해당 이벤트에 반응해야 하는 상태만 오버라이드해서 전이 여부를 판단한다.
+	virtual void OnAllPlayersLoaded() {}
+	virtual void OnPlayerDied(APlayerState* Player, APawn* DeadPawn) {}
+	virtual void OnBossDefeated(AActor* Boss) {}
+	virtual void OnPortalEntered(APlayerState* Player) {}
+	virtual void OnCutsceneFinished() {}
+	virtual void OnStageCleared() {}
 
 	UFUNCTION(BlueprintPure, Category = "RunPhase")
 	AWHGameState* GetGameState() const;

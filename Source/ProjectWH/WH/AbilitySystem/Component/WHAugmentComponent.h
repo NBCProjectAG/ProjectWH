@@ -37,7 +37,7 @@ public:
 
 	/**
 	 * Authoritative apply. Server-only — returns false immediately if called without authority.
-	 * Client selection should go through the GMR "Augment.Selected" channel (see OnAugmentSelectedMessage),
+	 * Client selection should go through the GMR "Message.Augment.Selected" channel (see OnAugmentSelectedMessage),
 	 * which relays to the server via Server_TryApplyAugmentNode automatically.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
@@ -95,7 +95,7 @@ protected:
 	TObjectPtr<UDataTable> AugmentTable;
 
 private:
-	/** GMR handler for the Augment.Selected channel (client-local — relays to the server if not authority). */
+	/** GMR handler for the Message.Augment.Selected channel (client-local — relays to the server if not authority). */
 	void OnAugmentSelectedMessage(FGameplayTag Channel, const FWHAugmentSelectedMessage& Message);
 
 	/** Server RPC: the actual cross-network hop for a client's augment pick. */
