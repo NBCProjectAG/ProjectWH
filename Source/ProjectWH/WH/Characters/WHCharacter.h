@@ -15,6 +15,7 @@ class UWHAbilitySystemComponent;
 class UWHCharacterAttributeSet;
 class UWHGameplayAbility;
 class UWHAugmentComponent;
+class AWHTargetActor_FieldGrid;
 
 UCLASS()
 class PROJECTWH_API AWHCharacter : public ACharacter, public IAbilitySystemInterface
@@ -41,6 +42,9 @@ public:
 	void SetTeamTag(const FGameplayTag& InTag) { TeamTag = InTag; }
 
 	UWHAugmentComponent* GetAugmentComponent() const { return AugmentComponent; }
+
+	/** While set, WASD (Input_Move) drives this reticle's ground cursor instead of moving the character. */
+	void SetActiveFieldTargetActor(AWHTargetActor_FieldGrid* InTargetActor) { ActiveFieldTargetActor = InTargetActor; }
 
 	UFUNCTION(BlueprintPure, Category = "WH|Death")
 	bool IsDead() const;
@@ -224,6 +228,7 @@ protected:
 	/** Attempts local activation; falls back to server RPC if client abilities haven't replicated yet upon initial spawn */
 	void ActivateOrRequestAbility(TSubclassOf<UWHGameplayAbility> InAbilityClass);
 
+
 	UFUNCTION(Server, Reliable, WithValidation)
 	void ServerTryActivateAbilityByClass(TSubclassOf<UWHGameplayAbility> InAbilityToActivate);
 
@@ -248,6 +253,9 @@ private:
 
 	bool bAbilitiesGiven = false;
 	FTimerHandle QuickSlotHoldTimerHandle;
+
+	UPROPERTY()
+	TObjectPtr<AWHTargetActor_FieldGrid> ActiveFieldTargetActor;
 	bool bQuickSlotHoldTriggered = false;
 	bool bIsDead = false;
 };

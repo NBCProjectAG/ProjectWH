@@ -1,7 +1,155 @@
 #include "WHAbility_Skill2.h"
+#include "WHTargetActor_FieldGrid.h"
+#include "Abilities/Tasks/AbilityTask_WaitTargetData.h"
+#include "Abilities/GameplayAbilityTargetTypes.h"
+#include "AbilitySystemComponent.h"
+#include "WH/Characters/WHCharacter.h"
+#include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "WH/AbilitySystem/Component/WHAugmentComponent.h"
+#include "WH/Combat/WHPersistentField.h"
+#include "Engine/World.h"
+#include "ProjectWH.h"
 
 UWHAbility_Skill2::UWHAbility_Skill2()
 {
 	AbilityTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill2"), false));
 	AugmentTreeTag = FGameplayTag::RequestGameplayTag(TEXT("Skill2.Tree.Persistent"), false);
+}
+
+void UWHAbility_Skill2::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	// Deliberately skips UWHAbility_ProjectileSkill::ActivateAbility (montage/projectile-launch flow):
+	// Skill2 doesn't throw anything, it opens a ground-targeting reticle instead.
+	UGameplayAbility::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::ActivateAbility: ENTER (TargetActorClass=%s, FieldClass=%s)"),
+		*GetNameSafe(TargetActorClass.Get()), *GetNameSafe(FieldClass.Get()));
+
+	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("Skill2::ActivateAbility: CommitAbility FAILED (cost/cooldown blocked)"));
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World || !TargetActorClass)
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("Skill2::ActivateAbility: aborted (World=%d, TargetActorClass=%s)"), World != nullptr, *GetNameSafe(TargetActorClass.Get()));
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	AWHTargetActor_FieldGrid* TargetActor = World->SpawnActor<AWHTargetActor_FieldGrid>(TargetActorClass);
+	if (!TargetActor)
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("Skill2::ActivateAbility: SpawnActor<AWHTargetActor_FieldGrid> FAILED (class=%s)"), *GetNameSafe(TargetActorClass.Get()));
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	int32 NumFields = 1;
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		NumFields = FMath::Max(1, FMath::RoundToInt(ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetProjectileCountAttribute())));
+	}
+	TargetActor->SetNumFields(NumFields);
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::ActivateAbility: spawned %s, NumFields=%d, starting WaitTargetData task"),
+		*TargetActor->GetName(), NumFields);
+
+	UAbilityTask_WaitTargetData* WaitTask = UAbilityTask_WaitTargetData::WaitTargetDataUsingActor(
+		this, TEXT("Skill2FieldTargeting"), EGameplayTargetingConfirmation::UserConfirmed, TargetActor);
+	WaitTask->ValidData.AddDynamic(this, &UWHAbility_Skill2::OnFieldTargetDataReady);
+	WaitTask->Cancelled.AddDynamic(this, &UWHAbility_Skill2::OnFieldTargetingCancelled);
+	WaitTask->ReadyForActivation();
+}
+
+void UWHAbility_Skill2::OnFieldTargetDataReady(const FGameplayAbilityTargetDataHandle& Data)
+{
+	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::OnFieldTargetDataReady: ENTER (HasAuthority=%d, TargetDataCount=%d)"),
+		HasAuthority(&CurrentActivationInfo), Data.Num());
+
+	if (HasAuthority(&CurrentActivationInfo))
+	{
+		SpawnFieldsFromTargetData(Data);
+	}
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+}
+
+void UWHAbility_Skill2::OnFieldTargetingCancelled(const FGameplayAbilityTargetDataHandle& Data)
+{
+	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::OnFieldTargetingCancelled: ENTER"));
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+}
+
+void UWHAbility_Skill2::SpawnFieldsFromTargetData(const FGameplayAbilityTargetDataHandle& Data)
+{
+	const FGameplayAbilityTargetData* TargetData = Data.Get(0);
+	if (!TargetData || !FieldClass)
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("Skill2::SpawnFieldsFromTargetData: aborted (TargetData=%d, FieldClass=%s)"), TargetData != nullptr, *GetNameSafe(FieldClass.Get()));
+		return;
+	}
+
+	const FTransform CenterTransform = TargetData->GetEndPointTransform();
+	const FVector CenterLocation = CenterTransform.GetLocation();
+	const FVector Forward = CenterTransform.GetRotation().GetForwardVector();
+	const FVector Right = CenterTransform.GetRotation().GetRightVector();
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::SpawnFieldsFromTargetData: ENTER (CenterLocation=%s, Forward=%s)"),
+		*CenterLocation.ToString(), *Forward.ToString());
+
+	int32 NumFields = 1;
+	AWHCharacter* Character = GetWHCharacterFromActorInfo();
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		NumFields = FMath::Max(1, FMath::RoundToInt(ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetProjectileCountAttribute())));
+	}
+
+	// Tier-based field override (e.g. bigger/longer-lasting field at T2/T3), same mechanism as the
+	// projectile skills' ActorOverrideClass augment.
+	TSubclassOf<AWHPersistentField> SpawnClass = FieldClass;
+	if (AugmentTreeTag.IsValid() && Character)
+	{
+		if (UWHAugmentComponent* AugmentComponent = Character->GetAugmentComponent())
+		{
+			if (TSubclassOf<AActor> Override = AugmentComponent->GetActorOverride(AugmentTreeTag))
+			{
+				if (Override->IsChildOf(AWHPersistentField::StaticClass()))
+				{
+					SpawnClass = TSubclassOf<AWHPersistentField>(Override);
+				}
+			}
+		}
+	}
+
+	TArray<FVector> GridLocations;
+	AWHTargetActor_FieldGrid::ComputeGridWorldLocations(
+		NumFields, TargetActorClass->GetDefaultObject<AWHTargetActor_FieldGrid>()->GetGridSpacing(),
+		CenterLocation, Forward, Right, GridLocations);
+
+	UWorld* World = GetWorld();
+	for (const FVector& Location : GridLocations)
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = Character;
+		SpawnParams.Instigator = Character;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+		if (AWHPersistentField* Field = World->SpawnActor<AWHPersistentField>(SpawnClass, Location, FRotator::ZeroRotator, SpawnParams))
+		{
+			Field->SetDamageEffectClass(DamageEffectClass);
+			Field->SetSourceAbilityTags(AbilityTags);
+			UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::SpawnFieldsFromTargetData: spawned %s at %s"), *Field->GetName(), *Location.ToString());
+		}
+		else
+		{
+			UE_LOG(LogProjectWHGAS, Warning, TEXT("Skill2::SpawnFieldsFromTargetData: SpawnActor FAILED (class=%s, loc=%s)"), *GetNameSafe(SpawnClass.Get()), *Location.ToString());
+		}
+	}
 }

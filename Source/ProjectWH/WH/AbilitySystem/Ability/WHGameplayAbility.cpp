@@ -181,6 +181,44 @@ void UWHGameplayAbility::SpawnFannedProjectiles(
 	}
 }
 
+void UWHGameplayAbility::ApplyCooldown(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo) const
+{
+	UGameplayEffect* CooldownGE = GetCooldownGameplayEffect();
+	if (!CooldownGE || BaseCooldownSeconds <= 0.f)
+	{
+		UE_LOG(LogProjectWHGAS, Log, TEXT("ApplyCooldown [%s]: no scaled cooldown (CooldownGE=%s, BaseCooldownSeconds=%.2f) -> Super::ApplyCooldown"),
+			*GetNameSafe(this), *GetNameSafe(CooldownGE), BaseCooldownSeconds);
+		Super::ApplyCooldown(Handle, ActorInfo, ActivationInfo);
+		return;
+	}
+
+	FGameplayEffectSpecHandle SpecHandle = MakeOutgoingGameplayEffectSpec(
+		Handle, ActorInfo, ActivationInfo, CooldownGE->GetClass(), GetAbilityLevel(Handle, ActorInfo));
+	if (!SpecHandle.IsValid())
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("ApplyCooldown [%s]: MakeOutgoingGameplayEffectSpec FAILED for %s"),
+			*GetNameSafe(this), *GetNameSafe(CooldownGE));
+		return;
+	}
+
+	float ReductionPercent = 0.f;
+	if (UAbilitySystemComponent* ASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr)
+	{
+		ReductionPercent = ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetSkillCooldownReductionPercentAttribute());
+	}
+
+	const float FinalDuration = BaseCooldownSeconds * (1.f - ReductionPercent);
+	SpecHandle.Data->SetDuration(FinalDuration, true);
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("ApplyCooldown [%s]: BaseCooldownSeconds=%.2f ReductionPercent=%.2f -> FinalDuration=%.2f (GE=%s)"),
+		*GetNameSafe(this), BaseCooldownSeconds, ReductionPercent, FinalDuration, *GetNameSafe(CooldownGE));
+
+	ApplyGameplayEffectSpecToOwner(Handle, ActorInfo, ActivationInfo, SpecHandle);
+}
+
 void UWHGameplayAbility::OnMontageCompleted()
 {
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);

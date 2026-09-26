@@ -214,6 +214,17 @@ void UWHAugmentComponent::Server_SelectStartingElement_Implementation(EWHElement
 	const FString ElementName = GetElementName(Element);
 	TryApplyAugmentNode(*FString::Printf(TEXT("Skill1_%sAmplify_T1"), *ElementName));
 	TryApplyAugmentNode(*FString::Printf(TEXT("Skill2_%sPersistent_T1"), *ElementName));
+
+	// Gates Skill1/Skill2 activation (see UWHAbility_ProjectileSkill's ActivationRequiredTags) so
+	// they can't be used before an element — and therefore their damage/behavior GEs — is chosen.
+	if (CachedASC)
+	{
+		const FGameplayTag ElementSelectedTag = FGameplayTag::RequestGameplayTag(TEXT("State.Element.Selected"), false);
+		if (ElementSelectedTag.IsValid())
+		{
+			CachedASC->SetLooseGameplayTagCount(ElementSelectedTag, 1);
+		}
+	}
 }
 
 void UWHAugmentComponent::PromptStartingElementSelection()

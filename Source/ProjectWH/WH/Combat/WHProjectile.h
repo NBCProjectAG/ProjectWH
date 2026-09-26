@@ -9,6 +9,7 @@ class USphereComponent;
 class UProjectileMovementComponent;
 class UGameplayEffect;
 class UNiagaraComponent;
+class AWHPersistentField;
 
 /**
  * AWHProjectile
@@ -74,6 +75,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Parry")
 	TSubclassOf<UGameplayEffect> StaggerEffectClass;
 
+	/**
+	 * If set, impact spawns this persistent AoE field (which handles its own repeated damage) instead
+	 * of applying DamageEffectClass directly to the hit target. Used by persistent-tree skills (e.g.
+	 * Skill2's fire field) whose projectile is just delivery — the field is what actually deals damage.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Damage")
+	TSubclassOf<AWHPersistentField> FieldClassToSpawnOnImpact;
+
 	/** Tag identifying an enemy attack that is parryable */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Parry")
 	FGameplayTag ParryTelegraphTag;
@@ -91,6 +100,9 @@ protected:
 		UPrimitiveComponent* OtherComp,
 		FVector NormalImpulse,
 		const FHitResult& Hit);
+
+	/** Spawns FieldClassToSpawnOnImpact at the impact point, handing it the same damage GE/source tags. */
+	void SpawnPersistentField(const FHitResult& Hit);
 
 	/** Multicast RPC to broadcast impact VFX/SFX to all clients */
 	UFUNCTION(NetMulticast, Reliable)

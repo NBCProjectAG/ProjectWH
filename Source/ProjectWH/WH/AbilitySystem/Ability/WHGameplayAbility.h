@@ -50,6 +50,15 @@ protected:
 	UFUNCTION()
 	virtual void OnMontageInterrupted();
 
+	/** Cooldown before SkillCooldownReductionPercent (Shared 증강) is applied. 0 = no cooldown. */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cooldown")
+	float BaseCooldownSeconds = 0.f;
+
+	// CooldownGameplayEffectClass still grants its own cooldown tag as usual (required by the engine's
+	// cooldown validation); this override only replaces the GE's static duration with one computed
+	// from BaseCooldownSeconds scaled by SkillCooldownReductionPercent.
+	virtual void ApplyCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const override;
+
 	/**
 	 * Spawns ProjectileClassToSpawn in a fan spread (fixed 30-degree total width, evenly divided)
 	 * based on the caster's ProjectileCount attribute (2/4/8 from the shared augment tree). Shared by

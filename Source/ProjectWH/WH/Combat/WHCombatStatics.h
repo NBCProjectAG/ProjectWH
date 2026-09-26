@@ -3,7 +3,9 @@
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
 
+class AActor;
 class UAbilitySystemComponent;
+class UGameplayEffect;
 struct FGameplayEffectSpecHandle;
 
 /**
@@ -26,4 +28,16 @@ public:
 		const FGameplayTag& ParryTelegraphTag,
 		const FGameplayEffectSpecHandle& StaggerSpec,
 		const AActor* TargetActor);
+
+	/**
+	 * Builds and applies a magic-damage GameplayEffectSpec from Instigator to TargetASC, tagging it
+	 * Combat.Damage.Magic and stamping SourceAbilityTags (so Skill1/Skill2 augment coefficients can
+	 * identify which skill dealt the hit). Returns false if Instigator has no ASC or the spec is invalid.
+	 */
+	static bool ApplyMagicDamage(
+		AActor* Instigator,
+		AActor* EffectCauser,
+		UAbilitySystemComponent* TargetASC,
+		TSubclassOf<UGameplayEffect> DamageEffectClass,
+		const FGameplayTagContainer& SourceAbilityTags);
 };

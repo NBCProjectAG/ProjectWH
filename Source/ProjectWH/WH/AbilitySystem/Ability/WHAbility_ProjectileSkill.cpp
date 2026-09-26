@@ -21,6 +21,10 @@ UWHAbility_ProjectileSkill::UWHAbility_ProjectileSkill()
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
+
+	// Skill1/Skill2 need an element (and its Skill1/Skill2 augment GEs) picked first; basic attack
+	// doesn't depend on an element so it isn't gated by this.
+	ActivationRequiredTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Element.Selected"), false));
 }
 
 void UWHAbility_ProjectileSkill::ActivateAbility(

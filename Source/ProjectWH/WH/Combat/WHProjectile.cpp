@@ -7,6 +7,7 @@
 #include "GameplayEffect.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WHCombatStatics.h"
+#include "WHPersistentField.h"
 #include "EngineUtils.h"
 
 AWHProjectile::AWHProjectile()
@@ -154,27 +155,15 @@ void AWHProjectile::OnHit(
 			}
 			FWHCombatStatics::TryApplyParryStagger(TargetASC, CheckTag, StaggerSpec, OtherActor);
 
-			// Apply magic projectile damage
-			if (DamageEffectClass)
+			// Persistent-tree skills (e.g. Skill2) deliver damage via a spawned AoE field instead of
+			// hitting this one target directly — the field handles its own repeated damage ticks.
+			if (FieldClassToSpawnOnImpact)
 			{
-				UAbilitySystemComponent* SourceASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetInstigator());
-				if (SourceASC)
-				{
-					FGameplayEffectContextHandle ContextHandle = SourceASC->MakeEffectContext();
-					ContextHandle.AddInstigator(GetInstigator(), this);
-					FGameplayEffectSpecHandle DamageSpec = SourceASC->MakeOutgoingSpec(DamageEffectClass, 1.0f, ContextHandle);
-					if (DamageSpec.IsValid())
-					{
-						const FGameplayTag MagicDamageTag = FGameplayTag::RequestGameplayTag(TEXT("Combat.Damage.Magic"), false);
-						if (MagicDamageTag.IsValid())
-						{
-							DamageSpec.Data->AddDynamicAssetTag(MagicDamageTag);
-						}
-						DamageSpec.Data->CapturedSourceTags.GetSpecTags().AppendTags(SourceAbilityTags);
-						TargetASC->ApplyGameplayEffectSpecToSelf(*DamageSpec.Data.Get());
-					}
-				}
-				else
+				SpawnPersistentField(Hit);
+			}
+			else if (DamageEffectClass)
+			{
+				if (!FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this, TargetASC, DamageEffectClass, SourceAbilityTags))
 				{
 					UE_LOG(LogTemp, Warning, TEXT("[AWHProjectile] Damage skipped: Instigator ASC is null for %s!"), *GetNameSafe(GetInstigator()));
 				}
@@ -191,6 +180,26 @@ void AWHProjectile::OnHit(
 		Multicast_OnImpact(Hit);
 
 		Destroy();
+	}
+}
+
+void AWHProjectile::SpawnPersistentField(const FHitResult& Hit)
+{
+	UWorld* World = GetWorld();
+	if (!World || !FieldClassToSpawnOnImpact)
+	{
+		return;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.Owner = GetOwner();
+	SpawnParams.Instigator = GetInstigator();
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	if (AWHPersistentField* Field = World->SpawnActor<AWHPersistentField>(FieldClassToSpawnOnImpact, Hit.ImpactPoint, FRotator::ZeroRotator, SpawnParams))
+	{
+		Field->SetDamageEffectClass(DamageEffectClass);
+		Field->SetSourceAbilityTags(SourceAbilityTags);
 	}
 }
 

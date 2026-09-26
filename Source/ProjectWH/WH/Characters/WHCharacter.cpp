@@ -11,6 +11,7 @@
 #include "../AbilitySystem/Component/WHAugmentComponent.h"
 #include "../AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "../AbilitySystem/Ability/WHGameplayAbility.h"
+#include "../AbilitySystem/Ability/WHTargetActor_FieldGrid.h"
 #include "ProjectWH.h"
 
 AWHCharacter::AWHCharacter()
@@ -178,7 +179,9 @@ void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 			EnhancedInputComponent->BindAction(IA_Dodge, ETriggerEvent::Started, this, &AWHCharacter::Input_Dodge);
 		}
 
-		// Basic Attack & Parry (LMB - Attack and parry counter on telegraph)
+		// Basic Attack & Parry (LMB - Attack and parry counter on telegraph). Also doubles as the
+		// ground-targeting confirm button (see Input_BasicAttack) — deliberately a single binding so
+		// the "am I targeting?" check and the action it gates can't run out of order.
 		if (IA_BasicAttack)
 		{
 			EnhancedInputComponent->BindAction(IA_BasicAttack, ETriggerEvent::Started, this, &AWHCharacter::Input_BasicAttack);
@@ -221,6 +224,14 @@ void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 void AWHCharacter::Input_Move(const FInputActionValue& Value)
 {
 	const FVector2D MovementVector = Value.Get<FVector2D>();
+
+	// While a ground-targeting reticle (e.g. Skill2's field grid) is active, WASD nudges the reticle
+	// across the ground instead of moving the character.
+	if (ActiveFieldTargetActor)
+	{
+		ActiveFieldTargetActor->MoveCenter(MovementVector, GetWorld()->GetDeltaSeconds());
+		return;
+	}
 
 	if (Controller != nullptr)
 	{
@@ -297,6 +308,21 @@ void AWHCharacter::Input_Dodge()
 
 void AWHCharacter::Input_BasicAttack()
 {
+	// Same button also confirms ground-targeting (e.g. Skill2's field grid). Checked and consumed
+	// as ONE atomic branch — never both — because ConfirmTargeting synchronously clears
+	// ActiveFieldTargetActor, so a separate "check flag, then separately confirm" binding could run
+	// its confirm first and leave the basic-attack binding seeing a stale cleared flag.
+	if (ActiveFieldTargetActor)
+	{
+		UE_LOG(LogProjectWHGAS, Log, TEXT("Input_BasicAttack: consumed as targeting confirm (ActiveFieldTargetActor=%s)"), *ActiveFieldTargetActor->GetName());
+		if (AbilitySystemComponent)
+		{
+			AbilitySystemComponent->LocalInputConfirm();
+		}
+		return;
+	}
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("Input_BasicAttack: ActiveFieldTargetActor=None, proceeding to ActivateOrRequestAbility"));
 	ActivateOrRequestAbility(BasicAttackAbilityClass);
 }
 
