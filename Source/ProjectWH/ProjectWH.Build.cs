@@ -26,7 +26,8 @@ public class ProjectWH : ModuleRules
 			"OnlineSubsystemSteam",
 			"UMG",
             "GridInventoryRuntime",
-            "GridInventoryUI"
+            "GridInventoryUI",
+            "SlateCore"
 		});
 	}
 }
