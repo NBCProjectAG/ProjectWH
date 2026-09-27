@@ -6,6 +6,7 @@
 #include "WHLoadingSubsystem.generated.h"
 
 struct FTransitionRequest;
+class AWHPlayerController;
 
 DECLARE_DYNAMIC_DELEGATE(FWHOnLoadingScreenHiddenDelegate);
 
@@ -56,6 +57,9 @@ public:
 	/** 서버가 "파티 전원 로딩 완료"를 알려왔을 때 (AWHPlayerController::Client_NotifyAllPeersReady) */
 	void NotifyAllPeersReady();
 
+	/** 런 서버의 내 PlayerController가 도착했을 때 (AWHPlayerController::BeginPlay). 못 보낸 로딩 완료 보고가 있으면 이때 보낸다. */
+	void NotifyLocalPlayerControllerReady(AWHPlayerController* PlayerController);
+
 	/**
 	 * 로딩화면이 떠 있으면 내려간 직후에, 이미 없으면 즉시 Callback을 실행한다.
 	 * HUD 등 새 레벨의 UI는 BeginPlay에서 바로 만들지 말고 이걸로 만들 것 — 로딩화면 뒤에 미리 그려지는 걸 막는다.
@@ -85,6 +89,9 @@ private:
 	FString CurrentDestination;
 	bool bCurrentRequiresPeerSync = false;
 	bool bPreloadTimedOut = false;
+
+	/** 로딩은 끝났는데 PlayerController가 아직 없어서 서버 보고를 못 한 상태 */
+	bool bPendingLoadingReport = false;
 
 	TArray<FWHOnLoadingScreenHiddenDelegate> PendingHiddenCallbacks;
 };

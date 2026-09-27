@@ -45,6 +45,17 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_NotifyAllPeersReady();
 
+	/** 관전 중 다음 살아있는 팀원으로 카메라 전환 (사망 상태에서 좌클릭, AWHCharacter::Input_BasicAttack) */
+	UFUNCTION(Server, Reliable)
+	void Server_SpectateNextTarget();
+
+	/**
+	 * 테스트용: Steam 로비 없이 런 서버로 바로 접속 (로비 전원 레디와 같은 경로 — 프리로드 + 파티 로딩 동기화).
+	 * 콘솔: Debug_TravelToRunServer 127.0.0.1:7777?PartySize=2
+	 */
+	UFUNCTION(Exec, Category = "WH|Debug")
+	void Debug_TravelToRunServer(const FString& URL);
+
 protected:
 	virtual void BeginPlay() override;
 };
