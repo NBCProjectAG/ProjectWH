@@ -52,6 +52,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
 	void ServerOfferAugmentChoices(int32 NumChoices = 3);
 
+	/** 서버: 제시된 후보가 아직 선택되지 않고 남아 있는지 (UWHRunState_AugmentSelect가 완료 판정에 사용) */
+	bool HasPendingOffer() const { return PendingOfferNodeIDs.Num() > 0; }
+
+	/** 서버: 선택 시간 초과 — 제시했던 후보 중 하나를 무작위로 강제 적용 (GAME_FLOW_ARCHITECTURE.md §4.4) */
+	void ForceSelectRandomPendingOffer();
+
 	/** Bind on the owning client to know when a new augment offer arrived (see ServerOfferAugmentChoices). */
 	UPROPERTY(BlueprintAssignable, Category = "WH|Augment")
 	FWHOnAugmentOfferReceived OnAugmentOfferReceived;

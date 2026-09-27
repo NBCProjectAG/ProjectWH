@@ -5,6 +5,7 @@
 #include "../Characters/WHCharacter.h"
 #include "Flow/WHRunStateManagerComponent.h"
 #include "Flow/WHRunStateBase.h"
+#include "Flow/States/WHRunState_Staging.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
@@ -32,6 +33,31 @@ UWHRunStateBase* AWHGameMode::GetCurrentRunState() const
 	const AWHGameState* WHGameState = GetGameState<AWHGameState>();
 	const UWHRunStateManagerComponent* Manager = WHGameState ? WHGameState->GetRunStateManagerComponent() : nullptr;
 	return Manager ? Manager->GetCurrentStateInstance() : nullptr;
+}
+
+void AWHGameMode::StartPlay()
+{
+	Super::StartPlay();
+
+	// Hub 등 로컬 레벨도 이 GameMode를 쓰므로, 런은 데디서버에서만 시작한다.
+	// (에디터 PIE "Play As Client"도 데디서버로 뜨므로 그대로 테스트 가능)
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		ChangeRunPhase(UWHRunState_Staging::StaticClass());
+	}
+}
+
+void AWHGameMode::Logout(AController* Exiting)
+{
+	Super::Logout(Exiting);
+
+	// 고정 데디서버는 파티가 바뀌어도 프로세스가 그대로라, 이전 런의 페이즈/로딩 판정이 남아 있으면 다음 파티가 진행 불가.
+	// Logout 콜백 도중 ServerTravel하지 않도록 다음 틱으로 미룬다.
+	if (GetNetMode() == NM_DedicatedServer && NumPlayers == 0)
+	{
+		UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] Last player left. Restarting map for the next party."));
+		GetWorldTimerManager().SetTimerForNextTick(this, &AGameMode::RestartGame);
+	}
 }
 
 FString AWHGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal)

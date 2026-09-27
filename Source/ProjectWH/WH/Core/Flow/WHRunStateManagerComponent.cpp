@@ -62,6 +62,8 @@ void UWHRunStateManagerComponent::ChangeState(TSubclassOf<UWHRunStateBase> NewSt
 		CurrentPhaseStateData.Payload = FWHRunPhasePayloadStruct();
 	}
 
+	UE_LOG(LogTemp, Log, TEXT("[WHRunState] Phase %s -> %s"),
+		*UEnum::GetValueAsString(PreviousPhase), *UEnum::GetValueAsString(CurrentPhaseStateData.PhaseType));
 	BroadcastStateChangeEvents(PreviousPhase, true, true);
 }
 

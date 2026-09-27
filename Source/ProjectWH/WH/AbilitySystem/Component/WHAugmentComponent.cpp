@@ -269,6 +269,24 @@ void UWHAugmentComponent::ServerOfferAugmentChoices(int32 NumChoices)
 	Client_ReceiveAugmentOffer(Selectable);
 }
 
+void UWHAugmentComponent::ForceSelectRandomPendingOffer()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || PendingOfferNodeIDs.Num() == 0)
+	{
+		return;
+	}
+
+	const TArray<FName> Candidates = PendingOfferNodeIDs.Array();
+	const FName PickedNodeID = Candidates[FMath::RandRange(0, Candidates.Num() - 1)];
+	UE_LOG(LogProjectWHGAS, Log, TEXT("ForceSelectRandomPendingOffer: %s timed out, applying %s"), *GetNameSafe(GetOwner()), *PickedNodeID.ToString());
+
+	// 정상 선택과 같은 경로 (Server_TryApplyAugmentNode의 검증/정리 포함)
+	Server_TryApplyAugmentNode_Implementation(PickedNodeID);
+
+	// 적용이 거부돼도(선택 불가 상태 등) 무한 대기하지 않도록 제시 목록은 비운다
+	PendingOfferNodeIDs.Reset();
+}
+
 void UWHAugmentComponent::Client_ReceiveAugmentOffer_Implementation(const TArray<FName>& CandidateNodeIDs)
 {
 	PreloadCandidateNodes(CandidateNodeIDs);

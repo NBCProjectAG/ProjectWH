@@ -48,6 +48,12 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "RunPhase|Notify")
 	void NotifyStageCleared();
 
+	/** 데디서버(런 서버)면 런 FSM을 Staging부터 시작 */
+	virtual void StartPlay() override;
+
+	/** 데디서버에서 마지막 플레이어가 나가면 맵을 재시작해 다음 파티를 Staging부터 받는다 */
+	virtual void Logout(AController* Exiting) override;
+
 	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal = TEXT("")) override;
 
 protected:
