@@ -7,6 +7,8 @@
 #include "TimerManager.h"
 #include "Abilities/GameplayAbility.h"
 #include "../Core/WHPlayerController.h"
+#include "../Core/WHGameMode.h"
+#include "../Core/Message/WHMessageTags.h"
 #include "../AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "../AbilitySystem/Component/WHAugmentComponent.h"
 #include "../AbilitySystem/Attribute/WHCharacterAttributeSet.h"
@@ -509,11 +511,23 @@ void AWHCharacter::HandleDeath()
 
 	Multicast_OnDeath();
 
+	// 런 FSM 입력 (개인 사망 -> 관전 / 전멸 판정). 튜토리얼 등 AWHGameMode가 아닌 레벨에선 null이라 무시됨.
+	if (AWHGameMode* WHGameMode = GetWorld()->GetAuthGameMode<AWHGameMode>())
+	{
+		WHGameMode->NotifyPlayerDied(GetPlayerState(), this);
+	}
+
 	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] %s died"), *GetName());
 }
 
 void AWHCharacter::Multicast_OnDeath_Implementation()
 {
+	// Multicast는 서버+전 클라이언트에서 실행되므로 GMR 사망 알림도 모든 머신의 로컬 리스너에게 전달된다.
+	FWHRunPlayerMessageStruct Message;
+	Message.PlayerState = GetPlayerState();
+	Message.Pawn = this;
+	WHMessageTags::Broadcast(this, WHMessageTags::Run_PlayerDied, Message);
+
 	// Dedicated server is headless, only clients and listen host execute cosmetic events
 	if (GetNetMode() != NM_DedicatedServer)
 	{

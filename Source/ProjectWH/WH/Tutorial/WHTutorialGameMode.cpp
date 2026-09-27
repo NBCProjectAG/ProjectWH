@@ -3,8 +3,7 @@
 #include "WH/Core/WHPlayerController.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/Flow/WHFrontendFlowSubsystem.h"
-#include "GameFramework/GameplayMessageSubsystem.h"
-#include "GameplayTagsManager.h"
+#include "WH/Core/Message/WHMessageTags.h"
 
 AWHTutorialGameMode::AWHTutorialGameMode()
 {
@@ -63,15 +62,8 @@ void AWHTutorialGameMode::BroadcastStepChanged(EWHTutorialStepType NewStep, EWHT
 {
 	OnTutorialStepChanged.Broadcast(NewStep, PreviousStep);
 
-	if (UGameplayMessageSubsystem::HasInstance(this))
-	{
-		const FGameplayTag Channel = FGameplayTag::RequestGameplayTag(FName("Tutorial.Step.Changed"), false);
-		if (Channel.IsValid())
-		{
-			FWHTutorialStepChangedStruct Payload;
-			Payload.NewStep = NewStep;
-			Payload.PreviousStep = PreviousStep;
-			UGameplayMessageSubsystem::Get(this).BroadcastMessage(Channel, Payload);
-		}
-	}
+	FWHTutorialStepChangedStruct Payload;
+	Payload.NewStep = NewStep;
+	Payload.PreviousStep = PreviousStep;
+	WHMessageTags::Broadcast(this, WHMessageTags::Tutorial_StepChanged, Payload);
 }

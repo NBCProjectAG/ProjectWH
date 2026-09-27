@@ -81,6 +81,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|Session")
 	void NotifySessionTerminatedByHost(const FString& Reason = TEXT("Host has terminated the session."));
 
+	/**
+	 * @brief L_Lobby 전원 레디 후 고정 데디서버로 이동. AWHLobbyPlayerController의 Client RPC가 호출.
+	 *        Steam 세션(로비 광고)을 먼저 정리한 뒤 ClientTravel 한다.
+	 */
+	void TravelToRunServer(const FString& RunServerAddress);
+
+	/** 현재 매칭 서브플로우 상태 */
+	UFUNCTION(BlueprintPure, Category = "WH|Session")
+	EWHSessionStateType GetSessionState() const { return SessionState; }
+
 	/** 친구에게 세션 초대 전송 */
 	UFUNCTION(BlueprintCallable, Category = "WH|Session")
 	bool SendSessionInviteToFriend(const FString& FriendUniqueNetIdStr);
@@ -203,6 +213,21 @@ private:
 	bool bSessionTerminationNotified = false;
 
 	FText PendingJoinFailureMessage;
+
+	EWHSessionStateType SessionState = EWHSessionStateType::Idle;
+
+	// 기존 세션 파괴 완료 후 이어서 처리할 작업
+	bool bCreatingPendingSessionAfterDestroy = false;
+	FWHCreateSessionSettingsStruct PendingCreateSettings;
+	bool bPendingCreateIsLAN = false;
+	FString PendingRunServerAddress;
+
+	void SetSessionState(EWHSessionStateType NewState);
+	void BroadcastCreateResult(bool bWasSuccessful);
+	void BroadcastFindResult(bool bWasSuccessful, const TArray<FWHLobbySessionEntryStruct>& Entries);
+	/** DestroySession이 끝났거나(성공/실패 무관) 파괴할 세션이 없을 때, 보류된 이동을 이어서 실행 */
+	void ResumePendingAfterDestroy();
+	void PerformTravelToRunServer(const FString& RunServerAddress);
 
 	void PerformReturnToHub();
 	void PerformReturnToMainMenu();

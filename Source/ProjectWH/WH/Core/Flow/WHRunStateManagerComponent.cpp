@@ -2,8 +2,7 @@
 #include "WHRunStateBase.h"
 #include "../WHGameState.h"
 #include "Net/UnrealNetwork.h"
-#include "GameFramework/GameplayMessageSubsystem.h"
-#include "GameplayTagsManager.h"
+#include "WH/Core/Message/WHMessageTags.h"
 
 UWHRunStateManagerComponent::UWHRunStateManagerComponent()
 {
@@ -63,6 +62,8 @@ void UWHRunStateManagerComponent::ChangeState(TSubclassOf<UWHRunStateBase> NewSt
 		CurrentPhaseStateData.Payload = FWHRunPhasePayloadStruct();
 	}
 
+	UE_LOG(LogTemp, Log, TEXT("[WHRunState] Phase %s -> %s"),
+		*UEnum::GetValueAsString(PreviousPhase), *UEnum::GetValueAsString(CurrentPhaseStateData.PhaseType));
 	BroadcastStateChangeEvents(PreviousPhase, true, true);
 }
 
@@ -102,25 +103,17 @@ void UWHRunStateManagerComponent::BroadcastStateChangeEvents(EWHRunPhaseType Pre
 		OnPhasePayloadUpdated.Broadcast(CurrentPhaseStateData.Payload);
 	}
 
-	if (UGameplayMessageSubsystem::HasInstance(this))
+	if (bPhaseChanged)
 	{
-		UGameplayMessageSubsystem& MessageSubsystem = UGameplayMessageSubsystem::Get(this);
-		if (bPhaseChanged)
-		{
-			const FGameplayTag PhaseChangedChannel = FGameplayTag::RequestGameplayTag(FName("Phase.Changed"), false);
-			if (PhaseChangedChannel.IsValid())
-			{
-				MessageSubsystem.BroadcastMessage(PhaseChangedChannel, CurrentPhaseStateData);
-			}
-		}
+		FWHRunPhaseChangedMessageStruct Message;
+		Message.NewPhase = CurrentPhaseStateData.PhaseType;
+		Message.PreviousPhase = PreviousPhase;
+		Message.Payload = CurrentPhaseStateData.Payload;
+		WHMessageTags::Broadcast(this, WHMessageTags::GetRunPhaseChangedTag(Message.NewPhase), Message);
+	}
 
-		if (bPayloadChanged)
-		{
-			const FGameplayTag PayloadUpdatedChannel = FGameplayTag::RequestGameplayTag(FName("Phase.Payload.Updated"), false);
-			if (PayloadUpdatedChannel.IsValid())
-			{
-				MessageSubsystem.BroadcastMessage(PayloadUpdatedChannel, CurrentPhaseStateData.Payload);
-			}
-		}
+	if (bPayloadChanged)
+	{
+		WHMessageTags::Broadcast(this, WHMessageTags::Run_PayloadUpdated, CurrentPhaseStateData.Payload);
 	}
 }

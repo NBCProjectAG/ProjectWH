@@ -76,3 +76,21 @@ struct PROJECTWH_API FWHAugmentSelectedMessage
 	UPROPERTY(BlueprintReadOnly, Category = "Augment")
 	FName NodeID;
 };
+
+/**
+ * GMR payload: Message.Augment.OfferReceived / Message.Augment.ElementSelectionPrompted.
+ * 둘 다 소유 클라이언트에서만 발행된다 (Client RPC 안에서 브로드캐스트).
+ */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHAugmentOfferMessageStruct
+{
+	GENERATED_BODY()
+
+	/** 증강 컴포넌트를 가진 캐릭터 */
+	UPROPERTY(BlueprintReadOnly, Category = "Augment")
+	TObjectPtr<AActor> Owner = nullptr;
+
+	/** 제시된 후보 NodeID. ElementSelectionPrompted에서는 비어 있음. */
+	UPROPERTY(BlueprintReadOnly, Category = "Augment")
+	TArray<FName> CandidateNodeIDs;
+};
