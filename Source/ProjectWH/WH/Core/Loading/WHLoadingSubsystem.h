@@ -7,6 +7,8 @@
 
 struct FTransitionRequest;
 
+DECLARE_DYNAMIC_DELEGATE(FWHOnLoadingScreenHiddenDelegate);
+
 /** GMR payload: Message.Loading.Started / Message.Loading.Finished */
 USTRUCT(BlueprintType)
 struct PROJECTWH_API FWHLoadingMessageStruct
@@ -54,6 +56,17 @@ public:
 	/** 서버가 "파티 전원 로딩 완료"를 알려왔을 때 (AWHPlayerController::Client_NotifyAllPeersReady) */
 	void NotifyAllPeersReady();
 
+	/**
+	 * 로딩화면이 떠 있으면 내려간 직후에, 이미 없으면 즉시 Callback을 실행한다.
+	 * HUD 등 새 레벨의 UI는 BeginPlay에서 바로 만들지 말고 이걸로 만들 것 — 로딩화면 뒤에 미리 그려지는 걸 막는다.
+	 * Message.Loading.Finished GMR 구독과 달리, 로딩이 BeginPlay보다 먼저 끝나버린 경우에도 놓치지 않는다.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "WH|Loading")
+	void RunAfterLoadingScreenHidden(FWHOnLoadingScreenHiddenDelegate Callback);
+
+	UFUNCTION(BlueprintPure, Category = "WH|Loading")
+	bool IsLoadingScreenActive() const;
+
 private:
 	void BeginTransition(FTransitionRequest& Request, const FString& Destination, const TArray<FPrimaryAssetType>& PreloadTypes);
 	static TArray<FPrimaryAssetType> GetPreloadTypesForLevel(const FString& LevelName);
@@ -72,4 +85,6 @@ private:
 	FString CurrentDestination;
 	bool bCurrentRequiresPeerSync = false;
 	bool bPreloadTimedOut = false;
+
+	TArray<FWHOnLoadingScreenHiddenDelegate> PendingHiddenCallbacks;
 };

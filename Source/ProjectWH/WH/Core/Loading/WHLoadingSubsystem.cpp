@@ -108,11 +108,10 @@ void UWHLoadingSubsystem::BeginTransition(FTransitionRequest& Request, const FSt
 	// 이전 전환이 아직 안 끝났으면 플러그인이 새 요청을 무시한다. 흔한 원인은 런 서버 접속 실패로
 	// "전원 로딩 완료"를 영원히 못 받는 피어 게이트 — 풀어줘서 다음 전환부터는 정상 동작하게 한다.
 	// 이번 이동은 로딩화면 없이 진행된다.
-	const ETransitionScreenStateType State = Transition->GetCurrentState();
-	if (State != ETransitionScreenStateType::Idle && State != ETransitionScreenStateType::Hidden)
+	if (IsLoadingScreenActive())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[WHLoadingSubsystem] Transition to '%s' skipped: previous transition still active (state=%s)"),
-			*Destination, *UEnum::GetValueAsString(State));
+			*Destination, *UEnum::GetValueAsString(Transition->GetCurrentState()));
 		if (bCurrentRequiresPeerSync)
 		{
 			NotifyAllPeersReady();
@@ -155,6 +154,39 @@ void UWHLoadingSubsystem::HandleTransitionHidden()
 	Message.Destination = CurrentDestination;
 	Message.bPreloadTimedOut = bPreloadTimedOut;
 	WHMessageTags::Broadcast(this, WHMessageTags::Loading_Finished, Message);
+
+	// 실행 중 콜백이 다시 등록할 수 있으므로 목록을 먼저 떼어낸 뒤 실행
+	const TArray<FWHOnLoadingScreenHiddenDelegate> Callbacks = MoveTemp(PendingHiddenCallbacks);
+	PendingHiddenCallbacks.Reset();
+	for (const FWHOnLoadingScreenHiddenDelegate& Callback : Callbacks)
+	{
+		// 등록한 객체가 트래블로 사라졌으면 ExecuteIfBound가 알아서 건너뛴다
+		Callback.ExecuteIfBound();
+	}
+}
+
+void UWHLoadingSubsystem::RunAfterLoadingScreenHidden(FWHOnLoadingScreenHiddenDelegate Callback)
+{
+	if (IsLoadingScreenActive())
+	{
+		PendingHiddenCallbacks.Add(Callback);
+	}
+	else
+	{
+		Callback.ExecuteIfBound();
+	}
+}
+
+bool UWHLoadingSubsystem::IsLoadingScreenActive() const
+{
+	const UTransitionScreenSubsystem* Transition = GetGameInstance()->GetSubsystem<UTransitionScreenSubsystem>();
+	if (!Transition)
+	{
+		return false;
+	}
+
+	const ETransitionScreenStateType State = Transition->GetCurrentState();
+	return State != ETransitionScreenStateType::Idle && State != ETransitionScreenStateType::Hidden;
 }
 
 void UWHLoadingSubsystem::HandlePreloadTimedOut()
