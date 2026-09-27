@@ -1,0 +1,293 @@
+﻿// WHQuickSlotHUDWidget.cpp
+
+#include "WHQuickSlotHUDWidget.h"
+
+#include "Components/Image.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+
+#include "GridInventoryComponent.h"
+#include "GridInventoryItem.h"
+
+#include "WH/Item/Components/WHQuickSlotComponent.h"
+#include "WH/Item/UI/WHQuickSlotMenuEntryWidget.h"
+#include "Animation/WidgetAnimation.h"
+
+void UWHQuickSlotHUDWidget::NativeConstruct()
+{
+    Super::NativeConstruct();
+
+    if (APlayerController* PC = GetOwningPlayer())
+    {
+        QuickSlots = PC->FindComponentByClass<UWHQuickSlotComponent>();
+        
+        InventoryComponent =
+          PC->PlayerState
+           ? PC->PlayerState->FindComponentByClass<UGridInventoryComponent>()
+             : nullptr;
+    }
+
+    if (QuickSlots)
+    {
+        QuickSlots->OnQuickSlotChanged.AddUniqueDynamic(
+            this, &ThisClass::RefreshMainSlot);
+
+        QuickSlots->OnSelectionMenuRequested.AddUniqueDynamic(
+            this, &ThisClass::ToggleSelectionList);
+    }
+    
+    if (InventoryComponent)
+    {
+    }
+
+    if (SelectionList)
+    {
+        SelectionList->SetVisibility(ESlateVisibility::Collapsed);
+        BindSelectionEntries();
+    }
+    
+    if (OpenSelectionAnimation)
+    {
+        FWidgetAnimationDynamicEvent AnimationFinishedEvent;
+
+        AnimationFinishedEvent.BindDynamic(
+            this, &ThisClass::HandleCloseAnimationFinished);
+
+        BindToAnimationFinished(
+            OpenSelectionAnimation, AnimationFinishedEvent);
+    }
+
+    RefreshMainSlot();
+}
+
+void UWHQuickSlotHUDWidget::NativeDestruct()
+{
+    if (QuickSlots)
+    {
+        QuickSlots->OnQuickSlotChanged.RemoveDynamic(
+            this, &ThisClass::RefreshMainSlot);
+
+        QuickSlots->OnSelectionMenuRequested.RemoveDynamic(
+            this, &ThisClass::ToggleSelectionList);
+    }
+    
+    if (InventoryComponent){}
+
+    UnbindSelectionEntries();
+    FinalizeCloseSelectionList();
+    
+    InventoryComponent = nullptr;
+
+    Super::NativeDestruct();
+}
+
+void UWHQuickSlotHUDWidget::RefreshMainSlot()
+{
+    if (MainItemIcon)
+    {
+        MainItemIcon->SetVisibility(ESlateVisibility::Collapsed);
+    }
+
+    if (MainQuantityText)
+    {
+        MainQuantityText->SetText(FText::GetEmpty());
+    }
+
+    if (!QuickSlots)
+    {
+        return;
+    }
+
+    const FName ItemId =
+        QuickSlots->GetRegisteredItemId(QuickSlots->GetSelectedIndex());
+
+    if (ItemId.IsNone())
+    {
+        return;
+    }
+
+    APlayerController* PC = GetOwningPlayer();
+
+    if (!InventoryComponent)
+    {
+        return;
+    }
+
+    FGridItemDefinition Definition;
+
+    if (!InventoryComponent->ResolveDefinition(ItemId, Definition))
+    {
+        return;
+    }
+
+    if (MainItemIcon)
+    {
+        MainItemIcon->SetBrushFromTexture(Definition.Icon.LoadSynchronous());
+        MainItemIcon->SetVisibility(ESlateVisibility::HitTestInvisible);
+    }
+
+    int32 TotalQuantity = 0;
+
+    for (const FGridInventorySlot& Entry : InventoryComponent->GetSlotsView())
+    {
+        if (Entry.Item
+            && !Entry.bDetached
+            && Entry.EquippedSlot == EGridEquipmentSlot::None
+            && Entry.Item->GetDefinitionId() == ItemId)
+        {
+            TotalQuantity += Entry.Item->GetQuantity();
+        }
+    }
+
+    if (MainQuantityText)
+    {
+        MainQuantityText->SetText(FText::AsNumber(TotalQuantity));
+    }
+}
+
+void UWHQuickSlotHUDWidget::ToggleSelectionList()
+{
+    UE_LOG(LogTemp, Warning,
+    TEXT("[WHQuickSlotHUD] List=%s Animation=%s"),
+    *GetNameSafe(SelectionList),
+    *GetNameSafe(OpenSelectionAnimation));
+    
+    if (!SelectionList)
+    {
+        return;
+    }
+
+    if (bIsSelectionListOpen)
+    {
+        CloseSelectionList();
+        return;
+    }
+
+    bIsSelectionListOpen = true;
+    SelectionList->SetVisibility(ESlateVisibility::Visible);
+    SelectionList->SetIsEnabled(true);
+    
+    if (OpenSelectionAnimation)
+    {
+        PlayAnimation(OpenSelectionAnimation);
+    }
+
+    if (APlayerController* PC = GetOwningPlayer())
+    {
+        // 다른 UI가 이미 커서를 관리 중이면 건드리지 않는다.
+        if (!PC->bShowMouseCursor)
+        {
+            bOwnsMenuInputMode = true;
+            PC->bShowMouseCursor = true;
+
+            FInputModeGameAndUI InputMode;
+            InputMode.SetHideCursorDuringCapture(false);
+            PC->SetInputMode(InputMode);
+        }
+    }
+}
+
+void UWHQuickSlotHUDWidget::BindSelectionEntries()
+{
+    if (!SelectionList)
+    {
+        return;
+    }
+
+    for (int32 Index = 0; Index < SelectionList->GetChildrenCount(); ++Index)
+    {
+        UWHQuickSlotMenuEntryWidget* Entry =
+            Cast<UWHQuickSlotMenuEntryWidget>(
+                SelectionList->GetChildAt(Index));
+
+        if (Entry)
+        {
+            Entry->OnEntrySelected.AddUniqueDynamic(
+                this, &ThisClass::HandleMenuEntrySelected);
+        }
+    }
+}
+
+void UWHQuickSlotHUDWidget::UnbindSelectionEntries()
+{
+    if (!SelectionList)
+    {
+        return;
+    }
+
+    for (int32 Index = 0; Index < SelectionList->GetChildrenCount(); ++Index)
+    {
+        UWHQuickSlotMenuEntryWidget* Entry =
+            Cast<UWHQuickSlotMenuEntryWidget>(
+                SelectionList->GetChildAt(Index));
+
+        if (Entry)
+        {
+            Entry->OnEntrySelected.RemoveDynamic(
+                this, &ThisClass::HandleMenuEntrySelected);
+        }
+    }
+}
+
+void UWHQuickSlotHUDWidget::CloseSelectionList()
+{
+    if (!SelectionList || bIsClosingSelectionList)
+    {
+        return;
+    }
+
+    bIsSelectionListOpen = false;
+    SelectionList->SetIsEnabled(false);
+
+    if (OpenSelectionAnimation)
+    {
+        bIsClosingSelectionList = true;
+        PlayAnimationReverse(OpenSelectionAnimation);
+        return;
+    }
+
+    FinalizeCloseSelectionList();
+}
+
+void UWHQuickSlotHUDWidget::HandleMenuEntrySelected(
+    const int32 SelectedIndex)
+{
+    CloseSelectionList();
+}
+
+void UWHQuickSlotHUDWidget::HandleCloseAnimationFinished()
+{
+    if (!bIsClosingSelectionList)
+    {
+        return;
+    }
+
+    FinalizeCloseSelectionList();
+}
+
+void UWHQuickSlotHUDWidget::FinalizeCloseSelectionList()
+{
+    bIsClosingSelectionList = false;
+    bIsSelectionListOpen = false;
+
+    if (SelectionList)
+    {
+        SelectionList->SetVisibility(ESlateVisibility::Collapsed);
+        SelectionList->SetIsEnabled(true);
+    }
+
+    if (bOwnsMenuInputMode)
+    {
+        if (APlayerController* PC = GetOwningPlayer())
+        {
+            PC->bShowMouseCursor = false;
+
+            FInputModeGameOnly InputMode;
+            PC->SetInputMode(InputMode);
+        }
+
+        bOwnsMenuInputMode = false;
+    }
+}
