@@ -16,6 +16,11 @@ void AWHPlayerController::BeginPlay()
 		// Default to game-only input mode
 		FInputModeGameOnly InputMode;
 		SetInputMode(InputMode);
+
+		if (UWHLoadingSubsystem* LoadingSubsystem = GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>())
+		{
+			LoadingSubsystem->NotifyLocalPlayerControllerReady(this);
+		}
 	}
 }
 
@@ -62,5 +67,21 @@ void AWHPlayerController::Client_NotifyAllPeersReady_Implementation()
 	if (UWHLoadingSubsystem* LoadingSubsystem = GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>())
 	{
 		LoadingSubsystem->NotifyAllPeersReady();
+	}
+}
+
+void AWHPlayerController::Server_SpectateNextTarget_Implementation()
+{
+	if (AWHGameMode* WHGameMode = GetWorld()->GetAuthGameMode<AWHGameMode>())
+	{
+		WHGameMode->CycleSpectateTarget(this);
+	}
+}
+
+void AWHPlayerController::Debug_TravelToRunServer(const FString& URL)
+{
+	if (UWHLoadingSubsystem* LoadingSubsystem = GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>())
+	{
+		LoadingSubsystem->ClientTravel(URL, true);
 	}
 }

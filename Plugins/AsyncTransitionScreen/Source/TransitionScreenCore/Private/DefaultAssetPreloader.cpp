@@ -29,8 +29,16 @@ void FDefaultAssetPreloader::PreloadAssets(const TArray<FPrimaryAssetType>& Asse
 	}
 
 	ActiveHandle = AssetManager.GetStreamableManager().CreateCombinedHandle(Handles);
-	ActiveHandle->BindCompleteDelegate(FStreamableDelegate::CreateLambda([OnComplete]()
+	const bool bBound = ActiveHandle.IsValid() && ActiveHandle->BindCompleteDelegate(FStreamableDelegate::CreateLambda([OnComplete]()
 	{
 		OnComplete.ExecuteIfBound();
 	}));
+
+	// Assets already resident (e.g. the hero BP from the previous level) give an already-completed
+	// handle, and BindCompleteDelegate refuses to bind on those -- the callback would never fire and
+	// WaitingPreload would sit until PreloadTimeoutSeconds.
+	if (!bBound)
+	{
+		OnComplete.ExecuteIfBound();
+	}
 }

@@ -310,6 +310,17 @@ void AWHCharacter::Input_Dodge()
 
 void AWHCharacter::Input_BasicAttack()
 {
+	// 관전 중(사망)엔 같은 버튼이 다음 팀원 보기. bIsDead는 서버 전용이라 복제되는 사망 태그로 판단한다.
+	const FGameplayTag DeadTag = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"), false);
+	if (AbilitySystemComponent && DeadTag.IsValid() && AbilitySystemComponent->HasMatchingGameplayTag(DeadTag))
+	{
+		if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetController()))
+		{
+			WHPC->Server_SpectateNextTarget();
+		}
+		return;
+	}
+
 	// Same button also confirms ground-targeting (e.g. Skill2's field grid). Checked and consumed
 	// as ONE atomic branch — never both — because ConfirmTargeting synchronously clears
 	// ActiveFieldTargetActor, so a separate "check flag, then separately confirm" binding could run
@@ -532,6 +543,51 @@ void AWHCharacter::Multicast_OnDeath_Implementation()
 	if (GetNetMode() != NM_DedicatedServer)
 	{
 		OnDeath();
+	}
+}
+
+void AWHCharacter::Revive(const FVector& Location)
+{
+	if (!HasAuthority() || !bIsDead)
+	{
+		return;
+	}
+	bIsDead = false;
+
+	if (AbilitySystemComponent)
+	{
+		const float MaxHealth = AbilitySystemComponent->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
+		AbilitySystemComponent->SetNumericAttributeBase(UWHCharacterAttributeSet::GetHealthAttribute(), MaxHealth);
+
+		const FGameplayTag DeadTag = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"), false);
+		if (DeadTag.IsValid())
+		{
+			AbilitySystemComponent->RemoveLooseGameplayTag(DeadTag, 1, EGameplayTagReplicationState::TagAndCountToAll);
+		}
+	}
+
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->SetMovementMode(MOVE_Walking);
+	}
+
+	TeleportTo(Location, GetActorRotation());
+
+	Multicast_OnRevive();
+
+	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] %s revived"), *GetName());
+}
+
+void AWHCharacter::Multicast_OnRevive_Implementation()
+{
+	FWHRunPlayerMessageStruct Message;
+	Message.PlayerState = GetPlayerState();
+	Message.Pawn = this;
+	WHMessageTags::Broadcast(this, WHMessageTags::Run_PlayerRejoined, Message);
+
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		OnRevive();
 	}
 }
 

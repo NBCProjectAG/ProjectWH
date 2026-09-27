@@ -121,6 +121,7 @@ void UWHLoadingSubsystem::BeginTransition(FTransitionRequest& Request, const FSt
 
 	CurrentDestination = Destination;
 	bCurrentRequiresPeerSync = Request.bRequiresPeerSync;
+	bPendingLoadingReport = false;
 	Request.AssetTypesToPreload = PreloadTypes;
 
 	UE_LOG(LogTemp, Log, TEXT("[WHLoadingSubsystem] Transition to '%s' (preload %d types, peer sync %s)"),
@@ -201,13 +202,23 @@ void UWHLoadingSubsystem::HandleLocalReady()
 		return;
 	}
 
-	// 내 쪽 로딩은 끝났다 — 서버에 보고하고, 파티 전원이 끝날 때까지 로딩화면은 피어 게이트에서 대기
+	// 내 쪽 로딩은 끝났다 — 서버에 보고하고, 파티 전원이 끝날 때까지 로딩화면은 피어 게이트에서 대기.
+	// 맵이 빨리 뜨면 서버의 PlayerController가 아직 복제되기 전일 수 있다 — 그땐 PC가 도착할 때 보낸다.
 	if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetGameInstance()->GetFirstLocalPlayerController()))
 	{
 		WHPC->Server_NotifyLoadingComplete();
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[WHLoadingSubsystem] Local ready but no AWHPlayerController to report to the server"));
+		bPendingLoadingReport = true;
+	}
+}
+
+void UWHLoadingSubsystem::NotifyLocalPlayerControllerReady(AWHPlayerController* PlayerController)
+{
+	if (bPendingLoadingReport && PlayerController)
+	{
+		bPendingLoadingReport = false;
+		PlayerController->Server_NotifyLoadingComplete();
 	}
 }

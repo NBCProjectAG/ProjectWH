@@ -6,6 +6,8 @@
 #include "Engine/StreamableManager.h"
 #include "ProjectWH.h"
 #include "WH/Core/Message/WHMessageTags.h"
+#include "WH/Core/WHPlayerState.h"
+#include "GameFramework/Pawn.h"
 
 namespace
 {
@@ -183,7 +185,18 @@ bool UWHAugmentComponent::TryApplyAugmentNode(FName NodeID)
 		LockedExclusiveGroups.Add(Row->ExclusiveGroupTag);
 	}
 
-	AppliedNodeIDs.Add(NodeID);
+	bool bAlreadyApplied = false;
+	AppliedNodeIDs.Add(NodeID, &bAlreadyApplied);
+
+	// 런 전체 선택 이력 (GAME_FLOW_ARCHITECTURE.md §4.5). 폰이 아니라 PlayerState에 쌓는다.
+	if (!bAlreadyApplied)
+	{
+		const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+		if (AWHPlayerState* WHPlayerState = OwnerPawn ? OwnerPawn->GetPlayerState<AWHPlayerState>() : nullptr)
+		{
+			WHPlayerState->AddPickedAugment(NodeID);
+		}
+	}
 	return true;
 }
 
