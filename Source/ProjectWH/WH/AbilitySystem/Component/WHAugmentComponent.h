@@ -37,7 +37,7 @@ public:
 
 	/**
 	 * Authoritative apply. Server-only — returns false immediately if called without authority.
-	 * Client selection should go through the GMR "Augment.Selected" channel (see OnAugmentSelectedMessage),
+	 * Client selection should go through the GMR "Message.Augment.Selected" channel (see OnAugmentSelectedMessage),
 	 * which relays to the server via Server_TryApplyAugmentNode automatically.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
@@ -51,6 +51,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
 	void ServerOfferAugmentChoices(int32 NumChoices = 3);
+
+	/** 서버: 제시된 후보가 아직 선택되지 않고 남아 있는지 (UWHRunState_AugmentSelect가 완료 판정에 사용) */
+	bool HasPendingOffer() const { return PendingOfferNodeIDs.Num() > 0; }
+
+	/** 서버: 선택 시간 초과 — 제시했던 후보 중 하나를 무작위로 강제 적용 (GAME_FLOW_ARCHITECTURE.md §4.4) */
+	void ForceSelectRandomPendingOffer();
 
 	/** Bind on the owning client to know when a new augment offer arrived (see ServerOfferAugmentChoices). */
 	UPROPERTY(BlueprintAssignable, Category = "WH|Augment")
@@ -95,7 +101,7 @@ protected:
 	TObjectPtr<UDataTable> AugmentTable;
 
 private:
-	/** GMR handler for the Augment.Selected channel (client-local — relays to the server if not authority). */
+	/** GMR handler for the Message.Augment.Selected channel (client-local — relays to the server if not authority). */
 	void OnAugmentSelectedMessage(FGameplayTag Channel, const FWHAugmentSelectedMessage& Message);
 
 	/** Server RPC: the actual cross-network hop for a client's augment pick. */

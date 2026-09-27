@@ -4,6 +4,7 @@
 #include "ITransitionScreenWidget.h"
 #include "TransitionScreenSettings.h"
 #include "Blueprint/UserWidget.h"
+#include "Blueprint/GameViewportSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -230,17 +231,26 @@ void UTransitionScreenSubsystem::ShowWidget()
 		return;
 	}
 
-	UWorld* World = GetWorld();
-	if (!World)
+	// Owned by the GameInstance (not the current World or a PlayerController) because both of those
+	// are torn down by the very level load this widget is supposed to cover.
+	ActiveWidget = CreateWidget<UUserWidget>(GetGameInstance(), WidgetClass);
+	if (!ActiveWidget)
 	{
 		return;
 	}
 
-	ActiveWidget = CreateWidget<UUserWidget>(World, WidgetClass);
-	if (ActiveWidget)
+	// A plain AddToViewport() registers the widget with bAutoRemoveOnWorldRemoved = true, so
+	// UGameViewportSubsystem strips it the moment the old world begins teardown -- i.e. halfway
+	// through the transition. Opting out keeps it on screen across the travel; HideWidget() removes it.
+	UGameViewportSubsystem* ViewportSubsystem = UGameViewportSubsystem::Get(GetWorld());
+	if (!ViewportSubsystem)
 	{
-		ActiveWidget->AddToViewport(1000);
+		return;
 	}
+	FGameViewportWidgetSlot Slot;
+	Slot.ZOrder = 1000;
+	Slot.bAutoRemoveOnWorldRemoved = false;
+	ViewportSubsystem->AddWidget(ActiveWidget, Slot);
 }
 
 void UTransitionScreenSubsystem::HideWidget()

@@ -1,0 +1,52 @@
+#include "WHMessageTags.h"
+
+namespace WHMessageTags
+{
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Frontend_PhaseChanged, "Message.Frontend.PhaseChanged", "Client-local frontend phase changed (FWHFrontendPhaseChangedStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Tutorial_StepChanged, "Message.Tutorial.StepChanged", "Tutorial practice step advanced (FWHTutorialStepChangedStruct)");
+
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Session_StateChanged, "Message.Session.StateChanged", "Session matching FSM state changed (FWHSessionStateChangedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Session_CreateCompleted, "Message.Session.CreateCompleted", "CreateSession finished (FWHSessionResultMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Session_FindCompleted, "Message.Session.FindCompleted", "FindSessions finished (FWHSessionFindCompletedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Session_JoinCompleted, "Message.Session.JoinCompleted", "JoinSession finished, success or failure (FWHSessionResultMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Session_Terminated, "Message.Session.Terminated", "Session ended by host or connection lost (FWHSessionResultMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Session_ToastRequested, "Message.Session.ToastRequested", "Session wants a toast shown to the local player (FWHSessionResultMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Lobby_ReadyChanged, "Message.Lobby.ReadyChanged", "A lobby member toggled ready (FWHLobbyReadyChangedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Lobby_AllReady, "Message.Lobby.AllReady", "All lobby members ready, departing to dedicated server (FWHLobbyReadyChangedMessageStruct)");
+
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Loading_Started, "Message.Loading.Started", "Loading screen shown for a level transition (FWHLoadingMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Loading_Finished, "Message.Loading.Finished", "Loading screen hidden (FWHLoadingMessageStruct)");
+
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PhaseChanged, "Message.Run.PhaseChanged", "Parent channel of per-phase run change messages; listen with PartialMatch (FWHRunPhaseChangedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Staging, "Message.Run.PhaseChanged.Staging");
+	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Exploration, "Message.Run.PhaseChanged.Exploration");
+	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_BossFight, "Message.Run.PhaseChanged.BossFight");
+	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_AugmentSelect, "Message.Run.PhaseChanged.AugmentSelect");
+	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_BossClearPortal, "Message.Run.PhaseChanged.BossClearPortal");
+	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Cutscene, "Message.Run.PhaseChanged.Cutscene");
+	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_StageCombat, "Message.Run.PhaseChanged.StageCombat");
+	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_RunResult, "Message.Run.PhaseChanged.RunResult");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PayloadUpdated, "Message.Run.PayloadUpdated", "Current run phase payload (timer/ready list) updated (FWHRunPhasePayloadStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PlayerDied, "Message.Run.PlayerDied", "A player character died (FWHRunPlayerMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PlayerRejoined, "Message.Run.PlayerRejoined", "A dead player rejoined from spectate (FWHRunPlayerMessageStruct)");
+
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Augment_Selected, "Message.Augment.Selected", "UI -> augment component: player picked an augment node (FWHAugmentSelectedMessage)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Augment_OfferReceived, "Message.Augment.OfferReceived", "Owning client received augment candidates (FWHAugmentOfferMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Augment_ElementSelectionPrompted, "Message.Augment.ElementSelectionPrompted", "Owning client should open the element selection prompt (FWHAugmentOfferMessageStruct)");
+
+	FGameplayTag GetRunPhaseChangedTag(EWHRunPhaseType Phase)
+	{
+		switch (Phase)
+		{
+		case EWHRunPhaseType::Staging:         return Run_PhaseChanged_Staging;
+		case EWHRunPhaseType::Exploration:     return Run_PhaseChanged_Exploration;
+		case EWHRunPhaseType::BossFight:       return Run_PhaseChanged_BossFight;
+		case EWHRunPhaseType::AugmentSelect:   return Run_PhaseChanged_AugmentSelect;
+		case EWHRunPhaseType::BossClearPortal: return Run_PhaseChanged_BossClearPortal;
+		case EWHRunPhaseType::Cutscene:        return Run_PhaseChanged_Cutscene;
+		case EWHRunPhaseType::StageCombat:     return Run_PhaseChanged_StageCombat;
+		case EWHRunPhaseType::RunResult:       return Run_PhaseChanged_RunResult;
+		default:                               return Run_PhaseChanged;
+		}
+	}
+}

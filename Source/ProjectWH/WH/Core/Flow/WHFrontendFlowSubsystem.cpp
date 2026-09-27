@@ -1,10 +1,7 @@
 #include "WHFrontendFlowSubsystem.h"
 #include "../SaveGame/WHLocalProgressSaveGame.h"
-#include "Kismet/GameplayStatics.h"
-#include "GameFramework/GameplayMessageSubsystem.h"
-#include "GameplayTagsManager.h"
-#include "TransitionScreenSubsystem.h"
-#include "TransitionScreenTypes.h"
+#include "WH/Core/Message/WHMessageTags.h"
+#include "WH/Core/Loading/WHLoadingSubsystem.h"
 
 const FName UWHFrontendFlowSubsystem::MainMenuLevelName = TEXT("L_MainMenu");
 const FName UWHFrontendFlowSubsystem::TutorialPracticeLevelName = TEXT("L_Tutorial");
@@ -87,42 +84,18 @@ void UWHFrontendFlowSubsystem::SetPhase(EWHFrontendPhaseType NewPhase)
 
 	OnFrontendPhaseChanged.Broadcast(CurrentPhase, PreviousPhase);
 
-	if (UGameplayMessageSubsystem::HasInstance(this))
-	{
-		const FGameplayTag PhaseChangedChannel = FGameplayTag::RequestGameplayTag(FName("Frontend.Phase.Changed"), false);
-		if (PhaseChangedChannel.IsValid())
-		{
-			FWHFrontendPhaseChangedStruct Message;
-			Message.NewPhase = CurrentPhase;
-			Message.PreviousPhase = PreviousPhase;
-			UGameplayMessageSubsystem::Get(this).BroadcastMessage(PhaseChangedChannel, Message);
-		}
-	}
+	FWHFrontendPhaseChangedStruct Message;
+	Message.NewPhase = CurrentPhase;
+	Message.PreviousPhase = PreviousPhase;
+	WHMessageTags::Broadcast(this, WHMessageTags::Frontend_PhaseChanged, Message);
 }
 
 void UWHFrontendFlowSubsystem::TravelToLevel(FName LevelName, EWHFrontendPhaseType NewPhase)
 {
 	SetPhase(NewPhase);
 
-	if (UTransitionScreenSubsystem* TransitionSubsystem = GetGameInstance()->GetSubsystem<UTransitionScreenSubsystem>())
+	if (UWHLoadingSubsystem* LoadingSubsystem = GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>())
 	{
-		FTransitionRequest Request;
-		const FString LevelString = LevelName.ToString();
-		if (LevelString.StartsWith(TEXT("/")))
-		{
-			Request.TargetLevel = TSoftObjectPtr<UWorld>(FSoftObjectPath(LevelString));
-		}
-		else
-		{
-			// 패키지 경로를 가정하지 않고 FName 단축 이름을 전달하여 엔진의 기본 맵 탐색 메커니즘을 사용
-			Request.TargetLevelName = LevelName;
-		}
-		Request.bPerformLocalOpenLevel = true;
-		Request.bRequiresPeerSync = false;
-		TransitionSubsystem->RequestTransition(Request);
-	}
-	else
-	{
-		UGameplayStatics::OpenLevel(this, LevelName);
+		LoadingSubsystem->OpenLevel(LevelName);
 	}
 }

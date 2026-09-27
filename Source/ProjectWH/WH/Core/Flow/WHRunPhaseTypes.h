@@ -4,6 +4,8 @@
 #include "GameFramework/PlayerState.h"
 #include "WHRunPhaseTypes.generated.h"
 
+class APawn;
+
 UENUM(BlueprintType)
 enum class EWHRunPhaseType : uint8
 {
@@ -19,6 +21,15 @@ enum class EWHRunPhaseType : uint8
 	Cutscene,
 	StageCombat,
 	RunResult
+};
+
+// RunResult 페이즈에서만 의미 있음. 나머지 페이즈는 None.
+UENUM(BlueprintType)
+enum class EWHRunOutcomeType : uint8
+{
+	None = 0,
+	Cleared,
+	Wiped
 };
 
 USTRUCT(BlueprintType)
@@ -43,6 +54,10 @@ struct FWHRunPhasePayloadStruct
 	// List of players who have confirmed readiness / selection in this phase (e.g. 2/3 ready).
 	UPROPERTY(BlueprintReadOnly, Category = "RunPhase")
 	TArray<FWHRunReadyEntryStruct> ReadyPlayers;
+
+	// RunResult 페이즈에서 클리어/전멸 구분용. 그 외 페이즈는 None.
+	UPROPERTY(BlueprintReadOnly, Category = "RunPhase")
+	EWHRunOutcomeType Outcome = EWHRunOutcomeType::None;
 };
 
 /**
@@ -60,4 +75,33 @@ struct FWHRunPhaseStateDataStruct
 
 	UPROPERTY(BlueprintReadOnly, Category = "RunPhase")
 	FWHRunPhasePayloadStruct Payload;
+};
+
+/** GMR payload: Message.Run.PhaseChanged.<Phase> */
+USTRUCT(BlueprintType)
+struct FWHRunPhaseChangedMessageStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "RunPhase")
+	EWHRunPhaseType NewPhase = EWHRunPhaseType::None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RunPhase")
+	EWHRunPhaseType PreviousPhase = EWHRunPhaseType::None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RunPhase")
+	FWHRunPhasePayloadStruct Payload;
+};
+
+/** GMR payload: Message.Run.PlayerDied / Message.Run.PlayerRejoined */
+USTRUCT(BlueprintType)
+struct FWHRunPlayerMessageStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "RunPhase")
+	TObjectPtr<APlayerState> PlayerState = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RunPhase")
+	TObjectPtr<APawn> Pawn = nullptr;
 };

@@ -1,4 +1,6 @@
 #include "WHPlayerController.h"
+#include "WHGameMode.h"
+#include "Loading/WHLoadingSubsystem.h"
 
 AWHPlayerController::AWHPlayerController()
 {
@@ -45,4 +47,20 @@ void AWHPlayerController::RequestOpenQuickSlotMenu()
 	}
 
 	OnQuickSlotMenuRequested.Broadcast();
+}
+
+void AWHPlayerController::Server_NotifyLoadingComplete_Implementation()
+{
+	if (AWHGameMode* WHGameMode = GetWorld()->GetAuthGameMode<AWHGameMode>())
+	{
+		WHGameMode->NotifyPlayerLoaded(this);
+	}
+}
+
+void AWHPlayerController::Client_NotifyAllPeersReady_Implementation()
+{
+	if (UWHLoadingSubsystem* LoadingSubsystem = GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>())
+	{
+		LoadingSubsystem->NotifyAllPeersReady();
+	}
 }
