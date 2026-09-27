@@ -54,6 +54,14 @@ public:
 	virtual void HandleDeath();
 
 	/**
+	 * Server-authoritative: undoes HandleDeath on the same pawn (full health, dead tag removed, movement restored)
+	 * and moves it to Location. Pawn and ASC are kept on death (ADR-001), so augments carry over.
+	 * Called by AWHGameMode when the run moves to the next phase (spectator rejoin).
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Death")
+	virtual void Revive(const FVector& Location);
+
+	/**
 	 * PIE test helper for the Stage1 element selection flow — no real UI exists yet.
 	 * Callable from the console (Debug_SelectElement Fire) or from a Blueprint debug button.
 	 */
@@ -134,6 +142,14 @@ protected:
 	/** Blueprint hook for death VFX/animation/ragdoll */
 	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Death")
 	void OnDeath();
+
+	/** Broadcasts the revive event to all machines (GMR + cosmetic hook) */
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_OnRevive();
+
+	/** Blueprint hook to undo whatever OnDeath did (ragdoll, death anim, hidden weapon...) */
+	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Death")
+	void OnRevive();
 
 	/** Camera boom positioning the camera behind the character */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Camera")
