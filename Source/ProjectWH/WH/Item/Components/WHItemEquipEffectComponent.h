@@ -1,0 +1,42 @@
+﻿//WHItemEquipEffectComponent.h
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "GameplayEffectTypes.h"
+#include "GridInventoryTypes.h"
+#include "WHItemEquipEffectComponent.generated.h"
+
+class UAbilitySystemComponent;
+class UGridInventoryComponent;
+
+UCLASS(ClassGroup = (WH), meta = (BlueprintSpawnableComponent))
+class PROJECTWH_API UWHItemEquipEffectComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UWHItemEquipEffectComponent();
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UGridInventoryComponent> Inventory;
+
+	TMap<FGuid, TArray<FActiveGameplayEffectHandle>> ActiveEffectsByInstance;
+
+	UFUNCTION()
+	void RefreshEquippedEffects();
+
+	UAbilitySystemComponent* GetOwnerAbilitySystem() const;
+	void ApplyEffectsForEquippedSlot(
+		const FGridInventorySlot& Slot,
+		UAbilitySystemComponent* ASC);
+
+	void RemoveEffectsForInstance(const FGuid& InstanceId);
+	void RemoveAllEquipmentEffects();
+};
