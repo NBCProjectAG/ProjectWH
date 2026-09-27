@@ -39,6 +39,9 @@ public:
 	/** 로컬 입력(F)에서 호출. 현재 대상이 있으면 서버에 요청한다. */
 	void Interact();
 
+	/** 서버 검증용: 살아 있고 대상이 닿는 거리(여유 포함)인지. 상점 거래처럼 F 이후 요청도 이걸로 다시 본다. */
+	bool CanReach(const UWHInteractableComponent* Target) const;
+
 	UFUNCTION(BlueprintPure, Category = "WH|Interaction")
 	UWHInteractableComponent* GetFocusedInteractable() const { return FocusedInteractable.Get(); }
 

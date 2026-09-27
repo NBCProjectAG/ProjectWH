@@ -101,17 +101,21 @@ void UWHInteractionComponent::Interact()
 	}
 }
 
-void UWHInteractionComponent::Server_Interact_Implementation(UWHInteractableComponent* Target)
+bool UWHInteractionComponent::CanReach(const UWHInteractableComponent* Target) const
 {
-	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
 	if (!OwnerPawn || !IsValid(Target) || !Target->GetOwner() || !IsOwnerAlive())
 	{
-		return;
+		return false;
 	}
+	return DistanceToSurface(OwnerPawn->GetActorLocation(), Target->GetOwner()) <= InteractionRange + ServerRangeTolerance;
+}
 
+void UWHInteractionComponent::Server_Interact_Implementation(UWHInteractableComponent* Target)
+{
 	// 클라가 보낸 대상은 믿지 않고 서버에서 거리와 조건을 다시 본다
-	if (DistanceToSurface(OwnerPawn->GetActorLocation(), Target->GetOwner()) > InteractionRange + ServerRangeTolerance
-		|| !Target->CanInteract(OwnerPawn))
+	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (!CanReach(Target) || !Target->CanInteract(OwnerPawn))
 	{
 		return;
 	}

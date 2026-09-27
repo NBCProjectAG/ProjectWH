@@ -29,8 +29,8 @@ struct PROJECTWH_API FWHLootEntryStruct
 };
 
 /**
- * UWHLootComponent — 몬스터 BP에 붙이는 시체 루팅.
- * 주인이 죽으면(State.Debuff.Dead) 루팅 가능해진다.
+ * UWHLootComponent — 몬스터 BP에 붙이는 시체 루팅 (AWHTreasureChest도 사용).
+ * 주인이 죽으면(State.Debuff.Dead) 루팅 가능해진다. bLootableFromStart면 처음부터.
  *  - 개인 루팅: 플레이어마다 드롭 판정을 따로 굴려 각자 한 번씩 받는다.
  *  - F(상호작용): 자기 몫을 전부 인벤토리로. 가득 차서 안 들어간 건 시체에 남아 다시 F로 가져갈 수 있다.
  *  - 자동 루팅: AWHPlayerState의 옵션을 켠 플레이어가 AutoLootRadius 안에 오면 서버가 대신 루팅.
@@ -40,6 +40,8 @@ UCLASS(ClassGroup = (WH), meta = (BlueprintSpawnableComponent))
 class PROJECTWH_API UWHLootComponent : public UWHInteractableComponent
 {
 	GENERATED_BODY()
+
+	friend class AWHTreasureChest; // 상자 기본값(처음부터 루팅, 자동 루팅 끔) 설정
 
 public:
 	UWHLootComponent();
@@ -59,9 +61,20 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Loot")
 	TArray<FWHLootEntryStruct> LootTable;
 
-	/** 자동 루팅 옵션을 켠 플레이어가 이 거리(몸 표면 기준) 안에 들어오면 자동으로 가져간다 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Loot")
+	/** 플레이어마다 받는 골드 범위 (0이면 골드 없음) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Loot", meta = (ClampMin = "0"))
+	int32 GoldMin = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Loot", meta = (ClampMin = "0"))
+	int32 GoldMax = 0;
+
+	/** 자동 루팅 옵션을 켠 플레이어가 이 거리(몸 표면 기준) 안에 들어오면 자동으로 가져간다. 0이면 자동 루팅 안 함 (보물상자) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Loot", meta = (ClampMin = "0"))
 	float AutoLootRadius = 300.0f;
+
+	/** true면 죽음을 기다리지 않고 처음부터 루팅 가능 (보물상자) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Loot")
+	bool bLootableFromStart = false;
 
 private:
 	/** 서버: 이 플레이어 몫을 인벤토리에 넣는다 (처음이면 드롭 판정부터) */

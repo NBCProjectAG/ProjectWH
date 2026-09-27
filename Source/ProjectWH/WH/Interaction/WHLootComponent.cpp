@@ -50,6 +50,12 @@ void UWHLootComponent::BeginPlay()
 		return;
 	}
 
+	if (bLootableFromStart)
+	{
+		BecomeLootable();
+		return;
+	}
+
 	// 주인의 사망 태그로 루팅 시작 (몬스터 C++을 건드리지 않기 위해 태그만 본다)
 	if (UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner()))
 	{
@@ -103,6 +109,10 @@ void UWHLootComponent::BecomeLootable()
 	bLootable = true;
 	GetOwner()->ForceNetUpdate();
 
+	if (AutoLootRadius <= 0.0f)
+	{
+		return;
+	}
 	GetWorld()->GetTimerManager().SetTimer(AutoLootTimerHandle, this, &UWHLootComponent::TickAutoLoot, AutoLootCheckInterval, true);
 }
 
@@ -143,6 +153,12 @@ void UWHLootComponent::Loot(APawn* Looter)
 			{
 				Items->FindOrAdd(Entry.ItemId) += FMath::RandRange(Entry.MinCount, FMath::Max(Entry.MinCount, Entry.MaxCount));
 			}
+		}
+
+		// 골드는 인벤토리 칸을 안 쓰니 굴리자마자 바로 준다
+		if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
+		{
+			WHPS->AddGold(FMath::RandRange(GoldMin, FMath::Max(GoldMin, GoldMax)));
 		}
 	}
 

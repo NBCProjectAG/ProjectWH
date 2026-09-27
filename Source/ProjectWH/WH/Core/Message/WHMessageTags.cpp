@@ -36,6 +36,9 @@ namespace WHMessageTags
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Interaction_FocusChanged, "Message.Interaction.FocusChanged", "Local player's interaction target changed; show/hide the prompt (FWHInteractionFocusMessageStruct)");
 
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Gold_Changed, "Message.Gold.Changed", "Local player's gold changed (FWHGoldChangedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Merchant_Opened, "Message.Merchant.Opened", "Local player opened a merchant; show the shop UI (FWHMerchantOpenedMessageStruct)");
+
 	FGameplayTag GetRunPhaseChangedTag(EWHRunPhaseType Phase)
 	{
 		switch (Phase)
