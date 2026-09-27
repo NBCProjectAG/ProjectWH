@@ -15,6 +15,7 @@ class UWHAbilitySystemComponent;
 class UWHCharacterAttributeSet;
 class UWHGameplayAbility;
 class UWHAugmentComponent;
+class UWHInteractionComponent;
 class AWHTargetActor_FieldGrid;
 
 UCLASS()
@@ -213,6 +214,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|AbilitySystem")
 	TObjectPtr<UWHAugmentComponent> AugmentComponent;
+
+	/** F 상호작용 (시체 루팅 등). 주변 대상 탐색 + 서버 요청 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Interaction")
+	TObjectPtr<UWHInteractionComponent> InteractionComponent;
 
 	/** Startup abilities granted to this character on spawn */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
