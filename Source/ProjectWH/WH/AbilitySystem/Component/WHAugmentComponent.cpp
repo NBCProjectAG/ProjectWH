@@ -260,7 +260,8 @@ void UWHAugmentComponent::ServerOfferAugmentChoices(int32 NumChoices)
 	TArray<FName> Selectable;
 	for (const FName& RowName : AugmentTable->GetRowNames())
 	{
-		if (IsNodeSelectable(RowName))
+		// IsNodeSelectable은 재적용(무시)을 허용하려고 이미 가진 노드도 통과시키므로, 후보에선 따로 뺀다
+		if (IsNodeSelectable(RowName) && !AppliedNodeIDs.Contains(RowName))
 		{
 			Selectable.Add(RowName);
 		}
