@@ -11,6 +11,7 @@
 #include "../Core/Message/WHMessageTags.h"
 #include "../AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "../AbilitySystem/Component/WHAugmentComponent.h"
+#include "../Interaction/WHInteractionComponent.h"
 #include "../AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "../AbilitySystem/Ability/WHGameplayAbility.h"
 #include "../AbilitySystem/Ability/WHTargetActor_FieldGrid.h"
@@ -58,6 +59,7 @@ AWHCharacter::AWHCharacter()
 	AbilitySystemComponent = CreateDefaultSubobject<UWHAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UWHCharacterAttributeSet>(TEXT("AttributeSet"));
 	AugmentComponent = CreateDefaultSubobject<UWHAugmentComponent>(TEXT("AugmentComponent"));
+	InteractionComponent = CreateDefaultSubobject<UWHInteractionComponent>(TEXT("InteractionComponent"));
 
 	// Default team tag for hero characters
 	TeamTag = FGameplayTag::RequestGameplayTag(TEXT("Team.Player"), false);
@@ -361,7 +363,10 @@ void AWHCharacter::Input_Skill2()
 
 void AWHCharacter::Input_Interact()
 {
-	UE_LOG(LogTemp, Verbose, TEXT("[WHCharacter] Input_Interact triggered"));
+	if (InteractionComponent)
+	{
+		InteractionComponent->Interact();
+	}
 }
 
 void AWHCharacter::Input_MapStarted()

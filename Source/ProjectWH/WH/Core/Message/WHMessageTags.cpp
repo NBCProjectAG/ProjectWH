@@ -34,6 +34,8 @@ namespace WHMessageTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Augment_OfferReceived, "Message.Augment.OfferReceived", "Owning client received augment candidates (FWHAugmentOfferMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Augment_ElementSelectionPrompted, "Message.Augment.ElementSelectionPrompted", "Owning client should open the element selection prompt (FWHAugmentOfferMessageStruct)");
 
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Interaction_FocusChanged, "Message.Interaction.FocusChanged", "Local player's interaction target changed; show/hide the prompt (FWHInteractionFocusMessageStruct)");
+
 	FGameplayTag GetRunPhaseChangedTag(EWHRunPhaseType Phase)
 	{
 		switch (Phase)

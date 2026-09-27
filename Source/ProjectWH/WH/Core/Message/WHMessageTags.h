@@ -52,6 +52,9 @@ namespace WHMessageTags
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Augment_OfferReceived);
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Augment_ElementSelectionPrompted);
 
+	// Interaction (로컬 플레이어 클라이언트)
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Interaction_FocusChanged);
+
 	/** EWHRunPhaseType -> Message.Run.PhaseChanged.<Phase>. None은 부모 채널 그대로 반환. */
 	PROJECTWH_API FGameplayTag GetRunPhaseChangedTag(EWHRunPhaseType Phase);
 

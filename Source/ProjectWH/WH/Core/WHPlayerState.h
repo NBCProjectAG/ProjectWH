@@ -21,7 +21,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WH|Augment")
 	const TArray<FName>& GetPickedAugmentHistory() const { return PickedAugmentHistory; }
 
+	/**
+	 * 옵션: 시체 근처에 가면 자동 루팅 (UWHLootComponent가 서버에서 판단). 기본 꺼짐.
+	 * 옵션 창(로컬)에서 호출 → 서버에 전달. 저장/불러오기는 옵션 쪽에서 하고, 접속할 때마다 다시 호출해 줘야 한다.
+	 */
+	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "WH|Loot")
+	void Server_SetAutoLootEnabled(bool bEnabled);
+
+	UFUNCTION(BlueprintPure, Category = "WH|Loot")
+	bool IsAutoLootEnabled() const { return bAutoLootEnabled; }
+
 private:
 	UPROPERTY(Replicated)
 	TArray<FName> PickedAugmentHistory;
+
+	UPROPERTY(Replicated)
+	bool bAutoLootEnabled = false;
 };

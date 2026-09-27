@@ -10,6 +10,12 @@ void AWHPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME_CONDITION(AWHPlayerState, PickedAugmentHistory, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AWHPlayerState, bAutoLootEnabled, COND_OwnerOnly);
+}
+
+void AWHPlayerState::Server_SetAutoLootEnabled_Implementation(bool bEnabled)
+{
+	bAutoLootEnabled = bEnabled;
 }
 
 void AWHPlayerState::AddPickedAugment(FName NodeID)
