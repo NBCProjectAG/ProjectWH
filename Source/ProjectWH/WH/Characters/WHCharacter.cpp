@@ -15,6 +15,7 @@
 #include "../AbilitySystem/Ability/WHGameplayAbility.h"
 #include "../AbilitySystem/Ability/WHTargetActor_FieldGrid.h"
 #include "ProjectWH.h"
+#include "../Input/WHInputUserSettings.h"
 
 AWHCharacter::AWHCharacter()
 {
@@ -138,7 +139,10 @@ void AWHCharacter::PawnClientRestart()
 			Subsystem->ClearAllMappings();
 			if (DefaultMappingContext)
 			{
-				Subsystem->AddMappingContext(DefaultMappingContext, DefaultMappingPriority);
+				// 입력 사용자 설정(키매핑 옵션)에 등록해야 옵션 창 키 목록에 나오고, 바꾼 키가 적용된다
+				FModifyContextOptions Options;
+				Options.bNotifyUserSettings = true;
+				Subsystem->AddMappingContext(DefaultMappingContext, DefaultMappingPriority, Options);
 			}
 		}
 	}
@@ -259,8 +263,14 @@ void AWHCharacter::Input_Look(const FInputActionValue& Value)
 
 	if (Controller != nullptr)
 	{
-		AddControllerYawInput(LookAxisVector.X);
-		AddControllerPitchInput(LookAxisVector.Y);
+		// 반전 옵션은 키매핑과 같은 입력 사용자 설정(세이브 슬롯)에 있다
+		const APlayerController* PC = Cast<APlayerController>(Controller);
+		const UEnhancedInputLocalPlayerSubsystem* InputSubsystem = PC ? ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()) : nullptr;
+		const UWHInputUserSettings* InputSettings = InputSubsystem ? Cast<UWHInputUserSettings>(InputSubsystem->GetUserSettings()) : nullptr;
+		const bool bInvertX = InputSettings && InputSettings->bInvertLookX;
+		const bool bInvertY = InputSettings && InputSettings->bInvertLookY;
+		AddControllerYawInput(bInvertX ? -LookAxisVector.X : LookAxisVector.X);
+		AddControllerPitchInput(bInvertY ? -LookAxisVector.Y : LookAxisVector.Y);
 	}
 }
 
