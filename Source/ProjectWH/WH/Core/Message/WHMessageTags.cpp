@@ -19,12 +19,8 @@ namespace WHMessageTags
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PhaseChanged, "Message.Run.PhaseChanged", "Parent channel of per-phase run change messages; listen with PartialMatch (FWHRunPhaseChangedMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Staging, "Message.Run.PhaseChanged.Staging");
-	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Exploration, "Message.Run.PhaseChanged.Exploration");
-	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_BossFight, "Message.Run.PhaseChanged.BossFight");
-	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_AugmentSelect, "Message.Run.PhaseChanged.AugmentSelect");
-	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_BossClearPortal, "Message.Run.PhaseChanged.BossClearPortal");
-	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Cutscene, "Message.Run.PhaseChanged.Cutscene");
-	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_StageCombat, "Message.Run.PhaseChanged.StageCombat");
+	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Floor, "Message.Run.PhaseChanged.Floor");
+	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Bonfire, "Message.Run.PhaseChanged.Bonfire");
 	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_RunResult, "Message.Run.PhaseChanged.RunResult");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PayloadUpdated, "Message.Run.PayloadUpdated", "Current run phase payload (timer/ready list) updated (FWHRunPhasePayloadStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PlayerDied, "Message.Run.PlayerDied", "A player character died (FWHRunPlayerMessageStruct)");
@@ -47,12 +43,8 @@ namespace WHMessageTags
 		switch (Phase)
 		{
 		case EWHRunPhaseType::Staging:         return Run_PhaseChanged_Staging;
-		case EWHRunPhaseType::Exploration:     return Run_PhaseChanged_Exploration;
-		case EWHRunPhaseType::BossFight:       return Run_PhaseChanged_BossFight;
-		case EWHRunPhaseType::AugmentSelect:   return Run_PhaseChanged_AugmentSelect;
-		case EWHRunPhaseType::BossClearPortal: return Run_PhaseChanged_BossClearPortal;
-		case EWHRunPhaseType::Cutscene:        return Run_PhaseChanged_Cutscene;
-		case EWHRunPhaseType::StageCombat:     return Run_PhaseChanged_StageCombat;
+		case EWHRunPhaseType::Floor:           return Run_PhaseChanged_Floor;
+		case EWHRunPhaseType::Bonfire:         return Run_PhaseChanged_Bonfire;
 		case EWHRunPhaseType::RunResult:       return Run_PhaseChanged_RunResult;
 		default:                               return Run_PhaseChanged;
 		}

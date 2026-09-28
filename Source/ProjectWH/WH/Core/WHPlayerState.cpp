@@ -1,6 +1,7 @@
 #include "WHPlayerState.h"
 #include "GameFramework/PlayerController.h"
 #include "GridInventoryComponent.h"
+#include "WHGameMode.h"
 #include "Net/UnrealNetwork.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Interaction/WHMerchantComponent.h"
@@ -82,6 +83,14 @@ void AWHPlayerState::Server_SellToMerchant_Implementation(UWHMerchantComponent* 
 	if (IsValid(Merchant))
 	{
 		Merchant->Sell(this, ItemInstanceId, Count);
+	}
+}
+
+void AWHPlayerState::Server_VotePortal_Implementation(bool bAgree)
+{
+	if (AWHGameMode* GameMode = GetWorld()->GetAuthGameMode<AWHGameMode>())
+	{
+		GameMode->NotifyPortalVote(this, bAgree);
 	}
 }
 

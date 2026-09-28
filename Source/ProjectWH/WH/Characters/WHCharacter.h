@@ -58,10 +58,13 @@ public:
 	/**
 	 * Server-authoritative: undoes HandleDeath on the same pawn (full health, dead tag removed, movement restored)
 	 * and moves it to Location. Pawn and ASC are kept on death (ADR-001), so augments carry over.
-	 * Called by AWHGameMode when the run moves to the next phase (spectator rejoin).
+	 * Called by AWHGameMode::RejoinDeadPlayers when the party reaches a bonfire room (UWHRunState_Bonfire).
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Death")
 	virtual void Revive(const FVector& Location);
+
+	/** 서버: 체력을 최대치로 (부활, 화톳불 휴식) */
+	void RestoreFullHealth();
 
 	/**
 	 * PIE test helper for the Stage1 element selection flow — no real UI exists yet.

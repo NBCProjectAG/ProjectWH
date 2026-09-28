@@ -44,28 +44,29 @@ public:
 	bool TryApplyAugmentNode(FName NodeID);
 
 	/**
-	 * Server-only: picks up to NumChoices currently-selectable nodes at random, remembers them as
-	 * the only NodeIDs Server_TryApplyAugmentNode will accept until the next offer, preloads their
-	 * ActorOverrideClass assets, and RPCs the list to the owning client (which broadcasts
-	 * OnAugmentOfferReceived for the UI to render). Call this instead of opening the popup directly.
+	 * 서버: 지금 고를 수 있는 노드 중 NumChoices개를 무작위로 뽑아 이번 후보로 정해 둔다 (화톳불 진입 시 전원).
+	 * 클라에는 아직 안 보낸다 — 화톳불 상호작용 때 ServerShowPendingOffer로 보여준다.
+	 * Server_TryApplyAugmentNode는 이 후보만 받는다.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
-	void ServerOfferAugmentChoices(int32 NumChoices = 3);
+	void ServerRollAugmentChoices(int32 NumChoices);
 
-	/** 서버: 제시된 후보가 아직 선택되지 않고 남아 있는지 (UWHRunState_AugmentSelect가 완료 판정에 사용) */
+	/** 서버: 굴려 둔 후보를 본인 클라에 보낸다 (카드 열림). SelectEndTimeSeconds = 서버 시계 기준 마감 시각 */
+	void ServerShowPendingOffer(float SelectEndTimeSeconds);
+
+	/** 서버: 제시된 후보가 아직 선택되지 않고 남아 있는지 */
 	bool HasPendingOffer() const { return PendingOfferNodeIDs.Num() > 0; }
 
 	/** 서버: 선택 시간 초과 — 제시했던 후보 중 하나를 무작위로 강제 적용 (GAME_FLOW_ARCHITECTURE.md §4.4) */
 	void ForceSelectRandomPendingOffer();
 
-	/** Bind on the owning client to know when a new augment offer arrived (see ServerOfferAugmentChoices). */
+	/** Bind on the owning client to know when a new augment offer arrived (see ServerShowPendingOffer). */
 	UPROPERTY(BlueprintAssignable, Category = "WH|Augment")
 	FWHOnAugmentOfferReceived OnAugmentOfferReceived;
 
 	/**
 	 * Call when the augment pick popup opens so the candidate nodes' ActorOverrideClass assets
 	 * are already loaded by the time the player clicks one (avoids a LoadSynchronous hitch).
-	 * ServerOfferAugmentChoices already does this for its own candidates; only call directly if
+	 * ServerRollAugmentChoices already does this for its own candidates; only call directly if
 	 * you're driving the popup some other way.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
@@ -110,7 +111,7 @@ private:
 
 	/** Client RPC: delivers the server-chosen offer to the owning client's UI. */
 	UFUNCTION(Client, Reliable)
-	void Client_ReceiveAugmentOffer(const TArray<FName>& CandidateNodeIDs);
+	void Client_ReceiveAugmentOffer(const TArray<FName>& CandidateNodeIDs, float SelectEndTimeSeconds);
 
 	/** Server RPC: the actual cross-network hop for a client's Stage1 element pick. */
 	UFUNCTION(Server, Reliable)
@@ -136,7 +137,7 @@ private:
 	TSet<FName> AppliedNodeIDs;
 	TSet<FGameplayTag> LockedExclusiveGroups;
 
-	// Exact NodeIDs from the most recent ServerOfferAugmentChoices call. Server_TryApplyAugmentNode
+	// Exact NodeIDs from the most recent ServerRollAugmentChoices call. Server_TryApplyAugmentNode
 	// only accepts a pick from this set — closes off picking un-offered nodes from the client.
 	TSet<FName> PendingOfferNodeIDs;
 

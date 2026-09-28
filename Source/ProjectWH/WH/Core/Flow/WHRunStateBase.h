@@ -42,9 +42,11 @@ public:
 	virtual void OnAllPlayersLoaded() {}
 	virtual void OnPlayerDied(APlayerState* Player, APawn* DeadPawn) {}
 	virtual void OnBossDefeated(AActor* Boss) {}
-	virtual void OnPortalEntered(APlayerState* Player) {}
-	virtual void OnCutsceneFinished() {}
 	virtual void OnStageCleared() {}
+	virtual void OnBonfireRoomEntered(APlayerState* Player) {}
+	virtual void OnBonfireInteracted(APlayerState* Player) {}
+	virtual void OnPortalVoteRequested(APlayerState* Player) {}
+	virtual void OnPortalVote(APlayerState* Player, bool bAgree) {}
 
 	UFUNCTION(BlueprintPure, Category = "RunPhase")
 	AWHGameState* GetGameState() const;

@@ -97,6 +97,10 @@ public:
 	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "WH|Merchant")
 	void Server_SellToMerchant(UWHMerchantComponent* Merchant, FGuid ItemInstanceId, int32 Count);
 
+	/** 화톳불 방 포탈 출발 투표 찬반 (투표창 UI에서 호출). 투표 상태는 런 페이즈 payload (bVoteInProgress, ReadyPlayers=찬성자) */
+	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "WH|Bonfire")
+	void Server_VotePortal(bool bAgree);
+
 	/** 서버 → 본인 클라: 상점 열기 (Message.Merchant.Opened 발행) */
 	UFUNCTION(Client, Reliable)
 	void Client_OpenMerchant(UWHMerchantComponent* Merchant);

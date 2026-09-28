@@ -44,32 +44,12 @@ void AWHGameMode::StartPlay()
 	// (에디터 PIE "Play As Client"도 데디서버로 뜨므로 그대로 테스트 가능)
 	if (GetNetMode() == NM_DedicatedServer)
 	{
-		if (AWHGameState* WHGameState = GetGameState<AWHGameState>())
-		{
-			if (UWHRunStateManagerComponent* Manager = WHGameState->GetRunStateManagerComponent())
-			{
-				Manager->OnPhaseChanged.AddDynamic(this, &AWHGameMode::HandleRunPhaseChanged);
-			}
-		}
-
 		ChangeRunPhase(UWHRunState_Staging::StaticClass());
 	}
 }
 
-void AWHGameMode::HandleRunPhaseChanged(EWHRunPhaseType NewPhase, EWHRunPhaseType PreviousPhase)
+void AWHGameMode::RejoinDeadPlayers(const AActor* Anchor)
 {
-	// 결과 화면에선 부활시킬 이유가 없다 (전멸로 들어온 경우 기준 팀원도 없음)
-	if (NewPhase == EWHRunPhaseType::None || NewPhase == EWHRunPhaseType::RunResult)
-	{
-		return;
-	}
-
-	RejoinDeadPlayers();
-}
-
-void AWHGameMode::RejoinDeadPlayers()
-{
-	const TArray<AWHCharacter*> AliveCharacters = GetAliveCharacters();
 	TArray<AWHCharacter*> DeadCharacters;
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -85,8 +65,6 @@ void AWHGameMode::RejoinDeadPlayers()
 		return;
 	}
 
-	// 기준 팀원이 없으면(이론상 전멸 -> RunResult라 오지 않음) 쓰러진 자리에서 일어난다
-	const AWHCharacter* Anchor = AliveCharacters.Num() > 0 ? AliveCharacters[0] : nullptr;
 	for (AWHCharacter* Dead : DeadCharacters)
 	{
 		// 겹치면 TeleportTo가 근처 빈 자리로 밀어준다
@@ -282,26 +260,42 @@ void AWHGameMode::NotifyBossDefeated(AActor* Boss)
 	}
 }
 
-void AWHGameMode::NotifyPortalEntered(APlayerState* Player)
-{
-	if (UWHRunStateBase* State = GetCurrentRunState())
-	{
-		State->OnPortalEntered(Player);
-	}
-}
-
-void AWHGameMode::NotifyCutsceneFinished()
-{
-	if (UWHRunStateBase* State = GetCurrentRunState())
-	{
-		State->OnCutsceneFinished();
-	}
-}
-
 void AWHGameMode::NotifyStageCleared()
 {
 	if (UWHRunStateBase* State = GetCurrentRunState())
 	{
 		State->OnStageCleared();
+	}
+}
+
+void AWHGameMode::NotifyBonfireRoomEntered(APlayerState* Player)
+{
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnBonfireRoomEntered(Player);
+	}
+}
+
+void AWHGameMode::NotifyBonfireInteracted(APlayerState* Player)
+{
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnBonfireInteracted(Player);
+	}
+}
+
+void AWHGameMode::NotifyPortalVoteRequested(APlayerState* Player)
+{
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnPortalVoteRequested(Player);
+	}
+}
+
+void AWHGameMode::NotifyPortalVote(APlayerState* Player, bool bAgree)
+{
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnPortalVote(Player, bAgree);
 	}
 }

@@ -93,4 +93,8 @@ struct PROJECTWH_API FWHAugmentOfferMessageStruct
 	/** 제시된 후보 NodeID. ElementSelectionPrompted에서는 비어 있음. */
 	UPROPERTY(BlueprintReadOnly, Category = "Augment")
 	TArray<FName> CandidateNodeIDs;
+
+	/** 선택 마감 시각 (서버 시계, GameState::GetServerWorldTimeSeconds 기준). 지나면 후보 중 무작위 적용. ElementSelectionPrompted에서는 -1. */
+	UPROPERTY(BlueprintReadOnly, Category = "Augment")
+	float SelectEndTimeSeconds = -1.0f;
 };

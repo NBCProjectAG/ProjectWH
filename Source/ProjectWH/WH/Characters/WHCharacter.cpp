@@ -613,11 +613,10 @@ void AWHCharacter::Revive(const FVector& Location)
 	}
 	bIsDead = false;
 
+	RestoreFullHealth();
+
 	if (AbilitySystemComponent)
 	{
-		const float MaxHealth = AbilitySystemComponent->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
-		AbilitySystemComponent->SetNumericAttributeBase(UWHCharacterAttributeSet::GetHealthAttribute(), MaxHealth);
-
 		const FGameplayTag DeadTag = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"), false);
 		if (DeadTag.IsValid())
 		{
@@ -635,6 +634,15 @@ void AWHCharacter::Revive(const FVector& Location)
 	Multicast_OnRevive();
 
 	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] %s revived"), *GetName());
+}
+
+void AWHCharacter::RestoreFullHealth()
+{
+	if (HasAuthority() && AbilitySystemComponent)
+	{
+		const float MaxHealth = AbilitySystemComponent->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
+		AbilitySystemComponent->SetNumericAttributeBase(UWHCharacterAttributeSet::GetHealthAttribute(), MaxHealth);
+	}
 }
 
 void AWHCharacter::Multicast_OnRevive_Implementation()
