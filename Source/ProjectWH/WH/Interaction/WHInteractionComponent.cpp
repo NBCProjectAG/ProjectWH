@@ -72,8 +72,9 @@ void UWHInteractionComponent::UpdateFocus()
 			{
 				continue;
 			}
+			// 겹친 충돌체가 큰 트리거(예: 화톳불 방 영역)여도 액터 몸 기준으로 범위 안이어야 한다
 			const float Dist = DistanceToSurface(Origin, Actor);
-			if (Dist < BestDist)
+			if (Dist <= InteractionRange && Dist < BestDist)
 			{
 				BestDist = Dist;
 				Best = Interactable;

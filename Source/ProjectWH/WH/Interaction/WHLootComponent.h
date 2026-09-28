@@ -77,8 +77,8 @@ protected:
 	bool bLootableFromStart = false;
 
 private:
-	/** 서버: 이 플레이어 몫을 인벤토리에 넣는다 (처음이면 드롭 판정부터) */
-	void Loot(APawn* Looter);
+	/** 서버: 이 플레이어 몫을 인벤토리에 넣는다 (처음이면 드롭 판정부터). bAuto = 자동 루팅 (가득 참 알림 반복 안 함) */
+	void Loot(APawn* Looter, bool bAuto);
 
 	void HandleOwnerDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void BecomeLootable();
@@ -94,7 +94,6 @@ private:
 
 	/** 서버: 플레이어별 아직 안 가져간 아이템 (ItemId -> 개수) */
 	TMap<TWeakObjectPtr<APlayerState>, TMap<FName, int32>> PendingLoot;
-
 	FDelegateHandle DeadTagHandle;
 	FTimerHandle AutoLootTimerHandle;
 };

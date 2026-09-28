@@ -17,7 +17,9 @@ UWHAbility_Dodge::UWHAbility_Dodge()
 	DodgeableTelegraphTag = FGameplayTag::RequestGameplayTag(TEXT("State.Monster.Telegraph.Dodgeable"), false);
 
 	// Mutual exclusion with BasicAttack/Dash: can't dodge while attacking, dashing, or already mid-dodge
-	AbilityTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dodge"), false));
+	FGameplayTagContainer Tags = GetAssetTags();
+	Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dodge"), false));
+	SetAssetTags(Tags);
 	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
 	// Auto-granted/removed by the engine for the exact duration the ability is active (start of ActivateAbility to EndAbility)
 	ActivationOwnedTags.AddTag(InvulnerableTag);

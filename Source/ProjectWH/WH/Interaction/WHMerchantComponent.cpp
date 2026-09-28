@@ -98,14 +98,20 @@ bool UWHMerchantComponent::Buy(AWHPlayerState* Buyer, int32 OfferIndex)
 
 	const FWHMerchantOfferStruct& Offer = Offers[OfferIndex];
 	UGridInventoryComponent* Inventory = Buyer->FindComponentByClass<UGridInventoryComponent>();
-	if (!Inventory || Buyer->GetGold() < Offer.Price)
+	if (!Inventory)
 	{
+		return false;
+	}
+	if (Buyer->GetGold() < Offer.Price)
+	{
+		Buyer->Client_NotifyGoldNotEnough(Offer.Price);
 		return false;
 	}
 
 	// 인벤토리에 들어갔을 때만 돈을 뺀다
 	if (Inventory->AddItem(Offer.ItemId, 1).Added < 1)
 	{
+		Buyer->NotifyInventoryFull(Offer.ItemId, true);
 		return false;
 	}
 	Buyer->SpendGold(Offer.Price);

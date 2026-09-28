@@ -9,7 +9,9 @@ UWHAbility_Dash::UWHAbility_Dash()
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
 
 	// Mutual exclusion with BasicAttack/Dodge: can't dash while attacking, dodging, or already mid-dash
-	AbilityTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dash"), false));
+	FGameplayTagContainer Tags = GetAssetTags();
+	Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dash"), false));
+	SetAssetTags(Tags);
 	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));

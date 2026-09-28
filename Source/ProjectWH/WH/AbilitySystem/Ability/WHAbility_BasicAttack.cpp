@@ -17,7 +17,9 @@ UWHAbility_BasicAttack::UWHAbility_BasicAttack()
 	ParryTelegraphTag = FGameplayTag::RequestGameplayTag(TEXT("State.Monster.Telegraph.Parryable"), false);
 
 	// Mutual exclusion with Dash/Dodge: can't attack while dashing, dodging, or already mid-attack
-	AbilityTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"), false));
+	FGameplayTagContainer Tags = GetAssetTags();
+	Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"), false));
+	SetAssetTags(Tags);
 	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
@@ -159,7 +161,7 @@ void UWHAbility_BasicAttack::PerformRangedAttack()
 
 	// Fan spread + ProjectileCount handled by the shared helper so the augment tree's projectile
 	// count buff applies to basic attack the same way it does to Skill1/Skill2.
-	SpawnFannedProjectiles(ProjectileClass, DamageEffectClass, StaggerEffectClass, AbilityTags);
+	SpawnFannedProjectiles(ProjectileClass, DamageEffectClass, StaggerEffectClass, GetAssetTags());
 }
 
 void UWHAbility_BasicAttack::ApplyDamageToTarget(AActor* TargetActor, const FGameplayTag& DamageTypeTag)

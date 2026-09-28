@@ -32,20 +32,19 @@ namespace WHMessageTags
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Loading_Finished);
 
 	// Run (서버 권위, 클라이언트는 OnRep/Multicast에서 수신)
-	// PhaseChanged는 항상 페이즈별 자식 채널(Message.Run.PhaseChanged.BossFight 등)로 발행된다.
+	// PhaseChanged는 항상 페이즈별 자식 채널(Message.Run.PhaseChanged.Bonfire 등)로 발행된다.
 	// 모든 페이즈를 받고 싶으면 부모 채널을 PartialMatch로 구독할 것.
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PhaseChanged);
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PhaseChanged_Staging);
-	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PhaseChanged_Exploration);
-	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PhaseChanged_BossFight);
-	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PhaseChanged_AugmentSelect);
-	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PhaseChanged_BossClearPortal);
-	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PhaseChanged_Cutscene);
-	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PhaseChanged_StageCombat);
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PhaseChanged_Floor);
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PhaseChanged_Bonfire);
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PhaseChanged_RunResult);
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PayloadUpdated);
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PlayerDied);
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Run_PlayerRejoined);
+
+	// Character (서버 전용)
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Character_DeathPrevented);
 
 	// Augment
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Augment_Selected);
@@ -58,6 +57,8 @@ namespace WHMessageTags
 	// Economy (로컬 플레이어 클라이언트)
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Gold_Changed);
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Merchant_Opened);
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Gold_NotEnough);
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Inventory_Full);
 
 	/** EWHRunPhaseType -> Message.Run.PhaseChanged.<Phase>. None은 부모 채널 그대로 반환. */
 	PROJECTWH_API FGameplayTag GetRunPhaseChangedTag(EWHRunPhaseType Phase);
