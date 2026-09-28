@@ -29,6 +29,7 @@ public class ProjectWH : ModuleRules
 			"MovieScene",
             "GridInventoryRuntime",
             "GridInventoryUI",
+			"PCGDungeon",
             "SlateCore"
 		});
 	}
