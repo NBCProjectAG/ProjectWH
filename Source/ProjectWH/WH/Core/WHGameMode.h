@@ -7,6 +7,7 @@
 
 class UWHRunStateBase;
 class AWHCharacter;
+class AWHBonfire;
 
 UCLASS()
 class PROJECTWH_API AWHGameMode : public AGameMode
@@ -43,7 +44,7 @@ public:
 	void NotifyStageCleared();
 
 	/** 플레이어가 화톳불 방에 들어옴 (AWHBonfire 방 트리거가 자동 호출). 생존자면 층 클리어 → Bonfire. */
-	void NotifyBonfireRoomEntered(APlayerState* Player);
+	void NotifyBonfireRoomEntered(APlayerState* Player, AWHBonfire* Bonfire);
 
 	/** 화톳불 상호작용 (UWHBonfireComponent가 자동 호출). 휴식 + 증강 카드 + 포탈 열림. */
 	void NotifyBonfireInteracted(APlayerState* Player);
@@ -54,8 +55,8 @@ public:
 	/** 출발 투표 찬반 (AWHPlayerState::Server_VotePortal이 자동 호출) */
 	void NotifyPortalVote(APlayerState* Player, bool bAgree);
 
-	/** 서버: 사망자 전원을 Anchor 근처에서 부활시킨다 (Bonfire 진입 시). Anchor가 없으면 쓰러진 자리. */
-	void RejoinDeadPlayers(const AActor* Anchor);
+	/** 서버: 사망자 전원을 Anchor 근처에서 부활시킨다 (Bonfire 진입 시). Anchor가 없으면 쓰러진 자리. 부활한 인원 수를 돌려준다. */
+	int32 RejoinDeadPlayers(const AActor* Anchor);
 
 	int32 GetFloorsPerChapter() const { return FloorsPerChapter; }
 	int32 GetTotalFloors() const { return FloorsPerChapter * ChapterCount; }

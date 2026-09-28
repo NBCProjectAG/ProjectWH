@@ -4,6 +4,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "WH/Core/WHGameMode.h"
+#include "LevelSequence.h"
 
 AWHBonfire::AWHBonfire()
 {
@@ -44,6 +45,12 @@ void AWHBonfire::OnRoomTriggerBeginOverlap(UPrimitiveComponent* OverlappedCompon
 	AWHGameMode* GameMode = GetWorld()->GetAuthGameMode<AWHGameMode>();
 	if (Pawn && Pawn->GetPlayerState() && GameMode)
 	{
-		GameMode->NotifyBonfireRoomEntered(Pawn->GetPlayerState());
+		GameMode->NotifyBonfireRoomEntered(Pawn->GetPlayerState(), this);
 	}
+}
+
+ULevelSequence* AWHBonfire::GetCutsceneSequence(EWHBonfireCutsceneType Type) const
+{
+	const TSoftObjectPtr<ULevelSequence>& Sequence = Type == EWHBonfireCutsceneType::Revive ? ReviveSequence : CollapseSequence;
+	return Sequence.LoadSynchronous();
 }

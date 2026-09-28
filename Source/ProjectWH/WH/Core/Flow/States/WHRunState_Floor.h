@@ -22,7 +22,7 @@ public:
 
 	virtual void OnBossDefeated(AActor* Boss) override;
 	virtual void OnStageCleared() override;
-	virtual void OnBonfireRoomEntered(APlayerState* Player) override;
+	virtual void OnBonfireRoomEntered(APlayerState* Player, AWHBonfire* Bonfire) override;
 	virtual void OnPlayerDied(APlayerState* Player, APawn* DeadPawn) override;
 
 private:

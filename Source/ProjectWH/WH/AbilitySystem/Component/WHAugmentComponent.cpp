@@ -280,6 +280,13 @@ void UWHAugmentComponent::ServerRollAugmentChoices(int32 NumChoices)
 
 	PendingOfferNodeIDs = TSet<FName>(Selectable);
 	PreloadCandidateNodes(Selectable);
+
+	FString CandidateNames;
+	for (const FName& NodeID : Selectable)
+	{
+		CandidateNames += NodeID.ToString() + TEXT(" ");
+	}
+	UE_LOG(LogProjectWHGAS, Log, TEXT("ServerRollAugmentChoices: %s -> %s"), *GetNameSafe(GetOwner()), *CandidateNames);
 }
 
 void UWHAugmentComponent::ServerShowPendingOffer(float SelectEndTimeSeconds)

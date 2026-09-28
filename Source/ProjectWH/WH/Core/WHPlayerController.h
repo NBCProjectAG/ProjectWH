@@ -2,9 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "WH/Interaction/WHBonfire.h"
 #include "WHPlayerController.generated.h"
 
+class ALevelSequenceActor;
+class ULevelSequencePlayer;
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnMapVisibilityChangedDelegate, bool, bVisible);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnBonfireCutsceneDelegate, EWHBonfireCutsceneType, Type);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnQuickSlotMenuRequestedDelegate);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnQuickSlotItemUsedDelegate);
 
@@ -56,6 +61,49 @@ public:
 	UFUNCTION(Exec, Category = "WH|Debug")
 	void Debug_TravelToRunServer(const FString& URL);
 
+	/**
+	 * 화톳불 방 컷신 (UWHRunState_Bonfire가 호출). 이 클라 화면에서만 재생, 서버 진행은 멈추지 않는다.
+	 * 시퀀스는 AWHBonfire의 ReviveSequence/CollapseSequence. 비어 있으면 아무것도 안 한다.
+	 */
+	UFUNCTION(Client, Reliable)
+	void Client_PlayBonfireCutscene(EWHBonfireCutsceneType Type, AWHBonfire* Bonfire);
+
+	/** 재생 중인 컷신 건너뛰기 (UI 건너뛰기 버튼) */
+	UFUNCTION(BlueprintCallable, Category = "WH|Cutscene")
+	void SkipCutscene();
+
+	UFUNCTION(BlueprintPure, Category = "WH|Cutscene")
+	bool IsPlayingCutscene() const { return CutscenePlayer != nullptr; }
+
+	/** 컷신 시작/끝 — UI가 건너뛰기 버튼 표시/숨김에 쓴다 */
+	UPROPERTY(BlueprintAssignable, Category = "WH|Cutscene")
+	FWHOnBonfireCutsceneDelegate OnCutsceneStarted;
+
+	UPROPERTY(BlueprintAssignable, Category = "WH|Cutscene")
+	FWHOnBonfireCutsceneDelegate OnCutsceneFinished;
+
+	/** 옵션 "동료 부활 컷신 보기". 끄면 화면 전환 없이 제자리 역 디졸브만. 로컬 설정 파일에 저장된다. */
+	UFUNCTION(BlueprintCallable, Category = "WH|Option")
+	void SetShowReviveCutscene(bool bShow);
+
+	UFUNCTION(BlueprintPure, Category = "WH|Option")
+	bool GetShowReviveCutscene() const { return bShowReviveCutscene; }
+
 protected:
 	virtual void BeginPlay() override;
+
+private:
+	UFUNCTION()
+	void HandleCutsceneFinished();
+
+	UPROPERTY(Config)
+	bool bShowReviveCutscene = true;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULevelSequencePlayer> CutscenePlayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ALevelSequenceActor> CutsceneActor;
+
+	EWHBonfireCutsceneType CurrentCutsceneType = EWHBonfireCutsceneType::Revive;
 };

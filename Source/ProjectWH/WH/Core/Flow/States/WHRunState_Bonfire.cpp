@@ -3,6 +3,7 @@
 #include "WHRunState_RunResult.h"
 #include "WH/Core/WHGameMode.h"
 #include "WH/Core/WHGameState.h"
+#include "WH/Core/WHPlayerController.h"
 #include "WH/Core/Flow/WHRunStateManagerComponent.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/AbilitySystem/Component/WHAugmentComponent.h"
@@ -39,11 +40,26 @@ void UWHRunState_Bonfire::OnEnterState(AWHGameState* InGameState)
 	}
 }
 
-void UWHRunState_Bonfire::ReviveDeadPlayersNear(const AActor* Anchor)
+void UWHRunState_Bonfire::BeginRoom(const AActor* FirstEntrant, AWHBonfire* InBonfire)
 {
-	if (AWHGameMode* GameMode = GetGameState()->GetWorld()->GetAuthGameMode<AWHGameMode>())
+	Bonfire = InBonfire;
+
+	AWHGameMode* GameMode = GetGameState()->GetWorld()->GetAuthGameMode<AWHGameMode>();
+	if (GameMode && GameMode->RejoinDeadPlayers(FirstEntrant) > 0)
 	{
-		GameMode->RejoinDeadPlayers(Anchor);
+		PlayCutsceneForAll(EWHBonfireCutsceneType::Revive);
+	}
+}
+
+void UWHRunState_Bonfire::PlayCutsceneForAll(EWHBonfireCutsceneType Type) const
+{
+	// 각자 화면에서만 재생 — 서버 진행은 멈추지 않는다
+	for (FConstPlayerControllerIterator It = GetGameState()->GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (AWHPlayerController* PC = Cast<AWHPlayerController>(It->Get()))
+		{
+			PC->Client_PlayBonfireCutscene(Type, Bonfire.Get());
+		}
 	}
 }
 
@@ -180,6 +196,7 @@ void UWHRunState_Bonfire::StartCollapse()
 	const AWHGameMode* GameMode = GetWHGameMode(GetGameState());
 	CollapseEndTimeSeconds = GetServerTimeSeconds() + (GameMode ? GameMode->GetBonfireCollapseSeconds() : 5.0f);
 	UE_LOG(LogTemp, Log, TEXT("[WHRunState_Bonfire] Room time over, collapsing"));
+	PlayCutsceneForAll(EWHBonfireCutsceneType::Collapse);
 
 	if (bVoteInProgress)
 	{
