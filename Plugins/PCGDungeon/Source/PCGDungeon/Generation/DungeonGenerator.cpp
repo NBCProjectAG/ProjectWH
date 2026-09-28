@@ -321,14 +321,48 @@ void ADungeonGenerator::DespawnContentActor_Implementation(AActor* ContentActor)
 	}
 }
 
-FVector ADungeonGenerator::GetRandomPointInZone(const UDungeonContentZoneComponent* Zone) const
+bool ADungeonGenerator::FindSpawnPointInZone(const UDungeonContentZoneComponent* Zone, FVector& OutPoint) const
 {
 	const FVector Extent = Zone->GetScaledBoxExtent();
-	const FVector LocalPoint(
-		RandomStream.FRandRange(-Extent.X, Extent.X),
-		RandomStream.FRandRange(-Extent.Y, Extent.Y),
-		RandomStream.FRandRange(-Extent.Z, Extent.Z));
-	return Zone->GetComponentTransform().TransformPosition(LocalPoint);
+	const FTransform& ZoneTransform = Zone->GetComponentTransform();
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(DungeonContentSpawn), false);
+	const FCollisionShape Clearance = FCollisionShape::MakeSphere(ContentClearanceRadius);
+
+	// A room's floor is its local Z=0 (see the room authoring guide). A hit well above that is the top
+	// of a prop/pillar, not floor.
+	constexpr float MaxFloorHeightOffset = 30.f;
+	const float RoomFloorZ = Zone->GetOwner()->GetActorLocation().Z;
+
+	// Only X/Y are random: the point is dropped onto whatever floor is below it, so a tall zone can't
+	// float content in mid-air or bury it. Anything that blocks pawns at that spot (walls, props,
+	// already-spawned content) rejects the point and another is tried.
+	for (int32 Attempt = 0; Attempt < MaxContentPlacementAttempts; ++Attempt)
+	{
+		const FVector Local(RandomStream.FRandRange(-Extent.X, Extent.X), RandomStream.FRandRange(-Extent.Y, Extent.Y), 0.f);
+		const FVector Top = ZoneTransform.TransformPosition(Local + FVector(0.f, 0.f, Extent.Z));
+		const FVector Bottom = ZoneTransform.TransformPosition(Local - FVector(0.f, 0.f, Extent.Z + ContentFloorSearchDepth));
+
+		FHitResult FloorHit;
+		if (!GetWorld()->LineTraceSingleByChannel(FloorHit, Top, Bottom, ECC_Visibility, QueryParams)
+			|| FMath::Abs(FloorHit.ImpactPoint.Z - RoomFloorZ) > MaxFloorHeightOffset)
+		{
+			continue;
+		}
+
+		const FVector ClearanceCenter = FloorHit.ImpactPoint + FVector(0.f, 0.f, ContentClearanceRadius + 2.f);
+		if (GetWorld()->OverlapBlockingTestByChannel(ClearanceCenter, FQuat::Identity, ECC_Pawn, Clearance, QueryParams))
+		{
+			continue;
+		}
+
+		OutPoint = FloorHit.ImpactPoint;
+		return true;
+	}
+
+	UE_LOG(LogDungeonGeneration, Warning, TEXT("No clear floor found in content zone %s on %s after %d attempts — skipped"),
+		*Zone->GetName(), *GetNameSafe(Zone->GetOwner()), MaxContentPlacementAttempts);
+	return false;
 }
 
 void ADungeonGenerator::PopulateLocalContent(ADungeonRoomBase* Room)
@@ -358,8 +392,14 @@ void ADungeonGenerator::PopulateRoomContentForCategory(ADungeonRoomBase* Room, E
 			continue;
 		}
 
+		FVector SpawnPoint;
+		if (!FindSpawnPointInZone(Zone, SpawnPoint))
+		{
+			continue;
+		}
+
 		const double StartTime = FPlatformTime::Seconds();
-		AActor* Content = SpawnContentActor(ContentClass, FTransform(GetRandomPointInZone(Zone)));
+		AActor* Content = SpawnContentActor(ContentClass, FTransform(SpawnPoint));
 		ContentSpawnTimeAccumulatedSeconds += FPlatformTime::Seconds() - StartTime;
 
 		if (Content)
@@ -404,8 +444,14 @@ int32 ADungeonGenerator::PopulateGlobalContent(EDungeonContentCategoryType Categ
 			continue;
 		}
 
+		FVector SpawnPoint;
+		if (!FindSpawnPointInZone(CandidateZones[i], SpawnPoint))
+		{
+			continue;
+		}
+
 		const double StartTime = FPlatformTime::Seconds();
-		AActor* Content = SpawnContentActor(ContentClass, FTransform(GetRandomPointInZone(CandidateZones[i])));
+		AActor* Content = SpawnContentActor(ContentClass, FTransform(SpawnPoint));
 		ContentSpawnTimeAccumulatedSeconds += FPlatformTime::Seconds() - StartTime;
 
 		if (Content)
