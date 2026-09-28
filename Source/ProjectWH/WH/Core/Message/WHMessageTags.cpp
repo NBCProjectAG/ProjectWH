@@ -38,6 +38,8 @@ namespace WHMessageTags
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Gold_Changed, "Message.Gold.Changed", "Local player's gold changed (FWHGoldChangedMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Merchant_Opened, "Message.Merchant.Opened", "Local player opened a merchant; show the shop UI (FWHMerchantOpenedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Gold_NotEnough, "Message.Gold.NotEnough", "Local player tried to buy without enough gold (FWHGoldNotEnoughMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Inventory_Full, "Message.Inventory.Full", "Item could not fit into the local player's inventory (FWHInventoryFullMessageStruct)");
 
 	FGameplayTag GetRunPhaseChangedTag(EWHRunPhaseType Phase)
 	{

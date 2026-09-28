@@ -124,10 +124,10 @@ bool UWHLootComponent::CanInteract(const APawn* Instigator) const
 
 void UWHLootComponent::Interact(APawn* Instigator)
 {
-	Loot(Instigator);
+	Loot(Instigator, false);
 }
 
-void UWHLootComponent::Loot(APawn* Looter)
+void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 {
 	if (!GetOwner()->HasAuthority() || !CanInteract(Looter))
 	{
@@ -162,6 +162,7 @@ void UWHLootComponent::Loot(APawn* Looter)
 		}
 	}
 
+	FName NotFitItemId;
 	for (auto It = Items->CreateIterator(); It; ++It)
 	{
 		const FGridAddResult Result = Inventory->AddItem(It.Key(), It.Value());
@@ -169,6 +170,19 @@ void UWHLootComponent::Loot(APawn* Looter)
 		if (It.Value() <= 0)
 		{
 			It.RemoveCurrent();
+		}
+		else
+		{
+			NotFitItemId = It.Key();
+		}
+	}
+
+	// 골드는 이미 들어갔고 안 들어간 아이템만 남는다. 자동 루팅은 계속 재시도하므로 알림 반복은 PlayerState가 막는다.
+	if (!NotFitItemId.IsNone())
+	{
+		if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
+		{
+			WHPS->NotifyInventoryFull(NotFitItemId, !bAuto);
 		}
 	}
 
@@ -199,7 +213,7 @@ void UWHLootComponent::TickAutoLoot()
 		const float Dist = FVector::Dist(Pawn->GetActorLocation(), GetOwner()->GetActorLocation()) - GetOwner()->GetSimpleCollisionRadius();
 		if (PS->IsAutoLootEnabled() && !IsActorDead(Pawn) && Dist <= AutoLootRadius)
 		{
-			Loot(Pawn);
+			Loot(Pawn, true);
 		}
 	}
 
