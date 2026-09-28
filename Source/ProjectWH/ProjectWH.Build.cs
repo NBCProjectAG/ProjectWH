@@ -6,6 +6,8 @@ public class ProjectWH : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		PublicIncludePaths.Add(ModuleDirectory);
+
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
@@ -15,7 +17,17 @@ public class ProjectWH : ModuleRules
 			"GameplayAbilities",
 			"GameplayTags",
 			"GameplayTasks",
-			"GameplayMessageRuntime"
+			"GameplayMessageRuntime",
+			"Niagara",
+			"TransitionScreenCore",
+			"TransitionScreenMultiplayer",
+			"OnlineSubsystem",
+			"OnlineSubsystemUtils",
+			"OnlineSubsystemSteam",
+			"UMG",
+            "GridInventoryRuntime",
+            "GridInventoryUI",
+            "SlateCore"
 		});
 	}
 }

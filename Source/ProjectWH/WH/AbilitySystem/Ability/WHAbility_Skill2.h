@@ -1,0 +1,49 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "WHAbility_ProjectileSkill.h"
+#include "WHAbility_Skill2.generated.h"
+
+class AWHTargetActor_FieldGrid;
+class AWHPersistentField;
+struct FGameplayAbilityTargetDataHandle;
+
+/**
+ * UWHAbility_Skill2
+ * Battlemage Skill 2 (Key 2): ground-targeted persistent fire field(s).
+ * Player aims a grid of reticles (count scales with ProjectileCount, see AWHTargetActor_FieldGrid)
+ * and confirms with the basic-attack button; fields are spawned directly at the confirmed spots —
+ * no thrown projectile. Assign FieldClass/DamageEffectClass/TargetActorClass and
+ * CooldownGameplayEffectClass (granting Cooldown.Skill2) in Blueprint.
+ */
+UCLASS()
+class PROJECTWH_API UWHAbility_Skill2 : public UWHAbility_ProjectileSkill
+{
+	GENERATED_BODY()
+
+public:
+	UWHAbility_Skill2();
+
+	virtual void ActivateAbility(
+		const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo,
+		const FGameplayEventData* TriggerEventData) override;
+
+protected:
+	/** Ground-targeting reticle actor to spawn (see AWHTargetActor_FieldGrid). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")
+	TSubclassOf<AWHTargetActor_FieldGrid> TargetActorClass;
+
+	/** Persistent field actor spawned at each confirmed grid location. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")
+	TSubclassOf<AWHPersistentField> FieldClass;
+
+	UFUNCTION()
+	void OnFieldTargetDataReady(const FGameplayAbilityTargetDataHandle& Data);
+
+	UFUNCTION()
+	void OnFieldTargetingCancelled(const FGameplayAbilityTargetDataHandle& Data);
+
+	void SpawnFieldsFromTargetData(const FGameplayAbilityTargetDataHandle& Data);
+};

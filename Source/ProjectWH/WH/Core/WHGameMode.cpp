@@ -3,6 +3,12 @@
 #include "WHPlayerController.h"
 #include "WHPlayerState.h"
 #include "../Characters/WHCharacter.h"
+#include "Flow/WHRunStateManagerComponent.h"
+#include "Flow/WHRunStateBase.h"
+#include "Flow/States/WHRunState_Staging.h"
+#include "Kismet/GameplayStatics.h"
+#include "Camera/PlayerCameraManager.h"
+#include "TimerManager.h"
 
 AWHGameMode::AWHGameMode()
 {
@@ -10,4 +16,292 @@ AWHGameMode::AWHGameMode()
 	PlayerControllerClass = AWHPlayerController::StaticClass();
 	PlayerStateClass = AWHPlayerState::StaticClass();
 	DefaultPawnClass = AWHCharacter::StaticClass();
+}
+
+void AWHGameMode::ChangeRunPhase(TSubclassOf<UWHRunStateBase> NewPhaseStateClass)
+{
+	if (AWHGameState* WHGameState = GetGameState<AWHGameState>())
+	{
+		if (UWHRunStateManagerComponent* Manager = WHGameState->GetRunStateManagerComponent())
+		{
+			Manager->ChangeState(NewPhaseStateClass);
+		}
+	}
+}
+
+UWHRunStateBase* AWHGameMode::GetCurrentRunState() const
+{
+	const AWHGameState* WHGameState = GetGameState<AWHGameState>();
+	const UWHRunStateManagerComponent* Manager = WHGameState ? WHGameState->GetRunStateManagerComponent() : nullptr;
+	return Manager ? Manager->GetCurrentStateInstance() : nullptr;
+}
+
+void AWHGameMode::StartPlay()
+{
+	Super::StartPlay();
+
+	// Hub 등 로컬 레벨도 이 GameMode를 쓰므로, 런은 데디서버에서만 시작한다.
+	// (에디터 PIE "Play As Client"도 데디서버로 뜨므로 그대로 테스트 가능)
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		if (AWHGameState* WHGameState = GetGameState<AWHGameState>())
+		{
+			if (UWHRunStateManagerComponent* Manager = WHGameState->GetRunStateManagerComponent())
+			{
+				Manager->OnPhaseChanged.AddDynamic(this, &AWHGameMode::HandleRunPhaseChanged);
+			}
+		}
+
+		ChangeRunPhase(UWHRunState_Staging::StaticClass());
+	}
+}
+
+void AWHGameMode::HandleRunPhaseChanged(EWHRunPhaseType NewPhase, EWHRunPhaseType PreviousPhase)
+{
+	// 결과 화면에선 부활시킬 이유가 없다 (전멸로 들어온 경우 기준 팀원도 없음)
+	if (NewPhase == EWHRunPhaseType::None || NewPhase == EWHRunPhaseType::RunResult)
+	{
+		return;
+	}
+
+	RejoinDeadPlayers();
+}
+
+void AWHGameMode::RejoinDeadPlayers()
+{
+	const TArray<AWHCharacter*> AliveCharacters = GetAliveCharacters();
+	TArray<AWHCharacter*> DeadCharacters;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		AWHCharacter* Character = It->IsValid() ? Cast<AWHCharacter>((*It)->GetPawn()) : nullptr;
+		if (Character && Character->IsDead())
+		{
+			DeadCharacters.Add(Character);
+		}
+	}
+
+	if (DeadCharacters.Num() == 0)
+	{
+		return;
+	}
+
+	// 기준 팀원이 없으면(이론상 전멸 -> RunResult라 오지 않음) 쓰러진 자리에서 일어난다
+	const AWHCharacter* Anchor = AliveCharacters.Num() > 0 ? AliveCharacters[0] : nullptr;
+	for (AWHCharacter* Dead : DeadCharacters)
+	{
+		// 겹치면 TeleportTo가 근처 빈 자리로 밀어준다
+		const FVector Location = Anchor
+			? Anchor->GetActorLocation() - Anchor->GetActorForwardVector() * RejoinOffsetDistance
+			: Dead->GetActorLocation();
+		Dead->Revive(Location);
+	}
+
+	UpdateSpectatorViewTargets();
+}
+
+TArray<AWHCharacter*> AWHGameMode::GetAliveCharacters() const
+{
+	TArray<AWHCharacter*> AliveCharacters;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		AWHCharacter* Character = It->IsValid() ? Cast<AWHCharacter>((*It)->GetPawn()) : nullptr;
+		if (Character && !Character->IsDead())
+		{
+			AliveCharacters.Add(Character);
+		}
+	}
+	return AliveCharacters;
+}
+
+AActor* AWHGameMode::GetSpectateTarget(const APlayerController* Spectator)
+{
+	// 블렌드 중엔 GetViewTarget()이 아직 이전 대상이라, 가고 있는 대상을 기준으로 삼는다 (연타 시 두 번째 클릭이 무시되지 않게)
+	const APlayerCameraManager* CameraManager = Spectator->PlayerCameraManager;
+	if (CameraManager && CameraManager->PendingViewTarget.Target)
+	{
+		return CameraManager->PendingViewTarget.Target;
+	}
+	return Spectator->GetViewTarget();
+}
+
+void AWHGameMode::CycleSpectateTarget(APlayerController* Spectator)
+{
+	const AWHCharacter* Own = Spectator ? Cast<AWHCharacter>(Spectator->GetPawn()) : nullptr;
+	if (!Own || !Own->IsDead())
+	{
+		return;
+	}
+
+	const TArray<AWHCharacter*> AliveCharacters = GetAliveCharacters();
+	if (AliveCharacters.Num() == 0)
+	{
+		return;
+	}
+
+	// 보던 팀원 다음 사람. 목록에 없으면(시체를 보던 중 등) 첫 번째부터.
+	AActor* Current = GetSpectateTarget(Spectator);
+	const int32 CurrentIndex = AliveCharacters.IndexOfByKey(Cast<AWHCharacter>(Current));
+	AWHCharacter* Next = AliveCharacters[(CurrentIndex + 1) % AliveCharacters.Num()];
+	if (Next != Current)
+	{
+		Spectator->SetViewTargetWithBlend(Next, SpectateBlendSeconds);
+	}
+}
+
+void AWHGameMode::UpdateSpectatorViewTargets()
+{
+	const TArray<AWHCharacter*> AliveCharacters = GetAliveCharacters();
+	AWHCharacter* FirstAlive = AliveCharacters.Num() > 0 ? AliveCharacters[0] : nullptr;
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* PC = It->Get();
+		AWHCharacter* Own = PC ? Cast<AWHCharacter>(PC->GetPawn()) : nullptr;
+		if (!Own)
+		{
+			continue;
+		}
+
+		// 서버에서 SetViewTarget하면 원격 클라에도 ClientSetViewTarget으로 전달된다
+		if (!Own->IsDead())
+		{
+			if (PC->GetViewTarget() != Own)
+			{
+				PC->SetViewTargetWithBlend(Own, SpectateBlendSeconds);
+			}
+			continue;
+		}
+
+		// 보고 있던 팀원이 아직 살아 있으면 그대로 둔다
+		const AWHCharacter* Current = Cast<AWHCharacter>(GetSpectateTarget(PC));
+		if (Current && Current != Own && !Current->IsDead())
+		{
+			continue;
+		}
+
+		// 전멸이면 볼 사람이 없으니 보던 화면을 그대로 둔다 (곧 RunResult)
+		if (FirstAlive)
+		{
+			PC->SetViewTargetWithBlend(FirstAlive, SpectateBlendSeconds);
+		}
+	}
+}
+
+void AWHGameMode::Logout(AController* Exiting)
+{
+	Super::Logout(Exiting);
+
+	// 고정 데디서버는 파티가 바뀌어도 프로세스가 그대로라, 이전 런의 페이즈/로딩 판정이 남아 있으면 다음 파티가 진행 불가.
+	// Logout 콜백 도중 ServerTravel하지 않도록 다음 틱으로 미룬다.
+	if (GetNetMode() == NM_DedicatedServer && NumPlayers == 0)
+	{
+		UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] Last player left. Restarting map for the next party."));
+		GetWorldTimerManager().SetTimerForNextTick(this, &AGameMode::RestartGame);
+	}
+}
+
+FString AWHGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal)
+{
+	ExpectedPartySize = FMath::Max(ExpectedPartySize, UGameplayStatics::GetIntOption(Options, TEXT("PartySize"), 0));
+
+	if (!LoadWaitTimeoutHandle.IsValid() && !bAllPlayersLoaded)
+	{
+		GetWorldTimerManager().SetTimer(LoadWaitTimeoutHandle, this, &AWHGameMode::HandleAllPlayersLoaded, LoadWaitTimeoutSeconds, false);
+	}
+
+	return Super::InitNewPlayer(NewPlayerController, UniqueId, Options, Portal);
+}
+
+void AWHGameMode::NotifyPlayerLoaded(APlayerController* Player)
+{
+	AWHPlayerController* WHPlayer = Cast<AWHPlayerController>(Player);
+	if (!WHPlayer)
+	{
+		return;
+	}
+
+	// 이미 출발한 뒤 들어온 사람(재접속 등)은 본인 로딩화면만 바로 걷어준다
+	if (bAllPlayersLoaded)
+	{
+		WHPlayer->Client_NotifyAllPeersReady();
+		return;
+	}
+
+	LoadedPlayers.Add(WHPlayer);
+
+	const int32 RequiredCount = FMath::Max(ExpectedPartySize, GetNumPlayers());
+	UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] Player loaded (%d/%d)"), LoadedPlayers.Num(), RequiredCount);
+	if (LoadedPlayers.Num() >= RequiredCount)
+	{
+		HandleAllPlayersLoaded();
+	}
+}
+
+void AWHGameMode::HandleAllPlayersLoaded()
+{
+	if (bAllPlayersLoaded)
+	{
+		return;
+	}
+	bAllPlayersLoaded = true;
+	GetWorldTimerManager().ClearTimer(LoadWaitTimeoutHandle);
+
+	UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] All players loaded (%d loaded, expected %d). Releasing loading screens."),
+		LoadedPlayers.Num(), ExpectedPartySize);
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (AWHPlayerController* WHPlayer = Cast<AWHPlayerController>(It->Get()))
+		{
+			WHPlayer->Client_NotifyAllPeersReady();
+		}
+	}
+
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnAllPlayersLoaded();
+	}
+}
+
+void AWHGameMode::NotifyPlayerDied(APlayerState* Player, APawn* DeadPawn)
+{
+	// 본인은 살아있는 팀원 시점으로, 이 사람을 보던 관전자는 다른 생존자로 넘어간다
+	UpdateSpectatorViewTargets();
+
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnPlayerDied(Player, DeadPawn);
+	}
+}
+
+void AWHGameMode::NotifyBossDefeated(AActor* Boss)
+{
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnBossDefeated(Boss);
+	}
+}
+
+void AWHGameMode::NotifyPortalEntered(APlayerState* Player)
+{
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnPortalEntered(Player);
+	}
+}
+
+void AWHGameMode::NotifyCutsceneFinished()
+{
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnCutsceneFinished();
+	}
+}
+
+void AWHGameMode::NotifyStageCleared()
+{
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnStageCleared();
+	}
 }

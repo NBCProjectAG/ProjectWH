@@ -1,0 +1,73 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "WHRunPhaseTypes.h"
+#include "WHRunStateBase.generated.h"
+
+class AWHGameState;
+class UWHRunStateManagerComponent;
+class APawn;
+
+/**
+ * UWHRunStateBase
+ * Abstract base class for server-authoritative run phase states.
+ * Server instantiates and executes this state object.
+ * Clients do NOT instantiate this object; clients receive replicated FWHRunPhaseStateDataStruct.
+ */
+UCLASS(Abstract, BlueprintType, Blueprintable)
+class PROJECTWH_API UWHRunStateBase : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UWHRunStateBase();
+
+	// Called once on the server when entering this state.
+	virtual void OnEnterState(AWHGameState* InGameState);
+
+	// Called every frame on the server while this state is active.
+	virtual void OnUpdateState(float DeltaTime);
+
+	// Called once on the server when exiting this state.
+	virtual void OnExitState();
+
+	// Returns the mapped enum phase type.
+	virtual EWHRunPhaseType GetPhaseType() const PURE_VIRTUAL(UWHRunStateBase::GetPhaseType, return EWHRunPhaseType::None;);
+
+	// Populates minimal data that needs to be replicated to clients (e.g. countdown timer, ready players).
+	virtual void GetReplicatedPayload(FWHRunPhasePayloadStruct& OutPayload) const {}
+
+	// 외부 시스템 -> FSM 입력 이벤트 (서버 전용). AWHGameMode::Notify*()가 현재 상태로 그대로 전달한다.
+	// 기본은 무시 — 해당 이벤트에 반응해야 하는 상태만 오버라이드해서 전이 여부를 판단한다.
+	virtual void OnAllPlayersLoaded() {}
+	virtual void OnPlayerDied(APlayerState* Player, APawn* DeadPawn) {}
+	virtual void OnBossDefeated(AActor* Boss) {}
+	virtual void OnPortalEntered(APlayerState* Player) {}
+	virtual void OnCutsceneFinished() {}
+	virtual void OnStageCleared() {}
+
+	UFUNCTION(BlueprintPure, Category = "RunPhase")
+	AWHGameState* GetGameState() const;
+
+	UFUNCTION(BlueprintPure, Category = "RunPhase")
+	UWHRunStateManagerComponent* GetStateManager() const;
+
+protected:
+	/** 다음 상태로 전이. 호출 후 이 객체는 종료된 상태이므로 멤버를 더 건드리지 말 것. */
+	void TransitionTo(TSubclassOf<UWHRunStateBase> NextStateClass);
+
+	/** 클라와 공유되는 서버 시계 (payload의 PhaseEndTimeSeconds 기준) */
+	float GetServerTimeSeconds() const;
+
+	/** 살아있는 캐릭터를 조종 중인 플레이어 (사망/관전/폰 없음 제외) */
+	TArray<APlayerState*> GetAlivePlayers() const;
+
+	/** 생존자가 0명이면 RunResult로 전이하고 true. 전투 상태들의 OnPlayerDied에서 호출. */
+	bool TryEndRunOnWipe();
+
+	/** 증강 선택 / 포탈 진입 등 "누가 끝냈는지" 목록을 payload 형식으로 변환 */
+	static void FillReadyPlayers(const TSet<TWeakObjectPtr<APlayerState>>& Players, FWHRunPhasePayloadStruct& OutPayload);
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<AWHGameState> GameState;
+};
