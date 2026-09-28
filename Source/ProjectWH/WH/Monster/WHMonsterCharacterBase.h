@@ -80,7 +80,7 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_IsDead, BlueprintReadOnly, Category = "Monster|State")
 	bool bIsDead = false;
 
-	// 체력 변경 구독 해제용
+	// 체력 변경 구독 해제용ㅇ
 	FDelegateHandle HealthChangedDelegateHandle;
 	
 };
