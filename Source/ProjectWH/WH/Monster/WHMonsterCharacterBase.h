@@ -25,6 +25,9 @@ public:
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	
+	// 서버에서 몬스터 소음 발생
+	void ReportMonsterNoise(FName NoiseTag);
+	
 	// 사망 상태 조회
 	UFUNCTION(BlueprintPure, Category = "Monster|State")
 	bool IsDead() const { return bIsDead; }
@@ -82,5 +85,13 @@ protected:
 
 	// 체력 변경 구독 해제용ㅇ
 	FDelegateHandle HealthChangedDelegateHandle;
+	
+	// 반복 피해의 소음 발생 간격
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Noise",
+		meta = (ClampMin = "0.0"))
+	float HurtNoiseInterval = 1.f;
+
+	// 다음 피격 소음을 낼 수 있는 시간
+	double NextHurtNoiseTime = 0.0;
 	
 };

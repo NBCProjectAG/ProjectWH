@@ -19,6 +19,7 @@ public class ProjectWH : ModuleRules
 			"GameplayTasks",
 			"GameplayMessageRuntime",
 			"Niagara",
+			"AIModule",
 			"TransitionScreenCore",
 			"TransitionScreenMultiplayer",
 			"OnlineSubsystem",
