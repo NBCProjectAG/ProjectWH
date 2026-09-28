@@ -15,6 +15,10 @@ protected:
 	virtual FReply NativeOnMouseButtonDoubleClick(
 		const FGeometry& Geometry,
 		const FPointerEvent& Event) override;
+	
+	virtual void NativeOnDragCancelled(
+	const FDragDropEvent& Event,
+	UDragDropOperation* Operation) override;
 
 private:
 	bool HasUseEffectFragment() const;
