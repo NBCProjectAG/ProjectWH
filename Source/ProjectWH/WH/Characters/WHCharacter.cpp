@@ -516,6 +516,12 @@ void AWHCharacter::HandleDeath()
 	{
 		return;
 	}
+
+	// 부활 유물: 사망 태그/연출/관전 등 사망 이후 처리를 아예 하지 않는다
+	if (TryPreventDeath())
+	{
+		return;
+	}
 	bIsDead = true;
 
 	if (AbilitySystemComponent)
@@ -558,6 +564,37 @@ void AWHCharacter::Multicast_OnDeath_Implementation()
 	if (GetNetMode() != NM_DedicatedServer)
 	{
 		OnDeath();
+	}
+}
+
+bool AWHCharacter::TryPreventDeath()
+{
+	const FGameplayTag ReviveTag = FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Revive"), false);
+	if (!AbilitySystemComponent || !ReviveTag.IsValid() || !AbilitySystemComponent->HasMatchingGameplayTag(ReviveTag))
+	{
+		return false;
+	}
+
+	const float MaxHealth = AbilitySystemComponent->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
+	AbilitySystemComponent->SetNumericAttributeBase(UWHCharacterAttributeSet::GetHealthAttribute(), MaxHealth * ReviveHealthRatio);
+
+	// 유물 소모는 아이템 쪽이 받아서 처리한다 (유물 아이템 제거 → OnRemoved로 태그 제거). 서버에서만 발행.
+	FWHRunPlayerMessageStruct Message;
+	Message.PlayerState = GetPlayerState();
+	Message.Pawn = this;
+	WHMessageTags::Broadcast(this, WHMessageTags::Character_DeathPrevented, Message);
+
+	Multicast_OnDeathPrevented();
+
+	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] %s death prevented by revive relic"), *GetName());
+	return true;
+}
+
+void AWHCharacter::Multicast_OnDeathPrevented_Implementation()
+{
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		OnDeathPrevented();
 	}
 }
 

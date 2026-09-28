@@ -152,6 +152,18 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Death")
 	void OnRevive();
 
+	/** 부활 유물(State.Buff.Revive)로 죽지 않았을 때 회복되는 체력 비율 (최대 체력 기준) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Death", meta = (ClampMin = "0.01", ClampMax = "1.0"))
+	float ReviveHealthRatio = 0.5f;
+
+	/** 부활 유물 발동 연출을 서버 제외 모든 머신에 알린다 */
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_OnDeathPrevented();
+
+	/** Blueprint hook: 부활 유물 발동 VFX (사망 연출은 재생되지 않는다) */
+	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Death")
+	void OnDeathPrevented();
+
 	/** Camera boom positioning the camera behind the character */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Camera")
 	TObjectPtr<USpringArmComponent> CameraBoom;
@@ -279,4 +291,7 @@ private:
 	TObjectPtr<AWHTargetActor_FieldGrid> ActiveFieldTargetActor;
 	bool bQuickSlotHoldTriggered = false;
 	bool bIsDead = false;
+
+	/** 서버: 부활 유물이 있으면 사망 대신 체력을 회복하고 true */
+	bool TryPreventDeath();
 };
