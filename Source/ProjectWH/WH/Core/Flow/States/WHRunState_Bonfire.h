@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "WH/Core/Flow/WHRunStateBase.h"
+#include "WH/Interaction/WHBonfire.h"
 #include "WHRunState_Bonfire.generated.h"
 
 class AActor;
@@ -30,14 +31,18 @@ public:
 	virtual void OnPortalVoteRequested(APlayerState* Player) override;
 	virtual void OnPortalVote(APlayerState* Player, bool bAgree) override;
 
-	/** 진입 직후 UWHRunState_Floor가 호출: 사망자를 방에 처음 들어온 사람 근처에서 부활 */
-	void ReviveDeadPlayersNear(const AActor* Anchor);
+	/** 진입 직후 UWHRunState_Floor가 호출: 사망자를 방에 처음 들어온 사람 근처에서 부활. 부활한 사람이 있으면 부활 컷신. */
+	void BeginRoom(const AActor* FirstEntrant, AWHBonfire* InBonfire);
 
 private:
+	void PlayCutsceneForAll(EWHBonfireCutsceneType Type) const;
 	void StartCollapse();
 	void EndVote(bool bStartCooldown);
 	void ForceSelectAllPendingOffers();
 	void LeaveBonfire();
+
+	/** 이 방의 화톳불 (컷신 시퀀스/원점) */
+	TWeakObjectPtr<AWHBonfire> Bonfire;
 
 	float RoomEndTimeSeconds = -1.0f;
 	bool bCollapsing = false;

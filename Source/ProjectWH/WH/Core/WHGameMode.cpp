@@ -48,7 +48,7 @@ void AWHGameMode::StartPlay()
 	}
 }
 
-void AWHGameMode::RejoinDeadPlayers(const AActor* Anchor)
+int32 AWHGameMode::RejoinDeadPlayers(const AActor* Anchor)
 {
 	TArray<AWHCharacter*> DeadCharacters;
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -62,7 +62,7 @@ void AWHGameMode::RejoinDeadPlayers(const AActor* Anchor)
 
 	if (DeadCharacters.Num() == 0)
 	{
-		return;
+		return 0;
 	}
 
 	for (AWHCharacter* Dead : DeadCharacters)
@@ -75,6 +75,7 @@ void AWHGameMode::RejoinDeadPlayers(const AActor* Anchor)
 	}
 
 	UpdateSpectatorViewTargets();
+	return DeadCharacters.Num();
 }
 
 TArray<AWHCharacter*> AWHGameMode::GetAliveCharacters() const
@@ -268,11 +269,11 @@ void AWHGameMode::NotifyStageCleared()
 	}
 }
 
-void AWHGameMode::NotifyBonfireRoomEntered(APlayerState* Player)
+void AWHGameMode::NotifyBonfireRoomEntered(APlayerState* Player, AWHBonfire* Bonfire)
 {
 	if (UWHRunStateBase* State = GetCurrentRunState())
 	{
-		State->OnBonfireRoomEntered(Player);
+		State->OnBonfireRoomEntered(Player, Bonfire);
 	}
 }
 

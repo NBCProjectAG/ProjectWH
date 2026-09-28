@@ -38,7 +38,7 @@ void UWHRunState_Floor::MarkCleared()
 	GetStateManager()->RefreshCurrentPhasePayload();
 }
 
-void UWHRunState_Floor::OnBonfireRoomEntered(APlayerState* Player)
+void UWHRunState_Floor::OnBonfireRoomEntered(APlayerState* Player, AWHBonfire* Bonfire)
 {
 	// 방에 들어온 것 자체가 클리어 판정 (생존 모드는 방이 처음부터 열려 있다). 관전 중인 사망자는 제외.
 	const AWHCharacter* Character = Player ? Cast<AWHCharacter>(Player->GetPawn()) : nullptr;
@@ -51,9 +51,9 @@ void UWHRunState_Floor::OnBonfireRoomEntered(APlayerState* Player)
 	TransitionTo(UWHRunState_Bonfire::StaticClass());
 
 	// 부활 위치 기준 = 방에 처음 들어온 사람
-	if (UWHRunState_Bonfire* Bonfire = Manager ? Cast<UWHRunState_Bonfire>(Manager->GetCurrentStateInstance()) : nullptr)
+	if (UWHRunState_Bonfire* BonfireState = Manager ? Cast<UWHRunState_Bonfire>(Manager->GetCurrentStateInstance()) : nullptr)
 	{
-		Bonfire->ReviveDeadPlayersNear(Character);
+		BonfireState->BeginRoom(Character, Bonfire);
 	}
 }
 
