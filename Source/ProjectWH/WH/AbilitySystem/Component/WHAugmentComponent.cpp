@@ -29,7 +29,7 @@ UWHAugmentComponent::UWHAugmentComponent()
 	// Replicated so the component can own Server/Client RPCs (Server_TryApplyAugmentNode,
 	// Client_ReceiveAugmentOffer). Node/tier state itself isn't replicated as properties —
 	// it lives implicitly in the GE effects the ASC already replicates, plus the server-picked
-	// offer list sent to the owning client (see ServerOfferAugmentChoices).
+	// offer list sent to the owning client (see ServerRollAugmentChoices).
 	SetIsReplicatedByDefault(true);
 }
 
@@ -73,7 +73,7 @@ void UWHAugmentComponent::OnAugmentSelectedMessage(FGameplayTag Channel, const F
 
 void UWHAugmentComponent::Server_TryApplyAugmentNode_Implementation(FName NodeID)
 {
-	// Reject anything the server didn't actually offer (see ServerOfferAugmentChoices) — this
+	// Reject anything the server didn't actually offer (see ServerRollAugmentChoices) — this
 	// also blocks a client from picking an arbitrary un-offered NodeID outright.
 	if (PendingOfferNodeIDs.Num() > 0 && !PendingOfferNodeIDs.Contains(NodeID))
 	{
@@ -250,7 +250,7 @@ void UWHAugmentComponent::Client_PromptStartingElementSelection_Implementation()
 	WHMessageTags::Broadcast(this, WHMessageTags::Augment_ElementSelectionPrompted, Message);
 }
 
-void UWHAugmentComponent::ServerOfferAugmentChoices(int32 NumChoices)
+void UWHAugmentComponent::ServerRollAugmentChoices(int32 NumChoices)
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority() || !AugmentTable)
 	{
@@ -280,7 +280,22 @@ void UWHAugmentComponent::ServerOfferAugmentChoices(int32 NumChoices)
 
 	PendingOfferNodeIDs = TSet<FName>(Selectable);
 	PreloadCandidateNodes(Selectable);
-	Client_ReceiveAugmentOffer(Selectable);
+
+	FString CandidateNames;
+	for (const FName& NodeID : Selectable)
+	{
+		CandidateNames += NodeID.ToString() + TEXT(" ");
+	}
+	UE_LOG(LogProjectWHGAS, Log, TEXT("ServerRollAugmentChoices: %s -> %s"), *GetNameSafe(GetOwner()), *CandidateNames);
+}
+
+void UWHAugmentComponent::ServerShowPendingOffer(float SelectEndTimeSeconds)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || PendingOfferNodeIDs.Num() == 0)
+	{
+		return;
+	}
+	Client_ReceiveAugmentOffer(PendingOfferNodeIDs.Array(), SelectEndTimeSeconds);
 }
 
 void UWHAugmentComponent::ForceSelectRandomPendingOffer()
@@ -301,7 +316,7 @@ void UWHAugmentComponent::ForceSelectRandomPendingOffer()
 	PendingOfferNodeIDs.Reset();
 }
 
-void UWHAugmentComponent::Client_ReceiveAugmentOffer_Implementation(const TArray<FName>& CandidateNodeIDs)
+void UWHAugmentComponent::Client_ReceiveAugmentOffer_Implementation(const TArray<FName>& CandidateNodeIDs, float SelectEndTimeSeconds)
 {
 	PreloadCandidateNodes(CandidateNodeIDs);
 	OnAugmentOfferReceived.Broadcast(CandidateNodeIDs);
@@ -309,6 +324,7 @@ void UWHAugmentComponent::Client_ReceiveAugmentOffer_Implementation(const TArray
 	FWHAugmentOfferMessageStruct Message;
 	Message.Owner = GetOwner();
 	Message.CandidateNodeIDs = CandidateNodeIDs;
+	Message.SelectEndTimeSeconds = SelectEndTimeSeconds;
 	WHMessageTags::Broadcast(this, WHMessageTags::Augment_OfferReceived, Message);
 }
 

@@ -26,8 +26,12 @@ public class ProjectWH : ModuleRules
 			"OnlineSubsystemUtils",
 			"OnlineSubsystemSteam",
 			"UMG",
+			"LevelSequence",
+			"MovieScene",
             "GridInventoryRuntime",
-            "GridInventoryUI"
+            "GridInventoryUI",
+			"PCGDungeon",
+            "SlateCore"
 		});
 	}
 }

@@ -2,6 +2,9 @@
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "TimerManager.h"
@@ -63,6 +66,9 @@ AWHCharacter::AWHCharacter()
 
 	// Default team tag for hero characters
 	TeamTag = FGameplayTag::RequestGameplayTag(TEXT("Team.Player"), false);
+
+	// PCGDungeon 문(ADungeonDoor)이 "Player" 액터 태그로 플레이어를 감지한다
+	Tags.AddUnique(TEXT("Player"));
 }
 
 UAbilitySystemComponent* AWHCharacter::GetAbilitySystemComponent() const
@@ -516,6 +522,12 @@ void AWHCharacter::HandleDeath()
 	{
 		return;
 	}
+
+	// 부활 유물: 사망 태그/연출/관전 등 사망 이후 처리를 아예 하지 않는다
+	if (TryPreventDeath())
+	{
+		return;
+	}
 	bIsDead = true;
 
 	if (AbilitySystemComponent)
@@ -554,10 +566,45 @@ void AWHCharacter::Multicast_OnDeath_Implementation()
 	Message.Pawn = this;
 	WHMessageTags::Broadcast(this, WHMessageTags::Run_PlayerDied, Message);
 
+	// 시체를 남기지 않는다: 동료가 지나갈 수 있게 폰 충돌만 끈다 (폰은 관전/ASC 때문에 유지 — ADR-001)
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+
 	// Dedicated server is headless, only clients and listen host execute cosmetic events
 	if (GetNetMode() != NM_DedicatedServer)
 	{
+		PlayDissolve(false);
 		OnDeath();
+	}
+}
+
+bool AWHCharacter::TryPreventDeath()
+{
+	const FGameplayTag ReviveTag = FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Revive"), false);
+	if (!AbilitySystemComponent || !ReviveTag.IsValid() || !AbilitySystemComponent->HasMatchingGameplayTag(ReviveTag))
+	{
+		return false;
+	}
+
+	const float MaxHealth = AbilitySystemComponent->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
+	AbilitySystemComponent->SetNumericAttributeBase(UWHCharacterAttributeSet::GetHealthAttribute(), MaxHealth * ReviveHealthRatio);
+
+	// 유물 소모는 아이템 쪽이 받아서 처리한다 (유물 아이템 제거 → OnRemoved로 태그 제거). 서버에서만 발행.
+	FWHRunPlayerMessageStruct Message;
+	Message.PlayerState = GetPlayerState();
+	Message.Pawn = this;
+	WHMessageTags::Broadcast(this, WHMessageTags::Character_DeathPrevented, Message);
+
+	Multicast_OnDeathPrevented();
+
+	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] %s death prevented by revive relic"), *GetName());
+	return true;
+}
+
+void AWHCharacter::Multicast_OnDeathPrevented_Implementation()
+{
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		OnDeathPrevented();
 	}
 }
 
@@ -569,11 +616,10 @@ void AWHCharacter::Revive(const FVector& Location)
 	}
 	bIsDead = false;
 
+	RestoreFullHealth();
+
 	if (AbilitySystemComponent)
 	{
-		const float MaxHealth = AbilitySystemComponent->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
-		AbilitySystemComponent->SetNumericAttributeBase(UWHCharacterAttributeSet::GetHealthAttribute(), MaxHealth);
-
 		const FGameplayTag DeadTag = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"), false);
 		if (DeadTag.IsValid())
 		{
@@ -593,6 +639,15 @@ void AWHCharacter::Revive(const FVector& Location)
 	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] %s revived"), *GetName());
 }
 
+void AWHCharacter::RestoreFullHealth()
+{
+	if (HasAuthority() && AbilitySystemComponent)
+	{
+		const float MaxHealth = AbilitySystemComponent->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
+		AbilitySystemComponent->SetNumericAttributeBase(UWHCharacterAttributeSet::GetHealthAttribute(), MaxHealth);
+	}
+}
+
 void AWHCharacter::Multicast_OnRevive_Implementation()
 {
 	FWHRunPlayerMessageStruct Message;
@@ -600,9 +655,66 @@ void AWHCharacter::Multicast_OnRevive_Implementation()
 	Message.Pawn = this;
 	WHMessageTags::Broadcast(this, WHMessageTags::Run_PlayerRejoined, Message);
 
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+
 	if (GetNetMode() != NM_DedicatedServer)
 	{
+		PlayDissolve(true);
 		OnRevive();
+	}
+}
+
+void AWHCharacter::PlayDissolve(bool bAppear)
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MeshComp)
+	{
+		return;
+	}
+
+	if (DissolveMaterials.Num() == 0)
+	{
+		for (int32 Index = 0; Index < MeshComp->GetNumMaterials(); ++Index)
+		{
+			if (UMaterialInstanceDynamic* MID = MeshComp->CreateDynamicMaterialInstance(Index))
+			{
+				DissolveMaterials.Add(MID);
+			}
+		}
+	}
+
+	// 무기 등 붙어 있는 것도 같이 숨겼다가 보인다
+	MeshComp->SetHiddenInGame(false, true);
+
+	bDissolveAppearing = bAppear;
+	DissolveStartTime = GetWorld()->GetTimeSeconds();
+	SetDissolveValue(bAppear ? 0.0f : 1.0f);
+	GetWorldTimerManager().SetTimer(DissolveTimerHandle, this, &AWHCharacter::TickDissolve, 1.0f / 60.0f, true);
+}
+
+void AWHCharacter::TickDissolve()
+{
+	const float Alpha = FMath::Clamp((GetWorld()->GetTimeSeconds() - DissolveStartTime) / DissolveDuration, 0.0f, 1.0f);
+	SetDissolveValue(bDissolveAppearing ? Alpha : 1.0f - Alpha);
+
+	if (Alpha >= 1.0f)
+	{
+		GetWorldTimerManager().ClearTimer(DissolveTimerHandle);
+		if (!bDissolveAppearing)
+		{
+			GetMesh()->SetHiddenInGame(true, true);
+		}
+	}
+}
+
+void AWHCharacter::SetDissolveValue(float Value)
+{
+	for (UMaterialInstanceDynamic* MID : DissolveMaterials)
+	{
+		if (MID)
+		{
+			MID->SetScalarParameterValue(DissolveParameterName, Value);
+		}
 	}
 }
 

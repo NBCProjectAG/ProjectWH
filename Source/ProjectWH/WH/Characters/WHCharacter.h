@@ -17,6 +17,7 @@ class UWHGameplayAbility;
 class UWHAugmentComponent;
 class UWHInteractionComponent;
 class AWHTargetActor_FieldGrid;
+class UMaterialInstanceDynamic;
 
 UCLASS()
 class PROJECTWH_API AWHCharacter : public ACharacter, public IAbilitySystemInterface
@@ -57,10 +58,13 @@ public:
 	/**
 	 * Server-authoritative: undoes HandleDeath on the same pawn (full health, dead tag removed, movement restored)
 	 * and moves it to Location. Pawn and ASC are kept on death (ADR-001), so augments carry over.
-	 * Called by AWHGameMode when the run moves to the next phase (spectator rejoin).
+	 * Called by AWHGameMode::RejoinDeadPlayers when the party reaches a bonfire room (UWHRunState_Bonfire).
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Death")
 	virtual void Revive(const FVector& Location);
+
+	/** 서버: 체력을 최대치로 (부활, 화톳불 휴식) */
+	void RestoreFullHealth();
 
 	/**
 	 * PIE test helper for the Stage1 element selection flow — no real UI exists yet.
@@ -148,9 +152,28 @@ protected:
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_OnRevive();
 
-	/** Blueprint hook to undo whatever OnDeath did (ragdoll, death anim, hidden weapon...) */
+	/** Blueprint hook to undo whatever OnDeath did (ragdoll, death anim, hidden weapon...). 몸 디졸브/어피어런스는 C++이 처리한다 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Death")
 	void OnRevive();
+
+	/** 사망 시 사라지는 / 부활 시 나타나는 시간(초). 캐릭터 머티리얼(M_WHCharacter)의 DissolveParameterName 값을 1(보임) ↔ 0(사라짐)으로 움직인다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Death", meta = (ClampMin = "0.1"))
+	float DissolveDuration = 1.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Death")
+	FName DissolveParameterName = TEXT("Appearance");
+
+	/** 부활 유물(State.Buff.Revive)로 죽지 않았을 때 회복되는 체력 비율 (최대 체력 기준) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Death", meta = (ClampMin = "0.01", ClampMax = "1.0"))
+	float ReviveHealthRatio = 0.5f;
+
+	/** 부활 유물 발동 연출을 서버 제외 모든 머신에 알린다 */
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_OnDeathPrevented();
+
+	/** Blueprint hook: 부활 유물 발동 VFX (사망 연출은 재생되지 않는다) */
+	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Death")
+	void OnDeathPrevented();
 
 	/** Camera boom positioning the camera behind the character */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Camera")
@@ -279,4 +302,19 @@ private:
 	TObjectPtr<AWHTargetActor_FieldGrid> ActiveFieldTargetActor;
 	bool bQuickSlotHoldTriggered = false;
 	bool bIsDead = false;
+
+	/** 서버: 부활 유물이 있으면 사망 대신 체력을 회복하고 true */
+	bool TryPreventDeath();
+
+	/** 사망 디졸브(bAppear=false, 사라짐) / 부활 어피어런스(true, 나타남). 서버 제외 모든 머신 */
+	void PlayDissolve(bool bAppear);
+	void TickDissolve();
+	void SetDissolveValue(float Value);
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> DissolveMaterials;
+
+	FTimerHandle DissolveTimerHandle;
+	float DissolveStartTime = 0.0f;
+	bool bDissolveAppearing = false;
 };

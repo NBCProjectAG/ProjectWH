@@ -7,6 +7,7 @@
 
 class UWHRunStateBase;
 class AWHCharacter;
+class AWHBonfire;
 
 UCLASS()
 class PROJECTWH_API AWHGameMode : public AGameMode
@@ -38,17 +39,32 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "RunPhase|Notify")
 	void NotifyBossDefeated(AActor* Boss);
 
-	/** 플레이어가 포탈에 진입 (포탈 액터에서 호출) */
-	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "RunPhase|Notify")
-	void NotifyPortalEntered(APlayerState* Player);
-
-	/** 컷신 재생 종료 (시퀀서 재생 완료 쪽에서 호출) */
-	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "RunPhase|Notify")
-	void NotifyCutsceneFinished();
-
-	/** 스테이지 클리어 조건 충족 — Stage1 탐색 완료 / Stage2 섬멸 완료 (스폰/웨이브 쪽에서 호출) */
+	/** 층 클리어 조건 충족 — 섬멸 완료 (스폰/웨이브 쪽에서 호출). 결투는 NotifyBossDefeated. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "RunPhase|Notify")
 	void NotifyStageCleared();
+
+	/** 플레이어가 화톳불 방에 들어옴 (AWHBonfire 방 트리거가 자동 호출). 생존자면 층 클리어 → Bonfire. */
+	void NotifyBonfireRoomEntered(APlayerState* Player, AWHBonfire* Bonfire);
+
+	/** 화톳불 상호작용 (UWHBonfireComponent가 자동 호출). 휴식 + 증강 카드 + 포탈 열림. */
+	void NotifyBonfireInteracted(APlayerState* Player);
+
+	/** 포탈 상호작용 → 출발 투표 시작 (UWHBonfirePortalComponent가 자동 호출) */
+	void NotifyPortalVoteRequested(APlayerState* Player);
+
+	/** 출발 투표 찬반 (AWHPlayerState::Server_VotePortal이 자동 호출) */
+	void NotifyPortalVote(APlayerState* Player, bool bAgree);
+
+	/** 서버: 사망자 전원을 Anchor 근처에서 부활시킨다 (Bonfire 진입 시). Anchor가 없으면 쓰러진 자리. 부활한 인원 수를 돌려준다. */
+	int32 RejoinDeadPlayers(const AActor* Anchor);
+
+	int32 GetFloorsPerChapter() const { return FloorsPerChapter; }
+	int32 GetTotalFloors() const { return FloorsPerChapter * ChapterCount; }
+	float GetBonfireMaxStaySeconds() const { return BonfireMaxStaySeconds; }
+	float GetBonfireCollapseSeconds() const { return BonfireCollapseSeconds; }
+	float GetPortalVoteCooldownSeconds() const { return PortalVoteCooldownSeconds; }
+	int32 GetAugmentChoiceCount() const { return AugmentChoiceCount; }
+	float GetAugmentSelectSeconds() const { return AugmentSelectSeconds; }
 
 	/** 관전 중인 플레이어의 카메라를 다음 살아있는 팀원으로 넘긴다 (AWHPlayerController::Server_SpectateNextTarget). 살아있으면 무시. */
 	void CycleSpectateTarget(APlayerController* Spectator);
@@ -74,16 +90,37 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Spectate")
 	float SpectateBlendSeconds = 0.5f;
 
+	/** 한 장의 층 수. 장의 마지막 층은 결투(보스전) 고정. 데모 = 3 */
+	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Floor", meta = (ClampMin = "1"))
+	int32 FloorsPerChapter = 3;
+
+	/** 장 수. 마지막 장의 마지막 층 화톳불을 떠나면 런 클리어. 데모 = 1 */
+	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Floor", meta = (ClampMin = "1"))
+	int32 ChapterCount = 1;
+
+	/** 화톳불 방에 머물 수 있는 최대 시간. 지나면 붕괴 후 강제로 다음 층 */
+	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Bonfire", meta = (ClampMin = "10"))
+	float BonfireMaxStaySeconds = 300.0f;
+
+	/** 붕괴 연출 시간 (이 시간 뒤 실제로 다음 층) */
+	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Bonfire", meta = (ClampMin = "0"))
+	float BonfireCollapseSeconds = 5.0f;
+
+	/** 반대로 끝난 출발 투표를 다시 제안할 수 있을 때까지 (투표 연타 방지) */
+	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Bonfire", meta = (ClampMin = "0"))
+	float PortalVoteCooldownSeconds = 10.0f;
+
+	/** 화톳불 증강 후보 수 */
+	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Bonfire", meta = (ClampMin = "1"))
+	int32 AugmentChoiceCount = 3;
+
+	/** 증강 카드를 연 뒤 고를 수 있는 시간. 지나면 후보 중 무작위 */
+	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Bonfire", meta = (ClampMin = "1"))
+	float AugmentSelectSeconds = 30.0f;
+
 private:
 	UWHRunStateBase* GetCurrentRunState() const;
 	void HandleAllPlayersLoaded();
-
-	/** 다음 페이즈로 넘어가면 관전 중인 사망자를 부활시킨다 (GAME_FLOW.md §1 Spectate -> Rejoin) */
-	UFUNCTION()
-	void HandleRunPhaseChanged(EWHRunPhaseType NewPhase, EWHRunPhaseType PreviousPhase);
-
-	/** 사망자를 살아있는 팀원 곁으로 부활시킨다 */
-	void RejoinDeadPlayers();
 
 	/** 사망자는 살아있는 팀원을, 생존자는 자기 캐릭터를 보도록 카메라 대상을 맞춘다 */
 	void UpdateSpectatorViewTargets();

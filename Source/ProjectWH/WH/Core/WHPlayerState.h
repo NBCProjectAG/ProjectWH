@@ -26,6 +26,32 @@ struct PROJECTWH_API FWHMerchantOpenedMessageStruct
 	TObjectPtr<UWHMerchantComponent> Merchant = nullptr;
 };
 
+/** GMR payload: Message.Gold.NotEnough (본인 클라이언트에서만 발행) */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHGoldNotEnoughMessageStruct
+{
+	GENERATED_BODY()
+
+	/** 지금 가진 골드 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Gold")
+	int32 Gold = 0;
+
+	/** 필요한 골드 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Gold")
+	int32 Required = 0;
+};
+
+/** GMR payload: Message.Inventory.Full (본인 클라이언트에서만 발행) */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHInventoryFullMessageStruct
+{
+	GENERATED_BODY()
+
+	/** 못 들어간 아이템 ID (여러 개면 그중 하나) */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Inventory")
+	FName ItemId;
+};
+
 UCLASS()
 class PROJECTWH_API AWHPlayerState : public APlayerState
 {
@@ -71,11 +97,41 @@ public:
 	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "WH|Merchant")
 	void Server_SellToMerchant(UWHMerchantComponent* Merchant, FGuid ItemInstanceId, int32 Count);
 
+	/** 화톳불 방 포탈 출발 투표 찬반 (투표창 UI에서 호출). 투표 상태는 런 페이즈 payload (bVoteInProgress, ReadyPlayers=찬성자) */
+	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "WH|Bonfire")
+	void Server_VotePortal(bool bAgree);
+
 	/** 서버 → 본인 클라: 상점 열기 (Message.Merchant.Opened 발행) */
 	UFUNCTION(Client, Reliable)
 	void Client_OpenMerchant(UWHMerchantComponent* Merchant);
 
+	/** 서버 → 본인 클라: 골드 부족 (Message.Gold.NotEnough 발행) */
+	UFUNCTION(Client, Reliable)
+	void Client_NotifyGoldNotEnough(int32 Required);
+
+	/**
+	 * 서버 전용: 인벤토리 가득 알림 (Message.Inventory.Full).
+	 * bForce(직접 F, 구매)면 항상 보낸다. 아니면(자동 루팅) 빈칸이 새로 생기기 전까지 한 번만 — 시체가 여러 개여도 반복되지 않게.
+	 */
+	void NotifyInventoryFull(FName ItemId, bool bForce);
+
+protected:
+	virtual void BeginPlay() override;
+
 private:
+	UFUNCTION(Client, Reliable)
+	void Client_NotifyInventoryFull(FName ItemId);
+
+	/** 서버: 빈칸이 알림 때보다 늘었으면 다시 알릴 수 있게 한다 */
+	UFUNCTION()
+	void HandleInventoryChanged();
+
+	int32 CountFreeInventoryCells() const;
+
+	/** 서버: 자동 루팅 가득 알림을 보냈는지, 그때의 빈칸 수 */
+	bool bInventoryFullNotified = false;
+	int32 FreeCellsAtFullNotify = 0;
+
 	UFUNCTION()
 	void OnRep_Gold();
 

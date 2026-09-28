@@ -19,16 +19,14 @@ namespace WHMessageTags
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PhaseChanged, "Message.Run.PhaseChanged", "Parent channel of per-phase run change messages; listen with PartialMatch (FWHRunPhaseChangedMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Staging, "Message.Run.PhaseChanged.Staging");
-	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Exploration, "Message.Run.PhaseChanged.Exploration");
-	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_BossFight, "Message.Run.PhaseChanged.BossFight");
-	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_AugmentSelect, "Message.Run.PhaseChanged.AugmentSelect");
-	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_BossClearPortal, "Message.Run.PhaseChanged.BossClearPortal");
-	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Cutscene, "Message.Run.PhaseChanged.Cutscene");
-	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_StageCombat, "Message.Run.PhaseChanged.StageCombat");
+	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Floor, "Message.Run.PhaseChanged.Floor");
+	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_Bonfire, "Message.Run.PhaseChanged.Bonfire");
 	UE_DEFINE_GAMEPLAY_TAG(Run_PhaseChanged_RunResult, "Message.Run.PhaseChanged.RunResult");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PayloadUpdated, "Message.Run.PayloadUpdated", "Current run phase payload (timer/ready list) updated (FWHRunPhasePayloadStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PlayerDied, "Message.Run.PlayerDied", "A player character died (FWHRunPlayerMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PlayerRejoined, "Message.Run.PlayerRejoined", "A dead player rejoined from spectate (FWHRunPlayerMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Character_DeathPrevented, "Message.Character.DeathPrevented", "Server only: lethal damage was negated by State.Buff.Revive; item side consumes the relic (FWHRunPlayerMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Room_Entered, "Message.Room.Entered", "Server only: a player entered a PCG room (FWHRoomEnteredMessageStruct)");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Augment_Selected, "Message.Augment.Selected", "UI -> augment component: player picked an augment node (FWHAugmentSelectedMessage)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Augment_OfferReceived, "Message.Augment.OfferReceived", "Owning client received augment candidates (FWHAugmentOfferMessageStruct)");
@@ -38,18 +36,16 @@ namespace WHMessageTags
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Gold_Changed, "Message.Gold.Changed", "Local player's gold changed (FWHGoldChangedMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Merchant_Opened, "Message.Merchant.Opened", "Local player opened a merchant; show the shop UI (FWHMerchantOpenedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Gold_NotEnough, "Message.Gold.NotEnough", "Local player tried to buy without enough gold (FWHGoldNotEnoughMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Inventory_Full, "Message.Inventory.Full", "Item could not fit into the local player's inventory (FWHInventoryFullMessageStruct)");
 
 	FGameplayTag GetRunPhaseChangedTag(EWHRunPhaseType Phase)
 	{
 		switch (Phase)
 		{
 		case EWHRunPhaseType::Staging:         return Run_PhaseChanged_Staging;
-		case EWHRunPhaseType::Exploration:     return Run_PhaseChanged_Exploration;
-		case EWHRunPhaseType::BossFight:       return Run_PhaseChanged_BossFight;
-		case EWHRunPhaseType::AugmentSelect:   return Run_PhaseChanged_AugmentSelect;
-		case EWHRunPhaseType::BossClearPortal: return Run_PhaseChanged_BossClearPortal;
-		case EWHRunPhaseType::Cutscene:        return Run_PhaseChanged_Cutscene;
-		case EWHRunPhaseType::StageCombat:     return Run_PhaseChanged_StageCombat;
+		case EWHRunPhaseType::Floor:           return Run_PhaseChanged_Floor;
+		case EWHRunPhaseType::Bonfire:         return Run_PhaseChanged_Bonfire;
 		case EWHRunPhaseType::RunResult:       return Run_PhaseChanged_RunResult;
 		default:                               return Run_PhaseChanged;
 		}

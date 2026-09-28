@@ -104,5 +104,5 @@ void UWHAbility_ProjectileSkill::SpawnSkillProjectiles()
 		}
 	}
 
-	SpawnFannedProjectiles(SpawnClass, DamageEffectClass, nullptr, AbilityTags);
+	SpawnFannedProjectiles(SpawnClass, DamageEffectClass, nullptr, GetAssetTags());
 }

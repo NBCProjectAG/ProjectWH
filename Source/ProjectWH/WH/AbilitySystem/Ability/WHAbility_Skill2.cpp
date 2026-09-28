@@ -12,7 +12,9 @@
 
 UWHAbility_Skill2::UWHAbility_Skill2()
 {
-	AbilityTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill2"), false));
+	FGameplayTagContainer Tags = GetAssetTags();
+	Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill2"), false));
+	SetAssetTags(Tags);
 	AugmentTreeTag = FGameplayTag::RequestGameplayTag(TEXT("Skill2.Tree.Persistent"), false);
 }
 
@@ -144,7 +146,7 @@ void UWHAbility_Skill2::SpawnFieldsFromTargetData(const FGameplayAbilityTargetDa
 		if (AWHPersistentField* Field = World->SpawnActor<AWHPersistentField>(SpawnClass, Location, FRotator::ZeroRotator, SpawnParams))
 		{
 			Field->SetDamageEffectClass(DamageEffectClass);
-			Field->SetSourceAbilityTags(AbilityTags);
+			Field->SetSourceAbilityTags(GetAssetTags());
 			UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::SpawnFieldsFromTargetData: spawned %s at %s"), *Field->GetName(), *Location.ToString());
 		}
 		else
