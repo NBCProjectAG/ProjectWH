@@ -2,6 +2,9 @@
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "TimerManager.h"
@@ -560,9 +563,13 @@ void AWHCharacter::Multicast_OnDeath_Implementation()
 	Message.Pawn = this;
 	WHMessageTags::Broadcast(this, WHMessageTags::Run_PlayerDied, Message);
 
+	// 시체를 남기지 않는다: 동료가 지나갈 수 있게 폰 충돌만 끈다 (폰은 관전/ASC 때문에 유지 — ADR-001)
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+
 	// Dedicated server is headless, only clients and listen host execute cosmetic events
 	if (GetNetMode() != NM_DedicatedServer)
 	{
+		PlayDissolve(false);
 		OnDeath();
 	}
 }
@@ -637,9 +644,66 @@ void AWHCharacter::Multicast_OnRevive_Implementation()
 	Message.Pawn = this;
 	WHMessageTags::Broadcast(this, WHMessageTags::Run_PlayerRejoined, Message);
 
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+
 	if (GetNetMode() != NM_DedicatedServer)
 	{
+		PlayDissolve(true);
 		OnRevive();
+	}
+}
+
+void AWHCharacter::PlayDissolve(bool bAppear)
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MeshComp)
+	{
+		return;
+	}
+
+	if (DissolveMaterials.Num() == 0)
+	{
+		for (int32 Index = 0; Index < MeshComp->GetNumMaterials(); ++Index)
+		{
+			if (UMaterialInstanceDynamic* MID = MeshComp->CreateDynamicMaterialInstance(Index))
+			{
+				DissolveMaterials.Add(MID);
+			}
+		}
+	}
+
+	// 무기 등 붙어 있는 것도 같이 숨겼다가 보인다
+	MeshComp->SetHiddenInGame(false, true);
+
+	bDissolveAppearing = bAppear;
+	DissolveStartTime = GetWorld()->GetTimeSeconds();
+	SetDissolveValue(bAppear ? 0.0f : 1.0f);
+	GetWorldTimerManager().SetTimer(DissolveTimerHandle, this, &AWHCharacter::TickDissolve, 1.0f / 60.0f, true);
+}
+
+void AWHCharacter::TickDissolve()
+{
+	const float Alpha = FMath::Clamp((GetWorld()->GetTimeSeconds() - DissolveStartTime) / DissolveDuration, 0.0f, 1.0f);
+	SetDissolveValue(bDissolveAppearing ? Alpha : 1.0f - Alpha);
+
+	if (Alpha >= 1.0f)
+	{
+		GetWorldTimerManager().ClearTimer(DissolveTimerHandle);
+		if (!bDissolveAppearing)
+		{
+			GetMesh()->SetHiddenInGame(true, true);
+		}
+	}
+}
+
+void AWHCharacter::SetDissolveValue(float Value)
+{
+	for (UMaterialInstanceDynamic* MID : DissolveMaterials)
+	{
+		if (MID)
+		{
+			MID->SetScalarParameterValue(DissolveParameterName, Value);
+		}
 	}
 }
 
