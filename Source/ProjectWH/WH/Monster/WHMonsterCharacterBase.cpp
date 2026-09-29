@@ -12,6 +12,9 @@
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISense_Sight.h"
 #include "Perception/AISense_Hearing.h"
+#include "PhysicsEngine/PhysicalAnimationComponent.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "TimerManager.h"
 #include "Engine/World.h"
 #include "AIController.h"
 #include "BrainComponent.h"
@@ -43,11 +46,18 @@ AWHMonsterCharacterBase::AWHMonsterCharacterBase()
 	AttributeSet =
 		CreateDefaultSubobject<UWHCharacterAttributeSet>(
 			TEXT("AttributeSet"));
+	
+	// 피격 부위를 기존 자세로 복원하는 역할
+	PhysicalAnimationComponent =
+		CreateDefaultSubobject<UPhysicalAnimationComponent>(
+			TEXT("PhysicalAnimationComponent"));
 }
 
 void AWHMonsterCharacterBase::BeginPlay()
 {
 	Super::BeginPlay();
+	
+	InitializePhysicalHitReaction();
 
 	// 서버와 클라이언트 모두 GAS 초기화
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
@@ -122,6 +132,9 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
 	{
 		return;
 	}
+	
+	// 임시로 상체가 뒤로 움찔하는 반응
+	PlayPhysicalHitReaction(BodyHitBoneName, -GetActorForwardVector());
 
 	UWorld* World = GetWorld();
 	if (!World)
@@ -215,6 +228,9 @@ void AWHMonsterCharacterBase::OnRep_IsDead()
 	{
 		return;
 	}
+	
+	// 부분 피격 반응을 정리하고 사망 래그돌로 전환
+	StopPhysicalHitReaction();
 
 	// 클라이언트에서도 이동 중단
 	GetCharacterMovement()->StopMovementImmediately();
@@ -239,6 +255,9 @@ void AWHMonsterCharacterBase::OnRep_IsDead()
 
 		// 메시를 물리 시뮬레이션으로 전환
 		MonsterMesh->SetSimulatePhysics(true);
+		// 사망 시 전신 물리 포즈 사용
+		MonsterMesh->SetAllBodiesPhysicsBlendWeight(1.f);
+		
 		MonsterMesh->WakeAllRigidBodies();
 	}
 
@@ -252,6 +271,8 @@ void AWHMonsterCharacterBase::OnRep_IsDead()
 void AWHMonsterCharacterBase::EndPlay(
 	const EEndPlayReason::Type EndPlayReason)
 {
+	StopPhysicalHitReaction();
+	
 	// 몬스터 종료 시 구독 정리
 	if (AbilitySystemComponent && HealthChangedDelegateHandle.IsValid())
 	{
@@ -280,4 +301,175 @@ void AWHMonsterCharacterBase::ReportMonsterNoise(FName NoiseTag)
 		this,
 		0.f,
 		NoiseTag);
+}
+
+void AWHMonsterCharacterBase::InitializePhysicalHitReaction()
+{
+	USkeletalMeshComponent* MonsterMesh = GetMesh();
+
+	if (!MonsterMesh || !PhysicalAnimationComponent)
+	{
+		return;
+	}
+
+	PhysicalAnimationComponent->SetSkeletalMeshComponent(MonsterMesh);
+
+	// 부분 물리를 위한 충돌 설정
+	MonsterMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	MonsterMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	MonsterMesh->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+
+	// 테스트 중 포즈와 물리 갱신 유지
+	MonsterMesh->VisibilityBasedAnimTickOption =
+		EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+}
+
+void AWHMonsterCharacterBase::TestPhysicalHit()
+{
+    // 기존 왼팔 테스트 유지
+    PlayPhysicalHitReaction(TestHitBoneName, -GetActorForwardVector());
+}
+
+void AWHMonsterCharacterBase::PlayPhysicalHitReaction(
+    FName HitBoneName,
+    const FVector& HitDirection)
+{
+    UWorld* World = GetWorld();
+
+    // 에디터 편집 상태와 사망 상태에서는 실행하지 않음
+    if (!World || !World->IsGameWorld() || bIsDead)
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("[MonsterHit] Blocked: GameWorld=%d Dead=%d"),
+            World && World->IsGameWorld(), bIsDead);
+        return;
+    }
+
+    USkeletalMeshComponent* MonsterMesh = GetMesh();
+    UPhysicsAsset* PhysicsAsset =
+        MonsterMesh ? MonsterMesh->GetPhysicsAsset() : nullptr;
+
+    if (!PhysicalAnimationComponent || !PhysicsAsset)
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("[MonsterHit] Missing: Component=%s PhysicsAsset=%s"),
+            *GetNameSafe(PhysicalAnimationComponent.Get()),
+            *GetNameSafe(PhysicsAsset));
+        return;
+    }
+
+    // 뼈뿐 아니라 해당 물리 바디도 있어야 함
+    if (HitBoneName.IsNone()
+        || MonsterMesh->GetBoneIndex(HitBoneName) == INDEX_NONE
+        || PhysicsAsset->FindBodyIndex(HitBoneName) == INDEX_NONE)
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("[MonsterHit] Physics body not found: %s"),
+            *HitBoneName.ToString());
+        return;
+    }
+
+    // 한 부위씩 반응 처리
+    StopPhysicalHitReaction();
+
+    ActiveHitBoneName = HitBoneName;
+    HitReactionStartTime = World->GetTimeSeconds();
+
+    PhysicalAnimationComponent->SetSkeletalMeshComponent(MonsterMesh);
+    PhysicalAnimationComponent->SetStrengthMultiplyer(1.f);
+
+    // 원래 포즈를 유지하려는 힘
+    FPhysicalAnimationData Settings;
+    Settings.bIsLocalSimulation = true;
+    Settings.OrientationStrength = 1000.f;
+    Settings.AngularVelocityStrength = 100.f;
+
+    PhysicalAnimationComponent->ApplyPhysicalAnimationSettingsBelow(
+        ActiveHitBoneName, Settings, true);
+
+    // 지정한 부위와 하위 뼈만 물리 활성화
+    MonsterMesh->SetAllBodiesBelowSimulatePhysics(
+        ActiveHitBoneName, true, true);
+
+    MonsterMesh->SetAllBodiesBelowPhysicsBlendWeight(
+        ActiveHitBoneName, 1.f, false, true);
+
+    // 전달받은 방향으로 충격 적용
+    const FVector Impulse =
+        HitDirection.GetSafeNormal() * FMath::Max(0.f, TestHitImpulseStrength);
+
+    MonsterMesh->AddImpulse(Impulse, ActiveHitBoneName, true);
+
+    // 실제 물리 활성화 여부 확인
+    UE_LOG(LogTemp, Warning,
+        TEXT("[MonsterHit] Applied: Bone=%s Simulating=%d Strength=%.1f Duration=%.2f"),
+        *ActiveHitBoneName.ToString(),
+        MonsterMesh->IsSimulatingPhysics(ActiveHitBoneName),
+        TestHitImpulseStrength,
+        HitReactionDuration);
+
+    // 짧은 간격으로 물리 반응 감소
+    World->GetTimerManager().SetTimer(
+        HitReactionTimerHandle,
+        this,
+        &AWHMonsterCharacterBase::UpdatePhysicalHitReaction,
+        0.016f,
+        true);
+	
+}
+
+void AWHMonsterCharacterBase::UpdatePhysicalHitReaction()
+{
+    UWorld* World = GetWorld();
+    USkeletalMeshComponent* MonsterMesh = GetMesh();
+
+    if (!World || !MonsterMesh || bIsDead || ActiveHitBoneName.IsNone())
+    {
+        StopPhysicalHitReaction();
+        return;
+    }
+
+    const double Elapsed = World->GetTimeSeconds() - HitReactionStartTime;
+    const float Duration = FMath::Max(0.05f, HitReactionDuration);
+    const float Alpha = FMath::Clamp(
+        static_cast<float>(Elapsed / Duration), 0.f, 1.f);
+
+    // 물리 포즈에서 기존 포즈로 점차 복귀
+    MonsterMesh->SetAllBodiesBelowPhysicsBlendWeight(
+        ActiveHitBoneName, 1.f - Alpha, false, true);
+
+    if (Alpha >= 1.f)
+    {
+        StopPhysicalHitReaction();
+    }
+}
+
+void AWHMonsterCharacterBase::StopPhysicalHitReaction()
+{
+    if (UWorld* World = GetWorld())
+    {
+        World->GetTimerManager().ClearTimer(HitReactionTimerHandle);
+    }
+
+    // 살아 있을 때만 부분 물리를 종료
+    if (!bIsDead && !ActiveHitBoneName.IsNone())
+    {
+        if (USkeletalMeshComponent* MonsterMesh = GetMesh())
+        {
+            MonsterMesh->SetAllBodiesBelowPhysicsBlendWeight(
+                ActiveHitBoneName, 0.f, false, true);
+
+            MonsterMesh->SetAllBodiesBelowSimulatePhysics(
+                ActiveHitBoneName, false, true);
+        }
+    }
+
+    // 사망 래그돌을 당기지 않도록 복원 힘 제거
+    if (PhysicalAnimationComponent)
+    {
+        PhysicalAnimationComponent->SetStrengthMultiplyer(0.f);
+        PhysicalAnimationComponent->SetSkeletalMeshComponent(nullptr);
+    }
+
+    ActiveHitBoneName = NAME_None;
 }
