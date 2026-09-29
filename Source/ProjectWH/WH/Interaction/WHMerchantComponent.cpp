@@ -6,6 +6,7 @@
 #include "GridInventoryItem.h"
 #include "Net/UnrealNetwork.h"
 #include "WH/Core/WHPlayerState.h"
+#include "WH/Core/WHGameState.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 
 UWHMerchantComponent::UWHMerchantComponent()
@@ -31,11 +32,13 @@ void UWHMerchantComponent::BeginPlay()
 		return;
 	}
 
-	// 진열 뽑기: 후보를 섞어서 앞에서 OfferCount개
+	// 진열 뽑기: 후보를 섞어서 앞에서 OfferCount개. 판 시드 + 스폰 순번이라 같은 시드면 같은 진열.
+	AWHGameState* GS = GetWorld()->GetGameState<AWHGameState>();
+	FRandomStream Stream = GS ? GS->MakeRunStream(TEXT("Merchant"), GS->ClaimContentIndex(TEXT("Merchant"))) : FRandomStream(FMath::Rand());
 	Offers = OfferPool;
 	for (int32 i = Offers.Num() - 1; i > 0; --i)
 	{
-		Offers.Swap(i, FMath::RandRange(0, i));
+		Offers.Swap(i, Stream.RandRange(0, i));
 	}
 	if (OfferCount > 0 && Offers.Num() > OfferCount)
 	{

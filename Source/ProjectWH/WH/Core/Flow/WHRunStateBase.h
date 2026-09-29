@@ -45,6 +45,7 @@ public:
 	virtual void OnBossDefeated(AActor* Boss) {}
 	virtual void OnStageCleared() {}
 	virtual void OnBonfireRoomEntered(APlayerState* Player, AWHBonfire* Bonfire) {}
+	virtual void OnFloorReady(APlayerController* Player, AActor* StartRoom) {}
 	virtual void OnBonfireInteracted(APlayerState* Player) {}
 	virtual void OnPortalVoteRequested(APlayerState* Player) {}
 	virtual void OnPortalVote(APlayerState* Player, bool bAgree) {}

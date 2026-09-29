@@ -1,10 +1,16 @@
 #include "Connectors/DungeonDoor.h"
 #include "Components/BoxComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Net/UnrealNetwork.h"
 
 ADungeonDoor::ADungeonDoor()
 {
 	PrimaryActorTick.bCanEverTick = false;
+
+	// Spawned by the server's generator at runtime, so it must replicate; always relevant so it never
+	// disappears on a client just because the player is far away.
+	bReplicates = true;
+	bAlwaysRelevant = true;
 
 	USceneComponent* SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
@@ -12,67 +18,59 @@ ADungeonDoor::ADungeonDoor()
 	DoorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DoorMesh"));
 	DoorMesh->SetupAttachment(SceneRoot);
 
+	// The generator places the door ConnectorOffset (250) above the floor; the box reaches the floor and
+	// 250 into both rooms.
 	TriggerVolume = CreateDefaultSubobject<UBoxComponent>(TEXT("TriggerVolume"));
 	TriggerVolume->SetupAttachment(SceneRoot);
+	TriggerVolume->SetBoxExtent(FVector(200.f, 250.f, 250.f));
 	TriggerVolume->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	TriggerVolume->SetCollisionResponseToAllChannels(ECR_Ignore);
 	TriggerVolume->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 }
 
-void ADungeonDoor::BeginPlay()
+void ADungeonDoor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-	Super::BeginPlay();
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ADungeonDoor, bIsOpen);
+}
 
+void ADungeonDoor::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	// Before BeginPlay: a client can receive bIsOpen (OnRep) before its BeginPlay runs.
 	ClosedLocation = DoorMesh->GetRelativeLocation();
-
-	TriggerVolume->OnComponentBeginOverlap.AddDynamic(this, &ADungeonDoor::OnTriggerBeginOverlap);
-	TriggerVolume->OnComponentEndOverlap.AddDynamic(this, &ADungeonDoor::OnTriggerEndOverlap);
 }
 
-void ADungeonDoor::OnTriggerBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor,
-	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+void ADungeonDoor::SetOpen(bool bOpen)
 {
-	if (OtherActor && OtherActor->ActorHasTag("Player") && !bIsOpen)
+	if (!HasAuthority() || bIsOpen == bOpen)
 	{
-		OpenDoor();
+		return;
 	}
+
+	bIsOpen = bOpen;
+	OnRep_IsOpen();
 }
 
-void ADungeonDoor::OnTriggerEndOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor,
-	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex)
+void ADungeonDoor::OnRep_IsOpen()
 {
-	if (OtherActor && OtherActor->ActorHasTag("Player") && bIsOpen)
+	StartMove();
+
+	USoundBase* Sound = bIsOpen ? OpenSound : CloseSound;
+	if (Sound && GetNetMode() != NM_DedicatedServer)
 	{
-		CloseDoor();
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation());
 	}
+
+	OnOpenChanged(bIsOpen);
 }
 
-void ADungeonDoor::OpenDoor()
+void ADungeonDoor::StartMove()
 {
-	bIsOpen = true;
 	MoveStartLocation = DoorMesh->GetRelativeLocation();
-	MoveTargetLocation = ClosedLocation + OpenOffset;
+	MoveTargetLocation = bIsOpen ? ClosedLocation + OpenOffset : ClosedLocation;
 	MoveElapsed = 0.f;
-
-	if (OpenSound)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, OpenSound, GetActorLocation());
-	}
-
-	GetWorldTimerManager().SetTimer(MoveTimerHandle, this, &ADungeonDoor::TickMove, 0.01f, true);
-}
-
-void ADungeonDoor::CloseDoor()
-{
-	bIsOpen = false;
-	MoveStartLocation = DoorMesh->GetRelativeLocation();
-	MoveTargetLocation = ClosedLocation;
-	MoveElapsed = 0.f;
-
-	if (CloseSound)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, CloseSound, GetActorLocation());
-	}
 
 	GetWorldTimerManager().SetTimer(MoveTimerHandle, this, &ADungeonDoor::TickMove, 0.01f, true);
 }

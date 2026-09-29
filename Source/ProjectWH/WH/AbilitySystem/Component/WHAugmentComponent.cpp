@@ -7,10 +7,24 @@
 #include "ProjectWH.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Core/WHPlayerState.h"
+#include "WH/Core/WHGameState.h"
 #include "GameFramework/Pawn.h"
 
 namespace
 {
+	/** 증강 난수: 판 시드 + 층 + 파티 자리. 앞 층에서 뭘 골랐든 이 층 이 자리의 난수 순서는 같다. */
+	FRandomStream MakeAugmentStream(const AActor* Owner, const TCHAR* Domain)
+	{
+		const APawn* Pawn = Cast<APawn>(Owner);
+		const AWHPlayerState* PS = Pawn ? Pawn->GetPlayerState<AWHPlayerState>() : nullptr;
+		const AWHGameState* GS = Owner ? Owner->GetWorld()->GetGameState<AWHGameState>() : nullptr;
+		if (!GS)
+		{
+			return FRandomStream(FMath::Rand());
+		}
+		return GS->MakeRunStream(Domain, GS->GetCurrentFloor(), PS ? PS->GetPartySlot() : 0);
+	}
+
 	const TCHAR* GetElementName(EWHElementType Element)
 	{
 		switch (Element)
@@ -268,9 +282,10 @@ void UWHAugmentComponent::ServerRollAugmentChoices(int32 NumChoices)
 	}
 
 	// Fisher-Yates shuffle, then take the first NumChoices.
+	FRandomStream Stream = MakeAugmentStream(GetOwner(), TEXT("AugmentOffer"));
 	for (int32 i = Selectable.Num() - 1; i > 0; --i)
 	{
-		const int32 j = FMath::RandRange(0, i);
+		const int32 j = Stream.RandRange(0, i);
 		Selectable.Swap(i, j);
 	}
 	if (Selectable.Num() > NumChoices)
@@ -306,7 +321,7 @@ void UWHAugmentComponent::ForceSelectRandomPendingOffer()
 	}
 
 	const TArray<FName> Candidates = PendingOfferNodeIDs.Array();
-	const FName PickedNodeID = Candidates[FMath::RandRange(0, Candidates.Num() - 1)];
+	const FName PickedNodeID = Candidates[MakeAugmentStream(GetOwner(), TEXT("AugmentForcePick")).RandRange(0, Candidates.Num() - 1)];
 	UE_LOG(LogProjectWHGAS, Log, TEXT("ForceSelectRandomPendingOffer: %s timed out, applying %s"), *GetNameSafe(GetOwner()), *PickedNodeID.ToString());
 
 	// 정상 선택과 같은 경로 (Server_TryApplyAugmentNode의 검증/정리 포함)

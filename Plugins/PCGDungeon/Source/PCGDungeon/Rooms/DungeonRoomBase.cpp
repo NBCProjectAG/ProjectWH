@@ -7,6 +7,8 @@ ADungeonRoomBase::ADungeonRoomBase()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	bReplicates = true;
+	// Level geometry spawned at runtime — must not vanish on a client that is far from it.
+	bAlwaysRelevant = true;
 
 	USceneComponent* SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);

@@ -68,10 +68,18 @@ void AWHLobbyGameMode::StartRunTravel()
 	int32 ReadyCount = 0;
 	int32 PartySize = 0;
 	AWHLobbyPlayerState::CountReadyPlayers(this, ReadyCount, PartySize);
-	const FString TravelURL = FString::Printf(TEXT("%s?PartySize=%d"), *RunServerAddress, PartySize);
-	UE_LOG(LogGameMode, Log, TEXT("[WHLobbyGameMode] All ready. Sending party to run server %s"), *TravelURL);
+	FString BaseURL = FString::Printf(TEXT("%s?PartySize=%d"), *RunServerAddress, PartySize);
+
+	// 방장이 시드를 입력했으면 파티 전원에게 같은 시드 (이 GameMode는 방장 머신에서 돈다)
+	const UWHSessionSubsystem* SessionSubsystem = GetGameInstance()->GetSubsystem<UWHSessionSubsystem>();
+	if (SessionSubsystem && SessionSubsystem->GetCustomRunSeed() >= 0)
+	{
+		BaseURL += FString::Printf(TEXT("?Seed=%d"), SessionSubsystem->GetCustomRunSeed());
+	}
+	UE_LOG(LogGameMode, Log, TEXT("[WHLobbyGameMode] All ready. Sending party to run server %s"), *BaseURL);
 
 	AWHLobbyPlayerController* HostPC = nullptr;
+	FString HostTravelURL;
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		AWHLobbyPlayerController* LobbyPC = Cast<AWHLobbyPlayerController>(It->Get());
@@ -80,9 +88,14 @@ void AWHLobbyGameMode::StartRunTravel()
 			continue;
 		}
 
+		// 파티 자리 = 로비 입장 순서 (시드 난수를 플레이어별로 나누는 키)
+		const int32 Slot = GameState->PlayerArray.IndexOfByKey(LobbyPC->PlayerState);
+		const FString TravelURL = FString::Printf(TEXT("%s?Slot=%d"), *BaseURL, FMath::Max(Slot, 0));
+
 		if (LobbyPC->IsLocalController())
 		{
 			HostPC = LobbyPC;
+			HostTravelURL = TravelURL;
 		}
 		else
 		{
@@ -93,11 +106,11 @@ void AWHLobbyGameMode::StartRunTravel()
 	if (HostPC)
 	{
 		TWeakObjectPtr<AWHLobbyPlayerController> WeakHostPC(HostPC);
-		GetWorldTimerManager().SetTimer(HostTravelTimerHandle, [WeakHostPC, TravelURL]()
+		GetWorldTimerManager().SetTimer(HostTravelTimerHandle, [WeakHostPC, HostTravelURL]()
 		{
 			if (AWHLobbyPlayerController* PC = WeakHostPC.Get())
 			{
-				PC->Client_TravelToRunServer(TravelURL);
+				PC->Client_TravelToRunServer(HostTravelURL);
 			}
 		}, FMath::Max(HostTravelDelaySeconds, KINDA_SMALL_NUMBER), false);
 	}

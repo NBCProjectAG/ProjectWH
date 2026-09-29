@@ -114,6 +114,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WH|Lobby")
 	int32 GetExpectedPlayerCount() const { return ExpectedPlayerCount; }
 
+	/** 방장이 방 생성 때 입력한 시드. 없으면 -1 (런 서버가 무작위) */
+	UFUNCTION(BlueprintPure, Category = "WH|Lobby")
+	int32 GetCustomRunSeed() const { return CustomRunSeed; }
+
 	/** 현재 로비가 만석인지 확인 */
 	UFUNCTION(BlueprintPure, Category = "WH|Lobby")
 	bool IsLobbyFull() const;
@@ -186,6 +190,8 @@ private:
 
 	UPROPERTY()
 	int32 ExpectedPlayerCount = 3;
+
+	int32 CustomRunSeed = -1;
 
 	IOnlineSessionPtr SessionInterface;
 	TSharedPtr<FOnlineSessionSettings> LastSessionSettings;

@@ -9,6 +9,7 @@
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 #include "WH/Core/WHPlayerState.h"
+#include "WH/Core/WHGameState.h"
 
 namespace
 {
@@ -48,6 +49,14 @@ void UWHLootComponent::BeginPlay()
 	if (!GetOwner()->HasAuthority())
 	{
 		return;
+	}
+
+	if (bUseRunSeed)
+	{
+		if (AWHGameState* GS = GetWorld()->GetGameState<AWHGameState>())
+		{
+			SeedContentIndex = GS->ClaimContentIndex(TEXT("SeededLoot"));
+		}
 	}
 
 	if (bLootableFromStart)
@@ -147,18 +156,26 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 	if (!Items)
 	{
 		Items = &PendingLoot.Add(PS);
+
+		// 시드 콘텐츠면 (이 상자 순번, 파티 자리)로 고정된 난수 — 누가 먼저 열든 각자 몫은 같다
+		AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS);
+		const AWHGameState* GS = GetWorld()->GetGameState<AWHGameState>();
+		FRandomStream Stream = (SeedContentIndex != INDEX_NONE && GS)
+			? GS->MakeRunStream(TEXT("SeededLoot"), SeedContentIndex, WHPS ? WHPS->GetPartySlot() : 0)
+			: FRandomStream(FMath::Rand());
+
 		for (const FWHLootEntryStruct& Entry : LootTable)
 		{
-			if (!Entry.ItemId.IsNone() && FMath::FRand() <= Entry.DropChance)
+			if (!Entry.ItemId.IsNone() && Stream.FRand() <= Entry.DropChance)
 			{
-				Items->FindOrAdd(Entry.ItemId) += FMath::RandRange(Entry.MinCount, FMath::Max(Entry.MinCount, Entry.MaxCount));
+				Items->FindOrAdd(Entry.ItemId) += Stream.RandRange(Entry.MinCount, FMath::Max(Entry.MinCount, Entry.MaxCount));
 			}
 		}
 
 		// 골드는 인벤토리 칸을 안 쓰니 굴리자마자 바로 준다
-		if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
+		if (WHPS)
 		{
-			WHPS->AddGold(FMath::RandRange(GoldMin, FMath::Max(GoldMin, GoldMax)));
+			WHPS->AddGold(Stream.RandRange(GoldMin, FMath::Max(GoldMin, GoldMax)));
 		}
 	}
 
