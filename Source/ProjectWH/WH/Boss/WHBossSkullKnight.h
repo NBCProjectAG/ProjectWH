@@ -5,6 +5,7 @@
 #include "WHBossSkullKnight.generated.h"
 
 class UBehaviorTree;
+class ATriggerBox;
 
 UCLASS()
 class PROJECTWH_API AWHBossSkullKnight : public AWHBossMonsterBase
@@ -13,10 +14,4 @@ class PROJECTWH_API AWHBossSkullKnight : public AWHBossMonsterBase
 
 public:
 	AWHBossSkullKnight();
-
-	UBehaviorTree* GetBehaviorTree() const { return BehaviorTree.Get(); }
-
-protected:
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss|AI")
-	TObjectPtr<UBehaviorTree> BehaviorTree;
 };
