@@ -12,6 +12,13 @@
 
 class UStaticMesh;
 
+UENUM(BlueprintType)
+enum class EWHItemPriceMode : uint8
+{
+	Profile,
+	Direct
+};
+
 	// Row Name이 아이템 ID.
 	// 이름, 아이콘, 크기, 스택, 회전, 장비 슬롯은 부모 구조체에.
 USTRUCT(BlueprintType)
@@ -30,7 +37,14 @@ struct PROJECTWH_API FWHItemDefinitionRowStruct : public FGridItemDefinition
 	TSoftObjectPtr<UStaticMesh> WorldDropMesh;
 
 		// 상인에게 팔 때 받는 골드(1개당). 0이면 팔 수 없음.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Item", meta = (ClampMin = "0"))
+		// 직접 가격 모드에서만 쓰는 최종 판매가. 0이면 판매 불가.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+		Category = "WH|Price",
+		meta = (
+			ClampMin = "0",
+			EditCondition =
+				"PriceMode == EWHItemPriceMode::Direct",
+			EditConditionHides))
 	int32 SellPrice = 0;
 
 		// 이 아이템이 사용할 공통 Fragment 조합.
@@ -45,4 +59,13 @@ struct PROJECTWH_API FWHItemDefinitionRowStruct : public FGridItemDefinition
 		// 유물 Fragment를 사용하는 행에서만 적용되는 개별 유물 설정.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Relic")
 	FWHRelicDefinitionSettings RelicSettings;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+	Category = "WH|Price")
+	EWHItemPriceMode PriceMode = EWHItemPriceMode::Direct;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+		Category = "WH|Price",
+		meta = ( EditCondition =	"PriceMode == EWHItemPriceMode::Profile",	EditConditionHides))
+	FName PriceProfileId;
 };
