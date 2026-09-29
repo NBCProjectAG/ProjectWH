@@ -66,6 +66,9 @@ AWHCharacter::AWHCharacter()
 
 	// Default team tag for hero characters
 	TeamTag = FGameplayTag::RequestGameplayTag(TEXT("Team.Player"), false);
+
+	// PCGDungeon 문(ADungeonDoor)이 "Player" 액터 태그로 플레이어를 감지한다
+	Tags.AddUnique(TEXT("Player"));
 }
 
 UAbilitySystemComponent* AWHCharacter::GetAbilitySystemComponent() const

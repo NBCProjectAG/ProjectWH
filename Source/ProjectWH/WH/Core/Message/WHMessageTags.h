@@ -46,6 +46,9 @@ namespace WHMessageTags
 	// Character (서버 전용)
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Character_DeathPrevented);
 
+	// Room (서버 전용)
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Room_Entered);
+
 	// Augment
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Augment_Selected);
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Augment_OfferReceived);

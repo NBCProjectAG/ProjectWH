@@ -26,6 +26,7 @@ namespace WHMessageTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PlayerDied, "Message.Run.PlayerDied", "A player character died (FWHRunPlayerMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Run_PlayerRejoined, "Message.Run.PlayerRejoined", "A dead player rejoined from spectate (FWHRunPlayerMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Character_DeathPrevented, "Message.Character.DeathPrevented", "Server only: lethal damage was negated by State.Buff.Revive; item side consumes the relic (FWHRunPlayerMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Room_Entered, "Message.Room.Entered", "Server only: a player entered a PCG room (FWHRoomEnteredMessageStruct)");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Augment_Selected, "Message.Augment.Selected", "UI -> augment component: player picked an augment node (FWHAugmentSelectedMessage)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Augment_OfferReceived, "Message.Augment.OfferReceived", "Owning client received augment candidates (FWHAugmentOfferMessageStruct)");

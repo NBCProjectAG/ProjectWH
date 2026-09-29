@@ -7,6 +7,7 @@
 #include "GameplayTagContainer.h"
 #include "WH/Item/Data/WHItemDefinitionDataAsset.h"
 #include "WH/Item/Types/WHItemRarityType.h"
+#include "WH/Item/Types/WHRelicTypes.h"
 #include "WHItemDefinitionRowStruct.generated.h"
 
 class UStaticMesh;
@@ -40,4 +41,8 @@ struct PROJECTWH_API FWHItemDefinitionRowStruct : public FGridItemDefinition
 		// 같은 태그가 Fragment에도 있으면 이 값을 우선.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Use")
 	TMap<FGameplayTag, float> UseEffectMagnitudeOverrides;
+	
+		// 유물 Fragment를 사용하는 행에서만 적용되는 개별 유물 설정.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Relic")
+	FWHRelicDefinitionSettings RelicSettings;
 };
