@@ -4,11 +4,15 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "TimerManager.h"
 #include "WHInGameHUDWidget.generated.h"
 
 
 class UProgressBar;
 class UImage;
+class UTextBlock;
+class UAbilitySystemComponent;
+struct FOnAttributeChangeData;
 
 /**
  * 
@@ -29,9 +33,13 @@ public:
 
 protected:
     virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UProgressBar> HealthPointBar;
+
+    UPROPERTY(meta = (BindWidgetOptional))
+    TObjectPtr<UTextBlock> TimerText;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UImage> UserSkill1;
@@ -46,6 +54,25 @@ protected:
     TObjectPtr<UImage> UserSkill2_CoolDownMask;
 
 private:
+    UFUNCTION()
+    void HandlePossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
+
+    void UnbindHealth();
+    void RefreshHealth();
+    void RefreshCooldowns();
+    void RefreshTimedDisplays();
+    void RefreshTimerText();
+    void HandleHealthChanged(const FOnAttributeChangeData& Data);
+
+    FTimerHandle CooldownRefreshTimer;
+    double CountdownEndTimeSeconds = -1.0;
+    int32 LastDisplayedSeconds = INDEX_NONE;
+
+    TWeakObjectPtr<APlayerController> BoundController;
+    TWeakObjectPtr<UAbilitySystemComponent> HealthAbilitySystem;
+    FDelegateHandle HealthChangedHandle;
+    FDelegateHandle MaxHealthChangedHandle;
+
     UPROPERTY()
     TObjectPtr<UMaterialInstanceDynamic> SkillCooldownMID_0;
 
