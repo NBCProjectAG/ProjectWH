@@ -10,6 +10,7 @@
 
 class UWHAbilitySystemComponent;
 class UWHCharacterAttributeSet;
+class UPhysicalAnimationComponent;
 
 struct FOnAttributeChangeData;
 
@@ -34,6 +35,10 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(
 		TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	
+	// 실행 중 선택한 몬스터에 테스트 충격
+	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Monster|HitReaction")
+	void TestPhysicalHit();
 
 protected:
 	virtual void BeginPlay() override;
@@ -94,4 +99,47 @@ protected:
 	// 다음 피격 소음을 낼 수 있는 시간
 	double NextHurtNoiseTime = 0.0;
 	
+	// 원래 자세로 돌아오도록 힘을 주는 컴포넌트
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Monster|HitReaction")
+	TObjectPtr<UPhysicalAnimationComponent> PhysicalAnimationComponent;
+
+	// 물리 피격 초기화
+	void InitializePhysicalHitReaction();
+
+	// 물리 반응을 점차 줄임
+	void UpdatePhysicalHitReaction();
+
+	// 피격 반응과 타이머 정리
+	void StopPhysicalHitReaction();
+
+	// 피격 정보가 없을 때 사용할 상체 본
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|HitReaction")
+	FName BodyHitBoneName = TEXT("spine_03");
+
+	// 테스트할 물리 바디의 뼈 이름
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|HitReaction")
+	FName TestHitBoneName = TEXT("upperarm_l");
+
+	// 테스트 충격 크기
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|HitReaction",
+		meta = (ClampMin = "0.0"))
+	float TestHitImpulseStrength = 300.f;
+
+	// 원래 자세로 복귀하는 시간
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|HitReaction",
+		meta = (ClampMin = "0.05"))
+	float HitReactionDuration = 0.4f;
+
+	// 현재 반응 중인 부위
+	FName ActiveHitBoneName = NAME_None;
+
+	// 반응 시작 시간과 갱신 타이머
+	double HitReactionStartTime = 0.0;
+	FTimerHandle HitReactionTimerHandle;
+	
+	// 지정한 부위에 충격 적용
+    void PlayPhysicalHitReaction(
+        FName HitBoneName,
+        const FVector& HitDirection);
+
 };

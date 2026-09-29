@@ -5,12 +5,14 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "GameplayEffectTypes.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "WHRelicComponent.generated.h"
 
 class APawn;
 class APlayerState;
 class UAbilitySystemComponent;
 class UWHItemRelicEffectFragment;
+struct FWHRunPlayerMessageStruct;
 
 	// 유물 한 개의 런타임 상태.
 	// RemainingActivations가 -1이면 발동 횟수 제한이 없음.
@@ -146,4 +148,10 @@ private:
 
 	const class UWHItemRelicEffectFragment* FindRelicFragment(
 		FName DefinitionId) const;
+	
+	void OnCharacterDeathPrevented(
+	FGameplayTag Channel,
+	const FWHRunPlayerMessageStruct& Message);
+
+	FGameplayMessageListenerHandle DeathPreventedListenerHandle;
 };

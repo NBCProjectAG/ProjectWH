@@ -6,6 +6,7 @@
 #include "WHGameState.generated.h"
 
 class UWHRunStateManagerComponent;
+class UWHFloorModeData;
 
 UCLASS()
 class PROJECTWH_API AWHGameState : public AGameState
@@ -24,13 +25,41 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RunPhase|Floor")
 	int32 GetCurrentFloor() const { return CurrentFloor; }
 
+	/** 지금 층 모드 (결투/생존/섬멸 ...). 던전 설정이 없는 테스트 맵에선 null */
 	UFUNCTION(BlueprintPure, Category = "RunPhase|Floor")
-	EWHFloorModeType GetCurrentFloorMode() const { return CurrentFloorMode; }
+	UWHFloorModeData* GetCurrentFloorMode() const { return CurrentFloorMode; }
 
-	/** 서버: 다음 층으로. 장의 마지막 층이면 결투, 아니면 일반 모드 중 무작위. */
-	void AdvanceFloor(int32 FloorsPerChapter);
+	/** 서버: 다음 층으로. 모드는 후보 중 시드로 고른다(비어 있으면 null). 첫 호출에서 시드가 고정된다. */
+	void AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& ModeCandidates);
+
+	/** 이번 판 시드 (결과 화면/시드 이력에 표시) */
+	UFUNCTION(BlueprintPure, Category = "RunPhase|Seed")
+	int32 GetRunSeed() const { return RunSeed; }
+
+	/** 방장이 시드를 직접 입력한 판 — 업적/통계/도감 기록 제외 (RECORDS.md) */
+	UFUNCTION(BlueprintPure, Category = "RunPhase|Seed")
+	bool IsCustomSeed() const { return bCustomSeed; }
+
+	/** 서버: 로비가 넘긴 시드 적용 (?Seed=N). 첫 층이 시작되기 전까지만 받는다. (BP 노출은 테스트용) */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "RunPhase|Seed")
+	void ApplyCustomSeed(int32 Seed);
+
+	/**
+	 * 서버: 이 판의 시드에서 용도별로 떼어 낸 난수. 같은 시드 + 같은 키 = 같은 결과.
+	 * Domain은 용도 이름(예: TEXT("Augment")), A/B는 층/플레이어 자리/순번 등 구분 키.
+	 */
+	FRandomStream MakeRunStream(const TCHAR* Domain, int32 A = 0, int32 B = 0) const;
+
+	/** 층의 던전(PCG) 생성 시드. 레벨 담당: ADungeonGenerator::Seed에 넣고 생성 */
+	UFUNCTION(BlueprintPure, Category = "RunPhase|Seed")
+	int32 GetDungeonSeed(int32 Floor) const;
+
+	/** 서버: 시드로 내용을 정하는 콘텐츠(상자/상인)가 스폰 순서대로 받아 가는 순번. 같은 시드면 같은 액터가 같은 순번. */
+	int32 ClaimContentIndex(FName ContentType);
 
 protected:
+	virtual void PostInitializeComponents() override;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RunPhase")
 	TObjectPtr<UWHRunStateManagerComponent> RunStateManagerComponent;
 
@@ -39,5 +68,13 @@ private:
 	int32 CurrentFloor = 0;
 
 	UPROPERTY(Replicated)
-	EWHFloorModeType CurrentFloorMode = EWHFloorModeType::None;
+	TObjectPtr<UWHFloorModeData> CurrentFloorMode;
+
+	UPROPERTY(Replicated)
+	int32 RunSeed = 0;
+
+	UPROPERTY(Replicated)
+	bool bCustomSeed = false;
+
+	TMap<FName, int32> ContentIndices;
 };

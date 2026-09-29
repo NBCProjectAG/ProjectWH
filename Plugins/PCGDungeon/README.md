@@ -14,22 +14,24 @@ Public/Private 대신 기능(도메인) 단위 폴더로 구성했다. PCGDungeo
 | --- | --- | --- |
 | `Components/` | `UDungeonExitPointComponent` | 출구 소켓 마커(`UArrowComponent` 상속). 타입 기준으로 `GetComponentsByClass`로 조회되므로 이름은 의미 없음 |
 | `Rooms/` | `ADungeonRoomBase` | 방의 기능적 토대. 메시는 직접 가지지 않고, `RoomDimensions`+`ExitSides`로 출구·충돌박스를 자동 계산(`OnConstruction`) |
-| `Rooms/` | `ADungeonBossRoom` | `ADungeonRoomBase` 상속, 기본 `ExitSides = {Back}`로 막다른 방 |
+| `Rooms/` | `ADungeonBossRoom` | `ADungeonRoomBase` 상속, 기본 `ExitSides = {Back}`로 막다른 방 (FinalRooms 끝에 쓰기 좋음) |
 | `Rooms/Struct/` | `FDungeonRoomDimensionsStruct` | Depth/Width/Height |
 | `Rooms/Enum/` | `EDungeonRoomSideType` | Back/Front/Left/Right |
-| `Connectors/` | `ADungeonDoor` | 플레이어 태그 오버랩으로 열림/닫힘, 타이머 기반 이즈아웃 이동 |
+| `Connectors/` | `ADungeonDoor` | 서버 `SetOpen(bool)`로만 열림/닫힘(복제), 타이머 기반 이즈아웃 이동. `TriggerVolume`은 게임이 "문 앞에 누가 있나" 볼 때 쓴다 |
 | `Connectors/` | `ADungeonClosingWall` | 안 쓴 출구를 막는 벽 |
-| `Generation/` | `ADungeonGenerator` | 생성 알고리즘 본체. 방 배치 → 겹침 충돌 검사 → 문/벽 배치 → NavMesh 재빌드 |
+| `Generation/` | `ADungeonGenerator` | 생성 알고리즘 본체. 방 배치 → 겹침 충돌 검사 → 마지막 방 줄(FinalRooms) → 연결부/벽 배치 → NavMesh 재빌드 |
+| `Generation/Struct/` | `FDungeonLayoutStruct` | 한 번 생성에 필요한 입력 묶음 (방/연결부/콘텐츠) |
+| `Generation/Struct/` | `FDungeonConnectionStruct`, `FDungeonContentRecordStruct` | 생성 결과: 방 사이 연결, 방별 콘텐츠 |
 | `Generation/` | `UDungeonRoomSet` | 방 카탈로그 DataAsset. 가중치 기반 랜덤 픽(`PickRandomRoomClass`) |
 | `Generation/Struct/` | `FDungeonRoomPoolEntryStruct` | 방 클래스 + Weight 한 쌍 |
 
 ```mermaid
 flowchart TD
-    Gen[ADungeonGenerator] -->|스폰| Start[StartRoomClass]
-    Gen -->|참조| RoomSet[UDungeonRoomSet]
+    Gen[ADungeonGenerator] -->|Layout.StartRoomClass| Start[시작 방]
+    Gen -->|Layout.RoomSet| RoomSet[UDungeonRoomSet]
     RoomSet -->|가중치 랜덤 픽| RoomBase[ADungeonRoomBase 하위클래스들]
-    Gen -->|마지막 출구에| Boss[ADungeonBossRoom]
-    Gen -->|연결된 출구에| Door[ADungeonDoor]
+    Gen -->|가장 깊은 출구에 줄줄이| Final[Layout.FinalRooms]
+    Gen -->|연결된 출구에| Door[Layout.ConnectorClass]
     Gen -->|남은 출구에| Wall[ADungeonClosingWall]
     RoomBase -->|보유| Exit[UDungeonExitPointComponent]
 ```
@@ -73,17 +75,17 @@ flowchart TD
 
 | 멤버 | 타입 | 설명 |
 | --- | --- | --- |
-| `StartRoomClass` | `TSubclassOf<ADungeonRoomBase>` | 시작방 클래스 |
-| `RoomSet` | `UDungeonRoomSet*` | 방 카탈로그 참조 |
-| `BossRoomClass` / `DoorClass` / `ClosingWallClass` | `TSubclassOf<...>` | 종착점/문/벽 클래스 |
-| `RoomCount` | `int32` | 생성할 방 개수 |
+| `Layout` | `FDungeonLayoutStruct` | 무엇을 생성할지: `StartRoomClass`, `RoomSet`, `RoomCount`, `FinalRooms`(마지막에 줄줄이 붙는 방), `ConnectorClass`(연결부, 없으면 구멍), `ClosingWallClass`, 콘텐츠 세트 |
 | `Seed` | `int32` | 입력. `-1` = 매번 랜덤, 그 외 값은 그 시드로 고정 재현 |
 | `LastUsedSeed` | `int32` (읽기전용) | 출력. 직전 생성에서 실제로 쓴 시드. `Seed=-1`일 때 이걸 읽어서 저장/공유하면 재현 가능 |
 | `MaxPlacementAttemptsPerRoom` | `int32` | 방 하나당 겹침 재시도 최대 횟수 |
+| `MaxGenerationAttempts` | `int32` | FinalRooms를 못 붙이면 던전 전체를 다시 생성하는 횟수 (시드에서 파생, 재현 유지) |
 | `GenerationStepInterval` | `float` | 방 하나씩 스폰 간격(초). 크게 잡으면 순차 생성이 눈에 보임 |
-| `ConnectorOffset` | `FVector` | 문/벽을 출구 소켓에서 얼마나 띄우고 배치할지 |
-| `RegenerateDungeon()` | `UFUNCTION(CallInEditor, BlueprintCallable)` | 이전 생성물 전부 정리 후 재생성. PIE 없이 에디터에서도 버튼으로 바로 실행 가능 |
-| `GenerateDungeon()` | `UFUNCTION(BlueprintCallable)` | 정리 없이 바로 생성(내부적으로는 `RegenerateDungeon`이 이걸 감쌈) |
+| `ConnectorOffset` | `FVector` | 연결부/벽을 출구 소켓에서 얼마나 띄우고 배치할지 |
+| `GenerateWithLayout(Layout, Seed)` | `UFUNCTION(BlueprintCallable)` 서버 | Layout/Seed를 바꾸고 재생성. **BeginPlay에서는 자동 생성하지 않는다** — 게임이 호출한다 |
+| `RegenerateDungeon()` | `UFUNCTION(CallInEditor, BlueprintCallable)` | 이전 생성물 전부 정리 후 현재 Layout/Seed로 재생성. PIE 없이 에디터에서도 버튼으로 바로 실행 가능 |
+| `OnDungeonGenerated(bSuccess)` | 델리게이트 (서버) | 생성 완료. FinalRooms를 끝내 못 붙였거나 Layout이 비었으면 false |
+| `GetStartRoom` / `GetRooms` / `GetConnections` / `GetRoomContent` | 조회 | 생성 결과 (시작 방, 방 목록, 방 사이 연결, 방별 콘텐츠) |
 
 로그는 `LogDungeonGeneration` 카테고리로 생성 과정의 모든 분기(시작/배치/재시도/실패/마무리/NavMesh)를 찍는다 — `Output Log`에서 필터링해서 확인.
 
@@ -95,11 +97,11 @@ flowchart TD
 - 갈림길(3–4출구 방) 포함 실제 던전 생성
 - 안 쓴 출구 닫기 / 연결부 문 배치
 - `RegenerateDungeon()` 에디터 내 반복 실행
+- (ProjectWH) 데디서버 PIE: FinalRooms 줄, 시드 재시도, 문 `SetOpen` 복제, 층 반복 재생성
 
 ### 미검증
 
 - 재시도 자체가 전부 실패하는 극단 상황 — 지금까지는 무한 공간에서만 테스트해서 이 경로를 타지 않았음
-- `ADungeonDoor`의 실제 플레이어 태그 오버랩 열림/닫힘 동작
 - NavMesh 재빌드 후 실제 AI 경로찾기 (레벨에 `NavMeshBoundsVolume` 필요)
 - 방이 많을 때(수십 개 이상) 성능
 

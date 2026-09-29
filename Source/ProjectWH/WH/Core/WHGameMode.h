@@ -8,6 +8,7 @@
 class UWHRunStateBase;
 class AWHCharacter;
 class AWHBonfire;
+class UWHDungeonConfigData;
 
 UCLASS()
 class PROJECTWH_API AWHGameMode : public AGameMode
@@ -46,6 +47,9 @@ public:
 	/** 플레이어가 화톳불 방에 들어옴 (AWHBonfire 방 트리거가 자동 호출). 생존자면 층 클리어 → Bonfire. */
 	void NotifyBonfireRoomEntered(APlayerState* Player, AWHBonfire* Bonfire);
 
+	/** 새 층의 시작 방이 이 클라에 도착했음 (AWHPlayerController::Server_NotifyFloorReady가 자동 호출) */
+	void NotifyFloorReady(APlayerController* Player, AActor* StartRoom);
+
 	/** 화톳불 상호작용 (UWHBonfireComponent가 자동 호출). 휴식 + 증강 카드 + 포탈 열림. */
 	void NotifyBonfireInteracted(APlayerState* Player);
 
@@ -64,6 +68,7 @@ public:
 	float GetBonfireCollapseSeconds() const { return BonfireCollapseSeconds; }
 	float GetPortalVoteCooldownSeconds() const { return PortalVoteCooldownSeconds; }
 	int32 GetAugmentChoiceCount() const { return AugmentChoiceCount; }
+	const UWHDungeonConfigData* GetDungeonConfig() const { return DungeonConfig; }
 	float GetAugmentSelectSeconds() const { return AugmentSelectSeconds; }
 
 	/** 관전 중인 플레이어의 카메라를 다음 살아있는 팀원으로 넘긴다 (AWHPlayerController::Server_SpectateNextTarget). 살아있으면 무시. */
@@ -93,6 +98,10 @@ protected:
 	/** 한 장의 층 수. 장의 마지막 층은 결투(보스전) 고정. 데모 = 3 */
 	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Floor", meta = (ClampMin = "1"))
 	int32 FloorsPerChapter = 3;
+
+	/** 층 생성 공통 설정 (/Game/WH/PCG/Data/DA_WHDungeonConfig). 비우면 층을 생성하지 않는다(테스트 맵) */
+	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Floor")
+	TObjectPtr<UWHDungeonConfigData> DungeonConfig;
 
 	/** 장 수. 마지막 장의 마지막 층 화톳불을 떠나면 런 클리어. 데모 = 1 */
 	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Floor", meta = (ClampMin = "1"))

@@ -3,16 +3,18 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Rooms/Enum/DungeonContentCategoryType.h"
+#include "Generation/Struct/DungeonLayoutStruct.h"
+#include "Generation/Struct/DungeonConnectionStruct.h"
+#include "Generation/Struct/DungeonContentRecordStruct.h"
 #include "DungeonGenerator.generated.h"
 
 class ADungeonRoomBase;
-class ADungeonBossRoom;
-class ADungeonDoor;
-class ADungeonClosingWall;
 class UDungeonExitPointComponent;
 class UDungeonContentZoneComponent;
-class UDungeonRoomSet;
 class UDungeonContentSet;
+
+// bSuccess is false when the FinalRooms chain could not be placed within MaxGenerationAttempts.
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDungeonGeneratedSignature, bool, bSuccess);
 
 UCLASS()
 class PCGDUNGEON_API ADungeonGenerator : public AActor
@@ -22,28 +24,11 @@ class PCGDUNGEON_API ADungeonGenerator : public AActor
 public:
 	ADungeonGenerator();
 
-	// --- Asset sockets: assign Blueprint subclasses here. No meshes/logic beyond this needed to run. ---
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rooms")
-	TSubclassOf<ADungeonRoomBase> StartRoomClass;
-
-	// Catalog of room types to draw from — see UDungeonRoomSet.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rooms")
-	TObjectPtr<UDungeonRoomSet> RoomSet;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rooms")
-	TSubclassOf<ADungeonBossRoom> BossRoomClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rooms")
-	TSubclassOf<ADungeonDoor> DoorClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rooms")
-	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
+	// What to generate. The game overwrites this through GenerateWithLayout; set it by hand to test in-editor.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
+	FDungeonLayoutStruct Layout;
 
 	// --- Generation settings ---
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation")
-	int32 RoomCount = 10;
 
 	// -1 = random seed each run.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation")
@@ -59,24 +44,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation", meta = (ClampMin = "1"))
 	int32 MaxPlacementAttemptsPerRoom = 8;
 
+	// Whole-dungeon retries when the FinalRooms chain doesn't fit. Each retry derives its stream from the
+	// seed and the attempt number, so the same seed always ends in the same dungeon.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation", meta = (ClampMin = "1"))
+	int32 MaxGenerationAttempts = 5;
+
 	// Delay between spawning each room, so generation doesn't spike a single frame.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation", meta = (ClampMin = "0.0"))
 	float GenerationStepInterval = 0.01f;
 
-	// Local-space offset (from the exit socket) at which doors and closing walls are placed.
+	// Local-space offset (from the exit socket) at which connectors and closing walls are placed.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation")
 	FVector ConnectorOffset = FVector(50.f, 0.f, 250.f);
-
-	// --- Content: "local fill" categories — rolled independently the moment each room is placed. ---
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content")
-	TObjectPtr<UDungeonContentSet> MonsterSet;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content")
-	TObjectPtr<UDungeonContentSet> TreasureSet;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content")
-	TObjectPtr<UDungeonContentSet> TrapSet;
 
 	// Free radius a content spot needs (checked against anything that blocks pawns — walls, props,
 	// other content). Spots that fail are re-rolled, so zones can be drawn loosely over a decorated room.
@@ -91,32 +70,35 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content", meta = (ClampMin = "0.0"))
 	float ContentFloorSearchDepth = 200.f;
 
-	// Chance [0,1] that any single local-fill zone spawns something at all.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float LocalContentSpawnChance = 0.5f;
+	// Server: replaces Layout/Seed and regenerates. Nothing generates on BeginPlay — the game calls this.
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Dungeon")
+	void GenerateWithLayout(const FDungeonLayoutStruct& InLayout, int32 InSeed);
 
-	// --- Content: "global selection" categories — picked once across the whole dungeon, after every
-	// room is placed, up to a fixed count (unlike local fill, this needs the full room list first). ---
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content")
-	TObjectPtr<UDungeonContentSet> PuzzleSet;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content", meta = (ClampMin = "0"))
-	int32 PuzzleCount = 1;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content")
-	TObjectPtr<UDungeonContentSet> SecretMerchantSet;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content", meta = (ClampMin = "0"))
-	int32 SecretMerchantCount = 1;
-
-	// Destroys everything from the previous run (if any) and generates a new dungeon. Callable from
-	// the Details panel in-editor, without entering PIE.
+	// Destroys everything from the previous run (if any) and generates a new dungeon from Layout/Seed.
+	// Callable from the Details panel in-editor, without entering PIE.
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Dungeon")
 	void RegenerateDungeon();
 
-	UFUNCTION(BlueprintCallable, Category = "Dungeon")
-	void GenerateDungeon();
+	// Server: fired once a generation has finished — every room, connector and content actor is in place.
+	UPROPERTY(BlueprintAssignable, Category = "Dungeon")
+	FDungeonGeneratedSignature OnDungeonGenerated;
+
+	// --- Result of the current generation ---
+
+	// The start room (null before the first generation).
+	UFUNCTION(BlueprintPure, Category = "Dungeon")
+	ADungeonRoomBase* GetStartRoom() const { return StartRoom.Get(); }
+
+	// Every placed room, in placement order (start room first, FinalRooms last).
+	UFUNCTION(BlueprintPure, Category = "Dungeon")
+	TArray<ADungeonRoomBase*> GetRooms() const;
+
+	UFUNCTION(BlueprintPure, Category = "Dungeon")
+	const TArray<FDungeonConnectionStruct>& GetConnections() const { return Connections; }
+
+	// Content actors spawned in Room for Category (destroyed ones are skipped).
+	UFUNCTION(BlueprintPure, Category = "Dungeon")
+	TArray<AActor*> GetRoomContent(const ADungeonRoomBase* Room, EDungeonContentCategoryType Category) const;
 
 	// Spawn/despawn a content actor. Default just does GetWorld()->SpawnActor / AActor::Destroy —
 	// override in a subclass to route it through an object pool instead (e.g. for monsters). Every
@@ -128,14 +110,21 @@ public:
 	UFUNCTION(BlueprintNativeEvent, Category = "Dungeon")
 	void DespawnContentActor(AActor* ContentActor);
 
-protected:
-	virtual void BeginPlay() override;
-
 private:
 	void ClearGeneration();
+	void GenerateDungeon();
 	void GenerateNextRoom();
 	void FinishGeneration();
 	void RebuildNavigation();
+
+	// Spawns RoomClass at Exit, or returns null (and destroys it) if it overlaps an existing room.
+	ADungeonRoomBase* SpawnRoomIfFree(TSubclassOf<ADungeonRoomBase> RoomClass, UDungeonExitPointComponent* Exit);
+
+	// Registers a placed room (depth, content) and the passage it was attached through.
+	void AddPlacedRoom(ADungeonRoomBase* Room, UDungeonExitPointComponent* AttachedAt);
+
+	// Places Layout.FinalRooms as a chain off the deepest open exit that fits. False if none does.
+	bool PlaceFinalRooms();
 
 	// "Local fill" — called right after Room is placed.
 	void PopulateLocalContent(ADungeonRoomBase* Room);
@@ -143,6 +132,9 @@ private:
 
 	// "Global selection" — called once, after every room is placed. Returns how many were spawned.
 	int32 PopulateGlobalContent(EDungeonContentCategoryType Category, UDungeonContentSet* ContentSet, int32 Count);
+
+	// Spawns ContentClass at a clear spot in Zone and records it against the zone's room. False if no spot fit.
+	bool SpawnContentInZone(const UDungeonContentZoneComponent* Zone, EDungeonContentCategoryType Category, TSubclassOf<AActor> ContentClass);
 
 	// Random X/Y inside Zone, dropped onto the floor below and checked for clearance. False if no clear
 	// spot was found within MaxContentPlacementAttempts (the zone is skipped for this generation).
@@ -152,15 +144,33 @@ private:
 
 	FRandomStream RandomStream;
 
+	// Seed of this RegenerateDungeon call (Seed, or the roll for Seed == -1) and which retry we're on.
+	int32 BaseSeed = 0;
+	int32 GenerationAttempt = 0;
+
 	// Exits on already-placed rooms that nothing is connected to yet.
 	TArray<TWeakObjectPtr<UDungeonExitPointComponent>> OpenExits;
 
-	// Exits that successfully connected two rooms — a door gets spawned at each.
-	TArray<TWeakObjectPtr<UDungeonExitPointComponent>> ConfirmedConnections;
+	// Exits that connected two rooms — a connector gets spawned at each, index-matched with Connections.
+	TArray<TWeakObjectPtr<UDungeonExitPointComponent>> ConnectionExits;
+
+	UPROPERTY(Transient)
+	TArray<FDungeonConnectionStruct> Connections;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ADungeonRoomBase>> PlacedRooms;
+
+	// Rooms between the start room and each room (start = 0) — the end chain goes on the deepest one.
+	TMap<TWeakObjectPtr<ADungeonRoomBase>, int32> RoomDepths;
+
+	UPROPERTY(Transient)
+	TArray<FDungeonContentRecordStruct> ContentRecords;
 
 	// Every actor this generator has spawned, so a regenerate can clear them before starting over.
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> SpawnedActors;
+
+	TWeakObjectPtr<ADungeonRoomBase> StartRoom;
 
 	int32 RoomsRemaining = 0;
 	FTimerHandle GenerationStepTimerHandle;
