@@ -6,6 +6,7 @@
 #include "WHGameState.generated.h"
 
 class UWHRunStateManagerComponent;
+class UWHFloorModeData;
 
 UCLASS()
 class PROJECTWH_API AWHGameState : public AGameState
@@ -24,11 +25,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RunPhase|Floor")
 	int32 GetCurrentFloor() const { return CurrentFloor; }
 
+	/** 지금 층 모드 (결투/생존/섬멸 ...). 던전 설정이 없는 테스트 맵에선 null */
 	UFUNCTION(BlueprintPure, Category = "RunPhase|Floor")
-	EWHFloorModeType GetCurrentFloorMode() const { return CurrentFloorMode; }
+	UWHFloorModeData* GetCurrentFloorMode() const { return CurrentFloorMode; }
 
-	/** 서버: 다음 층으로. 장의 마지막 층이면 결투, 아니면 일반 모드 중 무작위(시드). 첫 호출에서 시드가 고정된다. */
-	void AdvanceFloor(int32 FloorsPerChapter);
+	/** 서버: 다음 층으로. 모드는 후보 중 시드로 고른다(비어 있으면 null). 첫 호출에서 시드가 고정된다. */
+	void AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& ModeCandidates);
 
 	/** 이번 판 시드 (결과 화면/시드 이력에 표시) */
 	UFUNCTION(BlueprintPure, Category = "RunPhase|Seed")
@@ -66,7 +68,7 @@ private:
 	int32 CurrentFloor = 0;
 
 	UPROPERTY(Replicated)
-	EWHFloorModeType CurrentFloorMode = EWHFloorModeType::None;
+	TObjectPtr<UWHFloorModeData> CurrentFloorMode;
 
 	UPROPERTY(Replicated)
 	int32 RunSeed = 0;

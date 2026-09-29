@@ -287,6 +287,14 @@ void AWHGameMode::NotifyBonfireRoomEntered(APlayerState* Player, AWHBonfire* Bon
 	}
 }
 
+void AWHGameMode::NotifyFloorReady(APlayerController* Player, AActor* StartRoom)
+{
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnFloorReady(Player, StartRoom);
+	}
+}
+
 void AWHGameMode::NotifyBonfireInteracted(APlayerState* Player)
 {
 	if (UWHRunStateBase* State = GetCurrentRunState())

@@ -1,5 +1,6 @@
 #include "WHGameState.h"
 #include "Flow/WHRunStateManagerComponent.h"
+#include "WH/PCG/WHFloorModeData.h"
 #include "Net/UnrealNetwork.h"
 
 AWHGameState::AWHGameState()
@@ -61,7 +62,7 @@ int32 AWHGameState::ClaimContentIndex(FName ContentType)
 	return ContentIndices.FindOrAdd(ContentType)++;
 }
 
-void AWHGameState::AdvanceFloor(int32 FloorsPerChapter)
+void AWHGameState::AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& ModeCandidates)
 {
 	if (!HasAuthority())
 	{
@@ -75,11 +76,8 @@ void AWHGameState::AdvanceFloor(int32 FloorsPerChapter)
 
 	++CurrentFloor;
 
-	// 일반 모드가 늘어나면 여기 후보에 추가한다
-	static const EWHFloorModeType NormalModes[] = { EWHFloorModeType::Annihilation, EWHFloorModeType::Survival };
-	const bool bChapterLastFloor = FloorsPerChapter > 0 && CurrentFloor % FloorsPerChapter == 0;
-	FRandomStream ModeStream = MakeRunStream(TEXT("FloorMode"), CurrentFloor);
-	CurrentFloorMode = bChapterLastFloor ? EWHFloorModeType::Duel : NormalModes[ModeStream.RandRange(0, UE_ARRAY_COUNT(NormalModes) - 1)];
+	const FRandomStream ModeStream = MakeRunStream(TEXT("FloorMode"), CurrentFloor);
+	CurrentFloorMode = ModeCandidates.Num() > 0 ? ModeCandidates[ModeStream.RandRange(0, ModeCandidates.Num() - 1)].Get() : nullptr;
 
-	UE_LOG(LogTemp, Log, TEXT("[WHGameState] Floor %d (%s)"), CurrentFloor, *UEnum::GetValueAsString(CurrentFloorMode));
+	UE_LOG(LogTemp, Log, TEXT("[WHGameState] Floor %d (%s)"), CurrentFloor, *GetNameSafe(CurrentFloorMode));
 }

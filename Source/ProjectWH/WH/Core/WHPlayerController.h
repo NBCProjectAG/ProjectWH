@@ -68,6 +68,21 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_PlayBonfireCutscene(EWHBonfireCutsceneType Type, AWHBonfire* Bonfire);
 
+	/** 층 전환 포탈 컷신 (UWHRunState_Floor가 호출). Origin 위치/회전을 원점으로 재생. */
+	UFUNCTION(Client, Reliable)
+	void Client_PlayCutscene(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin);
+
+	/**
+	 * 서버: 새 층의 시작 방을 이 클라에 알린다 (UWHRunState_Floor). 그 방 액터가 이 클라에 실제로 복제되면
+	 * OnRep이 Server_NotifyFloorReady를 보내고, 서버는 전원이 받은 뒤에 플레이어를 시작 방으로 옮긴다.
+	 */
+	void SetFloorStartRoom(AActor* StartRoom);
+
+	UFUNCTION(Server, Reliable)
+	void Server_NotifyFloorReady(AActor* StartRoom);
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
 	/** 재생 중인 컷신 건너뛰기 (UI 건너뛰기 버튼) */
 	UFUNCTION(BlueprintCallable, Category = "WH|Cutscene")
 	void SkipCutscene();
@@ -93,8 +108,17 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	void PlayCutscene(EWHBonfireCutsceneType Type, ULevelSequence* Sequence, const FTransform& Origin);
+
 	UFUNCTION()
 	void HandleCutsceneFinished();
+
+	/** 참조가 이 클라에서 풀리는 순간(= 방 액터 도착) 호출된다 — 방이 아직 없으면 null이라 무시 */
+	UFUNCTION()
+	void OnRep_FloorStartRoom();
+
+	UPROPERTY(ReplicatedUsing = OnRep_FloorStartRoom)
+	TObjectPtr<AActor> FloorStartRoom;
 
 	UPROPERTY(Config)
 	bool bShowReviveCutscene = true;

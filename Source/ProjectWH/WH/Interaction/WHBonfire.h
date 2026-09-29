@@ -9,12 +9,14 @@ class UStaticMeshComponent;
 class UWHBonfireComponent;
 class ULevelSequence;
 
-/** 화톳불 방 컷신 종류 (각 클라 화면에서만 재생) */
+/** 컷신 종류 (각 클라 화면에서만 재생) */
 UENUM(BlueprintType)
 enum class EWHBonfireCutsceneType : uint8
 {
 	Revive,		// Bonfire 진입 시 사망자가 있을 때
-	Collapse	// 방 제한 시간 종료 → 붕괴
+	Collapse,	// 방 제한 시간 종료 → 붕괴
+	PortalEnter,	// 층 전환: 화톳불 방 포탈로 들어감 (DA_WHDungeonConfig)
+	PortalExit		// 층 시작: 시작 방에서 빠져나옴 (DA_WHDungeonConfig)
 };
 
 /**

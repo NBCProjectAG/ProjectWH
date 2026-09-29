@@ -1,0 +1,82 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UObject/Object.h"
+#include "Generation/Struct/DungeonConnectionStruct.h"
+#include "WHRoomProgression.generated.h"
+
+class ADungeonGenerator;
+class ADungeonDoor;
+class AWHCharacter;
+class UWHRoomComponent;
+class UWHFloorModeData;
+class UWHDungeonConfigData;
+
+/**
+ * 한 층 동안 방 사이 이동을 맡는다 (서버, UWHRunState_Floor가 층마다 만든다). PCG_DUNGEON_INTEGRATION_v2.md §5
+ * - 문: 양쪽 방이 모두 클리어됐을 때만 열림. 안 간 방의 문은 열리지 않는다.
+ * - 클리어한 방에서 안 간 방 문 앞에 살아 있는 사람이 서면 카운트다운. 전원이 모이거나 시간이 끝나면
+ *   암전 → 살아 있는 전원을 다음 방 입구 안쪽으로 순간이동 → 밝아지면 방 시작. 문 앞이 비면 취소.
+ * - 뚫린 통로 층은 방이 스스로 입장 시 클리어되므로 문/카운트다운 없이 클리어 집계만 한다.
+ */
+UCLASS()
+class PROJECTWH_API UWHRoomProgression : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	void Start(ADungeonGenerator* Generator, const UWHFloorModeData* Mode, const UWHDungeonConfigData* Config);
+	void Stop();
+
+	/** 방 이동 카운트다운이 끝나는 서버 시각. 없으면 -1 (payload로 HUD에 표시) */
+	float GetAdvanceEndTimeSeconds() const { return AdvanceEndTimeSeconds; }
+
+	/** 카운트다운이 시작/취소될 때 */
+	FSimpleMulticastDelegate OnAdvanceCountdownChanged;
+
+	/** 화톳불 방을 뺀 모든 방이 클리어됐을 때 한 번 */
+	FSimpleMulticastDelegate OnAllRoomsCleared;
+
+private:
+	void HandleRoomStateChanged(UWHRoomComponent* Room);
+
+	/** 화톳불 방이 시작됨 = 층 클리어 (AWHGameMode::NotifyBonfireRoomEntered) */
+	void NotifyBonfireRoomReached(const UWHRoomComponent* Room) const;
+	void RefreshDoors();
+	bool AreAllRoomsCleared() const;
+
+	/** 이 연결로 다음 방에 갈 수 있으면 갈 방을 돌려준다 */
+	UWHRoomComponent* GetAdvanceTarget(const FDungeonConnectionStruct& Connection) const;
+
+	void TickCountdown();
+	void SetCountdown(int32 ConnectionIndex);
+	int32 CountPlayersAtDoor(const ADungeonDoor* Door, const TArray<AWHCharacter*>& Living) const;
+
+	void BeginAdvance(int32 ConnectionIndex);
+	void TeleportIntoTarget();
+	void FinishAdvance();
+	void ReleaseAdvancingPlayers(bool bClearFade);
+
+	TArray<AWHCharacter*> GetLivingCharacters() const;
+	float GetServerTime() const;
+
+	UPROPERTY(Transient)
+	TArray<FDungeonConnectionStruct> Connections;
+
+	TArray<TWeakObjectPtr<UWHRoomComponent>> Rooms;
+
+	bool bLockedRooms = true;
+	bool bRequireAllRoomsClearedForBonfire = false;
+	bool bAllRoomsClearedNotified = false;
+	float CountdownSeconds = 20.0f;
+	float FadeSeconds = 0.3f;
+
+	int32 CountdownConnection = INDEX_NONE;
+	float AdvanceEndTimeSeconds = -1.0f;
+	FTimerHandle CountdownTimerHandle;
+
+	int32 AdvancingConnection = INDEX_NONE;
+	TWeakObjectPtr<UWHRoomComponent> AdvanceTarget;
+	TArray<TWeakObjectPtr<AWHCharacter>> AdvancingCharacters;
+	FTimerHandle AdvanceTimerHandle;
+};

@@ -1,14 +1,24 @@
 #include "Generation/DungeonGenerator.h"
 #include "PCGDungeon.h"
 #include "Rooms/DungeonRoomBase.h"
-#include "Rooms/DungeonBossRoom.h"
-#include "Connectors/DungeonDoor.h"
 #include "Connectors/DungeonClosingWall.h"
 #include "Components/DungeonExitPointComponent.h"
 #include "Components/DungeonContentZoneComponent.h"
 #include "Generation/DungeonRoomSet.h"
 #include "Generation/DungeonContentSet.h"
 #include "NavigationSystem.h"
+
+namespace
+{
+	template <typename T>
+	void ShuffleWithStream(TArray<T>& Array, const FRandomStream& Stream)
+	{
+		for (int32 i = Array.Num() - 1; i > 0; --i)
+		{
+			Array.Swap(i, Stream.RandRange(0, i));
+		}
+	}
+}
 
 ADungeonGenerator::ADungeonGenerator()
 {
@@ -18,16 +28,23 @@ ADungeonGenerator::ADungeonGenerator()
 	// distinct client role, so its Role defaults to ROLE_Authority on every machine (server AND
 	// every client) — without this, every client would independently run GenerateDungeon() too.
 	bReplicates = true;
+	// No components/transform to judge relevancy by — without this the net driver warns every tick.
+	bAlwaysRelevant = true;
 }
 
-void ADungeonGenerator::BeginPlay()
+void ADungeonGenerator::GenerateWithLayout(const FDungeonLayoutStruct& InLayout, int32 InSeed)
 {
-	Super::BeginPlay();
+	Layout = InLayout;
+	Seed = InSeed;
 	RegenerateDungeon();
 }
 
 void ADungeonGenerator::RegenerateDungeon()
 {
+	BaseSeed = (Seed == -1) ? FMath::Rand() : Seed;
+	LastUsedSeed = BaseSeed;
+	GenerationAttempt = 0;
+
 	ClearGeneration();
 	GenerateDungeon();
 }
@@ -49,9 +66,14 @@ void ADungeonGenerator::ClearGeneration()
 		}
 	}
 	SpawnedActors.Reset();
+	PlacedRooms.Reset();
+	RoomDepths.Reset();
+	ContentRecords.Reset();
+	Connections.Reset();
+	ConnectionExits.Reset();
+	StartRoom.Reset();
 
 	OpenExits.Reset();
-	ConfirmedConnections.Reset();
 	RoomsRemaining = 0;
 	ContentSpawnTimeAccumulatedSeconds = 0.0;
 	ContentActorsSpawnedCount = 0;
@@ -65,33 +87,33 @@ void ADungeonGenerator::GenerateDungeon()
 		return;
 	}
 
-	// DoorClass is intentionally not required: leaving it unassigned just means FinishGeneration's
-	// door-spawn loop spawns nothing (doors aren't in use yet).
-	if (!StartRoomClass || !RoomSet || RoomSet->Rooms.Num() == 0 || !BossRoomClass || !ClosingWallClass)
+	if (!Layout.StartRoomClass || !Layout.RoomSet || Layout.RoomSet->Rooms.Num() == 0 || !Layout.ClosingWallClass)
 	{
-		UE_LOG(LogDungeonGeneration, Warning, TEXT("GenerateDungeon: assign StartRoomClass, RoomSet, BossRoomClass and ClosingWallClass before generating."));
+		UE_LOG(LogDungeonGeneration, Error, TEXT("GenerateDungeon: assign Layout StartRoomClass, RoomSet and ClosingWallClass before generating."));
+		OnDungeonGenerated.Broadcast(false);
 		return;
 	}
 
-	const int32 ResolvedSeed = (Seed == -1) ? FMath::Rand() : Seed;
-	RandomStream.Initialize(ResolvedSeed);
-	LastUsedSeed = ResolvedSeed;
+	// Attempt 0 uses the seed as-is; retries derive a new stream from it, so a seed always lands on the same retry.
+	const int32 StreamSeed = GenerationAttempt == 0 ? BaseSeed : static_cast<int32>(HashCombine(GetTypeHash(BaseSeed), GetTypeHash(GenerationAttempt)));
+	RandomStream.Initialize(StreamSeed);
 
-	RoomsRemaining = RoomCount;
+	RoomsRemaining = Layout.RoomCount;
 
-	UE_LOG(LogDungeonGeneration, Log, TEXT("GenerateDungeon: starting — RoomCount=%d Seed=%d MaxPlacementAttemptsPerRoom=%d"),
-		RoomCount, ResolvedSeed, MaxPlacementAttemptsPerRoom);
+	UE_LOG(LogDungeonGeneration, Log, TEXT("GenerateDungeon: starting — RoomCount=%d Seed=%d Attempt=%d MaxPlacementAttemptsPerRoom=%d"),
+		Layout.RoomCount, BaseSeed, GenerationAttempt, MaxPlacementAttemptsPerRoom);
 
-	ADungeonRoomBase* StartRoom = GetWorld()->SpawnActor<ADungeonRoomBase>(StartRoomClass, GetActorTransform());
-	if (!StartRoom)
+	ADungeonRoomBase* NewStartRoom = GetWorld()->SpawnActor<ADungeonRoomBase>(Layout.StartRoomClass, GetActorTransform());
+	if (!NewStartRoom)
 	{
-		UE_LOG(LogDungeonGeneration, Error, TEXT("GenerateDungeon: failed to spawn start room (%s)"), *GetNameSafe(StartRoomClass));
+		UE_LOG(LogDungeonGeneration, Error, TEXT("GenerateDungeon: failed to spawn start room (%s)"), *GetNameSafe(Layout.StartRoomClass));
+		OnDungeonGenerated.Broadcast(false);
 		return;
 	}
-	SpawnedActors.Add(StartRoom);
-	PopulateLocalContent(StartRoom);
+	StartRoom = NewStartRoom;
+	AddPlacedRoom(NewStartRoom, nullptr);
 
-	for (UDungeonExitPointComponent* Exit : StartRoom->GetExitPoints())
+	for (UDungeonExitPointComponent* Exit : NewStartRoom->GetExitPoints())
 	{
 		OpenExits.Add(Exit);
 	}
@@ -100,6 +122,45 @@ void ADungeonGenerator::GenerateDungeon()
 
 	GetWorldTimerManager().SetTimer(GenerationStepTimerHandle, this, &ADungeonGenerator::GenerateNextRoom,
 		FMath::Max(GenerationStepInterval, KINDA_SMALL_NUMBER), true);
+}
+
+ADungeonRoomBase* ADungeonGenerator::SpawnRoomIfFree(TSubclassOf<ADungeonRoomBase> RoomClass, UDungeonExitPointComponent* Exit)
+{
+	const FTransform SpawnTransform(Exit->GetComponentRotation(), Exit->GetComponentLocation());
+	ADungeonRoomBase* Room = GetWorld()->SpawnActor<ADungeonRoomBase>(RoomClass, SpawnTransform);
+	if (!Room)
+	{
+		UE_LOG(LogDungeonGeneration, Warning, TEXT("SpawnRoomIfFree: SpawnActor(%s) failed"), *GetNameSafe(RoomClass));
+		return nullptr;
+	}
+
+	if (Room->GetOverlappingRooms().Num() > 0)
+	{
+		Room->Destroy();
+		return nullptr;
+	}
+	return Room;
+}
+
+void ADungeonGenerator::AddPlacedRoom(ADungeonRoomBase* Room, UDungeonExitPointComponent* AttachedAt)
+{
+	SpawnedActors.Add(Room);
+	PlacedRooms.Add(Room);
+
+	ADungeonRoomBase* FromRoom = AttachedAt ? Cast<ADungeonRoomBase>(AttachedAt->GetOwner()) : nullptr;
+	RoomDepths.Add(Room, FromRoom ? RoomDepths.FindRef(FromRoom) + 1 : 0);
+
+	if (AttachedAt)
+	{
+		FDungeonConnectionStruct Connection;
+		Connection.FromRoom = FromRoom;
+		Connection.ToRoom = Room;
+		Connection.Opening = FTransform(AttachedAt->GetComponentRotation(), AttachedAt->GetComponentLocation());
+		Connections.Add(Connection);
+		ConnectionExits.Add(AttachedAt);
+	}
+
+	PopulateLocalContent(Room);
 }
 
 void ADungeonGenerator::GenerateNextRoom()
@@ -113,7 +174,7 @@ void ADungeonGenerator::GenerateNextRoom()
 		return;
 	}
 
-	const int32 SlotIndex = RoomCount - RoomsRemaining;
+	const int32 SlotIndex = Layout.RoomCount - RoomsRemaining;
 	bool bPlaced = false;
 
 	for (int32 Attempt = 0; Attempt < MaxPlacementAttemptsPerRoom && !bPlaced; ++Attempt)
@@ -133,7 +194,7 @@ void ADungeonGenerator::GenerateNextRoom()
 			continue;
 		}
 
-		const TSubclassOf<ADungeonRoomBase> RoomClass = RoomSet->PickRandomRoomClass(RandomStream);
+		const TSubclassOf<ADungeonRoomBase> RoomClass = Layout.RoomSet->PickRandomRoomClass(RandomStream);
 		if (!RoomClass)
 		{
 			UE_LOG(LogDungeonGeneration, Warning, TEXT("GenerateNextRoom[slot %d]: RoomSet returned no class, attempt %d/%d"),
@@ -141,37 +202,23 @@ void ADungeonGenerator::GenerateNextRoom()
 			continue;
 		}
 
-		const FTransform SpawnTransform(ChosenExit->GetComponentRotation(), ChosenExit->GetComponentLocation());
-
-		ADungeonRoomBase* NewRoom = GetWorld()->SpawnActor<ADungeonRoomBase>(RoomClass, SpawnTransform);
+		ADungeonRoomBase* NewRoom = SpawnRoomIfFree(RoomClass, ChosenExit);
 		if (!NewRoom)
 		{
-			UE_LOG(LogDungeonGeneration, Warning, TEXT("GenerateNextRoom[slot %d]: SpawnActor(%s) failed, attempt %d/%d"),
+			UE_LOG(LogDungeonGeneration, Log, TEXT("GenerateNextRoom[slot %d]: %s did not fit at attempt %d/%d, retrying"),
 				SlotIndex, *GetNameSafe(RoomClass), Attempt + 1, MaxPlacementAttemptsPerRoom);
 			continue;
 		}
 
-		const int32 OverlapCount = NewRoom->GetOverlappingRooms().Num();
-		if (OverlapCount > 0)
-		{
-			UE_LOG(LogDungeonGeneration, Log, TEXT("GenerateNextRoom[slot %d]: %s overlapped %d room(s) at attempt %d/%d, destroying and retrying"),
-				SlotIndex, *GetNameSafe(RoomClass), OverlapCount, Attempt + 1, MaxPlacementAttemptsPerRoom);
-			NewRoom->Destroy();
-			continue;
-		}
-
-		// Clean placement: retire the exit we used, remember it for a door, and open up the new room's exits.
-		SpawnedActors.Add(NewRoom);
-		PopulateLocalContent(NewRoom);
+		// Clean placement: retire the exit we used and open up the new room's exits.
 		OpenExits.RemoveAtSwap(ExitIndex);
-		ConfirmedConnections.Add(ChosenExit);
+		AddPlacedRoom(NewRoom, ChosenExit);
 
 		for (UDungeonExitPointComponent* NewExit : NewRoom->GetExitPoints())
 		{
 			// NewRoom's Back exit is always the one it was just spawned through (ComputeSideTransform
-			// puts Back at local (0,0,0), where SpawnTransform placed the room) — it's already
-			// connected, not a genuinely open exit. Adding it here would get a ClosingWall spawned
-			// right at the connection, blocking the passage.
+			// puts Back at local (0,0,0), where the room was placed) — it's already connected, not a
+			// genuinely open exit. Adding it here would get a ClosingWall spawned right at the connection.
 			if (NewExit->Side == EDungeonRoomSideType::Back)
 			{
 				continue;
@@ -195,53 +242,125 @@ void ADungeonGenerator::GenerateNextRoom()
 	--RoomsRemaining;
 }
 
-void ADungeonGenerator::FinishGeneration()
+bool ADungeonGenerator::PlaceFinalRooms()
 {
-	UE_LOG(LogDungeonGeneration, Log, TEXT("FinishGeneration: %d open exit(s), %d confirmed connection(s)"),
-		OpenExits.Num(), ConfirmedConnections.Num());
-
-	bool bBossRoomSpawned = false;
-	for (int32 Attempt = 0; Attempt < MaxPlacementAttemptsPerRoom && !bBossRoomSpawned; ++Attempt)
+	if (Layout.FinalRooms.Num() == 0)
 	{
-		if (OpenExits.Num() == 0)
-		{
-			break;
-		}
-
-		const int32 BossExitIndex = RandomStream.RandRange(0, OpenExits.Num() - 1);
-		UDungeonExitPointComponent* BossExit = OpenExits[BossExitIndex].Get();
-		if (!BossExit)
-		{
-			OpenExits.RemoveAtSwap(BossExitIndex);
-			continue;
-		}
-
-		const FTransform SpawnTransform(BossExit->GetComponentRotation(), BossExit->GetComponentLocation());
-		ADungeonBossRoom* BossRoom = GetWorld()->SpawnActor<ADungeonBossRoom>(BossRoomClass, SpawnTransform);
-		if (!BossRoom)
-		{
-			UE_LOG(LogDungeonGeneration, Error, TEXT("FinishGeneration: SpawnActor(%s) failed for boss room, attempt %d/%d"),
-				*GetNameSafe(BossRoomClass), Attempt + 1, MaxPlacementAttemptsPerRoom);
-			continue;
-		}
-
-		if (BossRoom->GetOverlappingRooms().Num() > 0)
-		{
-			UE_LOG(LogDungeonGeneration, Log, TEXT("FinishGeneration: boss room overlapped, destroying and retrying, attempt %d/%d"),
-				Attempt + 1, MaxPlacementAttemptsPerRoom);
-			BossRoom->Destroy();
-			continue;
-		}
-
-		SpawnedActors.Add(BossRoom);
-		OpenExits.RemoveAtSwap(BossExitIndex);
-		ConfirmedConnections.Add(BossExit);
-		bBossRoomSpawned = true;
+		return true;
 	}
 
-	if (!bBossRoomSpawned)
+	// Deepest open exits first, so the end of the dungeon is as far from the start as the layout allows.
+	// Shuffled before the stable sort so equally deep exits are tried in a seed-random order.
+	TArray<UDungeonExitPointComponent*> Candidates;
+	for (const TWeakObjectPtr<UDungeonExitPointComponent>& Exit : OpenExits)
 	{
-		UE_LOG(LogDungeonGeneration, Warning, TEXT("FinishGeneration: could not place boss room without overlap after %d attempt(s)"), MaxPlacementAttemptsPerRoom);
+		if (UDungeonExitPointComponent* ValidExit = Exit.Get())
+		{
+			Candidates.Add(ValidExit);
+		}
+	}
+	ShuffleWithStream(Candidates, RandomStream);
+	auto DepthOf = [this](const UDungeonExitPointComponent* Exit)
+	{
+		return RoomDepths.FindRef(Cast<ADungeonRoomBase>(Exit->GetOwner()));
+	};
+	Candidates.StableSort([&DepthOf](const UDungeonExitPointComponent& A, const UDungeonExitPointComponent& B)
+	{
+		return DepthOf(&A) > DepthOf(&B);
+	});
+
+	const int32 NumTries = FMath::Min(Candidates.Num(), MaxPlacementAttemptsPerRoom);
+	for (int32 Try = 0; Try < NumTries; ++Try)
+	{
+		// Chain[i] is attached at ChainExits[i]; the first at an open exit, each next one at an exit of the previous.
+		TArray<ADungeonRoomBase*> Chain;
+		TArray<UDungeonExitPointComponent*> ChainExits;
+		TArray<UDungeonExitPointComponent*> ExitsToTry = { Candidates[Try] };
+
+		for (const TSubclassOf<ADungeonRoomBase>& RoomClass : Layout.FinalRooms)
+		{
+			ADungeonRoomBase* Room = nullptr;
+			for (UDungeonExitPointComponent* Exit : ExitsToTry)
+			{
+				Room = SpawnRoomIfFree(RoomClass, Exit);
+				if (Room)
+				{
+					ChainExits.Add(Exit);
+					break;
+				}
+			}
+			if (!Room)
+			{
+				break;
+			}
+			Chain.Add(Room);
+
+			ExitsToTry.Reset();
+			for (UDungeonExitPointComponent* Exit : Room->GetExitPoints())
+			{
+				if (Exit->Side != EDungeonRoomSideType::Back)
+				{
+					ExitsToTry.Add(Exit);
+				}
+			}
+			ShuffleWithStream(ExitsToTry, RandomStream);
+		}
+
+		if (Chain.Num() < Layout.FinalRooms.Num())
+		{
+			for (ADungeonRoomBase* Room : Chain)
+			{
+				Room->Destroy();
+			}
+			continue;
+		}
+
+		OpenExits.Remove(ChainExits[0]);
+		for (int32 i = 0; i < Chain.Num(); ++i)
+		{
+			AddPlacedRoom(Chain[i], ChainExits[i]);
+		}
+		// Chain exits nothing was attached to get closing walls like any other open exit.
+		for (ADungeonRoomBase* Room : Chain)
+		{
+			for (UDungeonExitPointComponent* Exit : Room->GetExitPoints())
+			{
+				if (Exit->Side != EDungeonRoomSideType::Back && !ChainExits.Contains(Exit))
+				{
+					OpenExits.Add(Exit);
+				}
+			}
+		}
+
+		UE_LOG(LogDungeonGeneration, Log, TEXT("PlaceFinalRooms: placed %d final room(s) at depth %d (try %d/%d)"),
+			Chain.Num(), DepthOf(ChainExits[0]) + 1, Try + 1, NumTries);
+		return true;
+	}
+
+	return false;
+}
+
+void ADungeonGenerator::FinishGeneration()
+{
+	UE_LOG(LogDungeonGeneration, Log, TEXT("FinishGeneration: %d open exit(s), %d connection(s)"),
+		OpenExits.Num(), Connections.Num());
+
+	bool bSuccess = true;
+	if (!PlaceFinalRooms())
+	{
+		if (GenerationAttempt + 1 < MaxGenerationAttempts)
+		{
+			++GenerationAttempt;
+			UE_LOG(LogDungeonGeneration, Warning, TEXT("FinishGeneration: final rooms did not fit — regenerating (attempt %d/%d)"),
+				GenerationAttempt + 1, MaxGenerationAttempts);
+			ClearGeneration();
+			GenerateDungeon();
+			return;
+		}
+
+		UE_LOG(LogDungeonGeneration, Error, TEXT("FinishGeneration: final rooms did not fit after %d attempt(s) — the dungeon has no end"),
+			MaxGenerationAttempts);
+		bSuccess = false;
 	}
 
 	int32 ClosingWallsSpawned = 0;
@@ -249,7 +368,7 @@ void ADungeonGenerator::FinishGeneration()
 	{
 		if (UDungeonExitPointComponent* ValidExit = Exit.Get())
 		{
-			if (AActor* Wall = GetWorld()->SpawnActor<ADungeonClosingWall>(ClosingWallClass, ComputeConnectorTransform(ValidExit)))
+			if (AActor* Wall = GetWorld()->SpawnActor<ADungeonClosingWall>(Layout.ClosingWallClass, ComputeConnectorTransform(ValidExit)))
 			{
 				SpawnedActors.Add(Wall);
 				++ClosingWallsSpawned;
@@ -257,35 +376,64 @@ void ADungeonGenerator::FinishGeneration()
 		}
 	}
 
-	int32 DoorsSpawned = 0;
-	// DoorClass is optional (doors aren't in use yet) — skip the loop entirely rather than spawning
-	// with a null class per connection, which would waste the transform work and log an engine
-	// error for every single one.
-	if (DoorClass)
+	int32 ConnectorsSpawned = 0;
+	if (Layout.ConnectorClass)
 	{
-		for (const TWeakObjectPtr<UDungeonExitPointComponent>& Exit : ConfirmedConnections)
+		for (int32 i = 0; i < ConnectionExits.Num(); ++i)
 		{
-			if (UDungeonExitPointComponent* ValidExit = Exit.Get())
+			const UDungeonExitPointComponent* Exit = ConnectionExits[i].Get();
+			if (!Exit)
 			{
-				if (AActor* Door = GetWorld()->SpawnActor<ADungeonDoor>(DoorClass, ComputeConnectorTransform(ValidExit)))
-				{
-					SpawnedActors.Add(Door);
-					++DoorsSpawned;
-				}
+				continue;
+			}
+			if (AActor* Connector = GetWorld()->SpawnActor<AActor>(Layout.ConnectorClass, ComputeConnectorTransform(Exit)))
+			{
+				SpawnedActors.Add(Connector);
+				Connections[i].Connector = Connector;
+				++ConnectorsSpawned;
 			}
 		}
 	}
 
-	UE_LOG(LogDungeonGeneration, Log, TEXT("FinishGeneration: done — ClosingWalls=%d Doors=%d"), ClosingWallsSpawned, DoorsSpawned);
+	UE_LOG(LogDungeonGeneration, Log, TEXT("FinishGeneration: done — Rooms=%d ClosingWalls=%d Connectors=%d"),
+		PlacedRooms.Num(), ClosingWallsSpawned, ConnectorsSpawned);
 
 	// Global-selection content needs the full room list, so it only runs now, not as each room is placed.
-	PopulateGlobalContent(EDungeonContentCategoryType::Puzzle, PuzzleSet, PuzzleCount);
-	PopulateGlobalContent(EDungeonContentCategoryType::SecretMerchant, SecretMerchantSet, SecretMerchantCount);
+	PopulateGlobalContent(EDungeonContentCategoryType::Puzzle, Layout.PuzzleSet, Layout.PuzzleCount);
+	PopulateGlobalContent(EDungeonContentCategoryType::SecretMerchant, Layout.SecretMerchantSet, Layout.SecretMerchantCount);
 
 	UE_LOG(LogDungeonGeneration, Log, TEXT("FinishGeneration: content spawn baseline — %d actor(s) in %.2fms (all spawned up front; compare against lazy/on-room-entry spawning later)"),
 		ContentActorsSpawnedCount, ContentSpawnTimeAccumulatedSeconds * 1000.0);
 
 	RebuildNavigation();
+
+	OnDungeonGenerated.Broadcast(bSuccess);
+}
+
+TArray<ADungeonRoomBase*> ADungeonGenerator::GetRooms() const
+{
+	TArray<ADungeonRoomBase*> Rooms;
+	for (ADungeonRoomBase* Room : PlacedRooms)
+	{
+		if (IsValid(Room))
+		{
+			Rooms.Add(Room);
+		}
+	}
+	return Rooms;
+}
+
+TArray<AActor*> ADungeonGenerator::GetRoomContent(const ADungeonRoomBase* Room, EDungeonContentCategoryType Category) const
+{
+	TArray<AActor*> Content;
+	for (const FDungeonContentRecordStruct& Record : ContentRecords)
+	{
+		if (Record.Room == Room && Record.Category == Category && IsValid(Record.Actor))
+		{
+			Content.Add(Record.Actor);
+		}
+	}
+	return Content;
 }
 
 FTransform ADungeonGenerator::ComputeConnectorTransform(const UDungeonExitPointComponent* ExitPoint) const
@@ -365,11 +513,39 @@ bool ADungeonGenerator::FindSpawnPointInZone(const UDungeonContentZoneComponent*
 	return false;
 }
 
+bool ADungeonGenerator::SpawnContentInZone(const UDungeonContentZoneComponent* Zone, EDungeonContentCategoryType Category, TSubclassOf<AActor> ContentClass)
+{
+	FVector SpawnPoint;
+	if (!FindSpawnPointInZone(Zone, SpawnPoint))
+	{
+		return false;
+	}
+
+	const double StartTime = FPlatformTime::Seconds();
+	AActor* Content = SpawnContentActor(ContentClass, FTransform(SpawnPoint));
+	ContentSpawnTimeAccumulatedSeconds += FPlatformTime::Seconds() - StartTime;
+
+	if (!Content)
+	{
+		return false;
+	}
+
+	SpawnedActors.Add(Content);
+	++ContentActorsSpawnedCount;
+
+	FDungeonContentRecordStruct Record;
+	Record.Actor = Content;
+	Record.Room = Cast<ADungeonRoomBase>(Zone->GetOwner());
+	Record.Category = Category;
+	ContentRecords.Add(Record);
+	return true;
+}
+
 void ADungeonGenerator::PopulateLocalContent(ADungeonRoomBase* Room)
 {
-	PopulateRoomContentForCategory(Room, EDungeonContentCategoryType::Monster, MonsterSet);
-	PopulateRoomContentForCategory(Room, EDungeonContentCategoryType::Treasure, TreasureSet);
-	PopulateRoomContentForCategory(Room, EDungeonContentCategoryType::Trap, TrapSet);
+	PopulateRoomContentForCategory(Room, EDungeonContentCategoryType::Monster, Layout.MonsterSet);
+	PopulateRoomContentForCategory(Room, EDungeonContentCategoryType::Treasure, Layout.TreasureSet);
+	PopulateRoomContentForCategory(Room, EDungeonContentCategoryType::Trap, Layout.TrapSet);
 }
 
 void ADungeonGenerator::PopulateRoomContentForCategory(ADungeonRoomBase* Room, EDungeonContentCategoryType Category, UDungeonContentSet* ContentSet)
@@ -381,31 +557,15 @@ void ADungeonGenerator::PopulateRoomContentForCategory(ADungeonRoomBase* Room, E
 
 	for (UDungeonContentZoneComponent* Zone : Room->GetContentZones(Category))
 	{
-		if (RandomStream.FRand() > LocalContentSpawnChance)
+		if (RandomStream.FRand() > Layout.LocalContentSpawnChance)
 		{
 			continue;
 		}
 
 		const TSubclassOf<AActor> ContentClass = ContentSet->PickRandomContentClass(RandomStream);
-		if (!ContentClass)
+		if (ContentClass)
 		{
-			continue;
-		}
-
-		FVector SpawnPoint;
-		if (!FindSpawnPointInZone(Zone, SpawnPoint))
-		{
-			continue;
-		}
-
-		const double StartTime = FPlatformTime::Seconds();
-		AActor* Content = SpawnContentActor(ContentClass, FTransform(SpawnPoint));
-		ContentSpawnTimeAccumulatedSeconds += FPlatformTime::Seconds() - StartTime;
-
-		if (Content)
-		{
-			SpawnedActors.Add(Content);
-			++ContentActorsSpawnedCount;
+			SpawnContentInZone(Zone, Category, ContentClass);
 		}
 	}
 }
@@ -418,46 +578,25 @@ int32 ADungeonGenerator::PopulateGlobalContent(EDungeonContentCategoryType Categ
 	}
 
 	TArray<UDungeonContentZoneComponent*> CandidateZones;
-	for (AActor* Actor : SpawnedActors)
+	for (ADungeonRoomBase* Room : PlacedRooms)
 	{
-		if (ADungeonRoomBase* Room = Cast<ADungeonRoomBase>(Actor))
+		if (IsValid(Room))
 		{
 			CandidateZones.Append(Room->GetContentZones(Category));
 		}
 	}
 
-	// Fisher-Yates shuffle so the N picks are distinct without re-testing already-picked candidates —
-	// unlike the per-slot retry loops above, a global pick genuinely needs unique zones, not just "good enough".
-	for (int32 i = CandidateZones.Num() - 1; i > 0; --i)
-	{
-		const int32 j = RandomStream.RandRange(0, i);
-		CandidateZones.Swap(i, j);
-	}
+	// Shuffle so the N picks are distinct without re-testing already-picked candidates — unlike the
+	// per-slot retry loops above, a global pick genuinely needs unique zones, not just "good enough".
+	ShuffleWithStream(CandidateZones, RandomStream);
 
 	const int32 SpawnTarget = FMath::Min(Count, CandidateZones.Num());
 	int32 SpawnedCount = 0;
 	for (int32 i = 0; i < SpawnTarget; ++i)
 	{
 		const TSubclassOf<AActor> ContentClass = ContentSet->PickRandomContentClass(RandomStream);
-		if (!ContentClass)
+		if (ContentClass && SpawnContentInZone(CandidateZones[i], Category, ContentClass))
 		{
-			continue;
-		}
-
-		FVector SpawnPoint;
-		if (!FindSpawnPointInZone(CandidateZones[i], SpawnPoint))
-		{
-			continue;
-		}
-
-		const double StartTime = FPlatformTime::Seconds();
-		AActor* Content = SpawnContentActor(ContentClass, FTransform(SpawnPoint));
-		ContentSpawnTimeAccumulatedSeconds += FPlatformTime::Seconds() - StartTime;
-
-		if (Content)
-		{
-			SpawnedActors.Add(Content);
-			++ContentActorsSpawnedCount;
 			++SpawnedCount;
 		}
 	}
