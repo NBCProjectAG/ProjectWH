@@ -7,6 +7,7 @@
 
 class ALevelSequenceActor;
 class ULevelSequencePlayer;
+class UWHInGameHUDWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnMapVisibilityChangedDelegate, bool, bVisible);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnBonfireCutsceneDelegate, EWHBonfireCutsceneType, Type);
@@ -107,7 +108,13 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	UPROPERTY(EditDefaultsOnly, Category = "WH|UI")
+	TSubclassOf<UWHInGameHUDWidget> InGameHUDWidgetClass;
+
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<UWHInGameHUDWidget> InGameHUDWidget;
+
 	void PlayCutscene(EWHBonfireCutsceneType Type, ULevelSequence* Sequence, const FTransform& Origin);
 
 	UFUNCTION()
