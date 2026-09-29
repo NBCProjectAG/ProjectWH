@@ -76,6 +76,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Loot")
 	bool bLootableFromStart = false;
 
+	/** true면 드롭을 판 시드로 굴린다 (보물상자 — 같은 시드면 같은 내용). 몬스터 드롭은 완전 난수(false). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Loot")
+	bool bUseRunSeed = false;
+
 private:
 	/** 서버: 이 플레이어 몫을 인벤토리에 넣는다 (처음이면 드롭 판정부터). bAuto = 자동 루팅 (가득 참 알림 반복 안 함) */
 	void Loot(APawn* Looter, bool bAuto);
@@ -91,6 +95,9 @@ private:
 	/** 자기 몫을 다 가져간 플레이어 (클라 안내 표시용으로 복제) */
 	UPROPERTY(Replicated)
 	TArray<TObjectPtr<APlayerState>> FinishedLooters;
+
+	/** 서버: bUseRunSeed일 때 스폰 순서로 받은 순번 (AWHGameState::ClaimContentIndex) */
+	int32 SeedContentIndex = INDEX_NONE;
 
 	/** 서버: 플레이어별 아직 안 가져간 아이템 (ItemId -> 개수) */
 	TMap<TWeakObjectPtr<APlayerState>, TMap<FName, int32>> PendingLoot;

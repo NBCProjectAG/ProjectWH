@@ -15,5 +15,6 @@ AWHTreasureChest::AWHTreasureChest()
 	LootComponent = CreateDefaultSubobject<UWHLootComponent>(TEXT("LootComponent"));
 	LootComponent->bLootableFromStart = true;
 	LootComponent->AutoLootRadius = 0.0f;
+	LootComponent->bUseRunSeed = true;
 	LootComponent->InteractionText = NSLOCTEXT("WHChest", "Open", "열기");
 }

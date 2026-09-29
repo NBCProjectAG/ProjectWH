@@ -62,6 +62,10 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+	/** 서버: 파티 자리 (0 = 1P). 로비 입장 순서로 정해져 ?Slot=N으로 넘어온다. 시드 난수를 플레이어별로 나누는 키. */
+	int32 GetPartySlot() const { return PartySlot; }
+	void SetPartySlot(int32 InSlot) { PartySlot = InSlot; }
+
 	/** 서버: 증강 노드가 적용될 때마다 호출 (UWHAugmentComponent). 직접 고른 것 / 시간 초과 강제 선택 / 시작 속성 구분 없이 적용 순서대로 쌓인다. */
 	void AddPickedAugment(FName NodeID);
 
@@ -145,4 +149,6 @@ private:
 
 	UPROPERTY(Replicated)
 	bool bAutoLootEnabled = false;
+
+	int32 PartySlot = 0;
 };

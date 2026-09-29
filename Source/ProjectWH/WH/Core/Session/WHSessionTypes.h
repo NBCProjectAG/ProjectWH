@@ -70,6 +70,14 @@ struct PROJECTWH_API FWHCreateSessionSettingsStruct
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Session", meta = (ClampMin = "1", ClampMax = "3"))
 	int32 PlayerCount = 3;
+
+	/** 방장이 시드를 직접 입력했는가. 직접 입력한 판은 업적/통계/도감 기록 제외 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Session")
+	bool bUseCustomSeed = false;
+
+	/** 직접 입력한 시드 (0 이상). bUseCustomSeed가 false면 무시하고 런 서버가 무작위로 정한다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|Session", meta = (ClampMin = "0", EditCondition = "bUseCustomSeed"))
+	int32 CustomSeed = 0;
 };
 
 /**

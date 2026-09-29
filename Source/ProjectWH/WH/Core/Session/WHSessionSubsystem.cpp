@@ -126,6 +126,7 @@ void UWHSessionSubsystem::CreateSession(const FWHCreateSessionSettingsStruct& Se
 		bIsLANMatch ? TEXT("TRUE") : TEXT("FALSE"));
 
 	ExpectedPlayerCount = CreateSettings.PlayerCount;
+	CustomRunSeed = CreateSettings.bUseCustomSeed ? FMath::Max(CreateSettings.CustomSeed, 0) : -1;
 	bSessionTerminationNotified = false;
 	bIsJoiningSession = false;
 	PendingJoinFailureMessage = FText::GetEmpty();

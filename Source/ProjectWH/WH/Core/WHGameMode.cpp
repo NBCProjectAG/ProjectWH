@@ -183,6 +183,16 @@ FString AWHGameMode::InitNewPlayer(APlayerController* NewPlayerController, const
 {
 	ExpectedPartySize = FMath::Max(ExpectedPartySize, UGameplayStatics::GetIntOption(Options, TEXT("PartySize"), 0));
 
+	// 로비가 넘긴 시드(방장 입력, 파티 전원 같은 값)와 파티 자리. 자리가 없으면(에디터 직접 실행 등) 접속 순서.
+	if (UGameplayStatics::HasOption(Options, TEXT("Seed")))
+	{
+		GetGameState<AWHGameState>()->ApplyCustomSeed(UGameplayStatics::GetIntOption(Options, TEXT("Seed"), -1));
+	}
+	if (AWHPlayerState* WHPS = NewPlayerController->GetPlayerState<AWHPlayerState>())
+	{
+		WHPS->SetPartySlot(UGameplayStatics::GetIntOption(Options, TEXT("Slot"), GetNumPlayers()));
+	}
+
 	if (!LoadWaitTimeoutHandle.IsValid() && !bAllPlayersLoaded)
 	{
 		GetWorldTimerManager().SetTimer(LoadWaitTimeoutHandle, this, &AWHGameMode::HandleAllPlayersLoaded, LoadWaitTimeoutSeconds, false);
