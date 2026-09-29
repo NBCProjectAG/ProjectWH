@@ -133,8 +133,8 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
 		return;
 	}
 	
-	// 생존 상태의 피격 반응 테스트
-	TestPhysicalHit();
+	// 임시로 상체가 뒤로 움찔하는 반응
+	PlayPhysicalHitReaction(BodyHitBoneName, -GetActorForwardVector());
 
 	UWorld* World = GetWorld();
 	if (!World)
@@ -326,6 +326,14 @@ void AWHMonsterCharacterBase::InitializePhysicalHitReaction()
 
 void AWHMonsterCharacterBase::TestPhysicalHit()
 {
+    // 기존 왼팔 테스트 유지
+    PlayPhysicalHitReaction(TestHitBoneName, -GetActorForwardVector());
+}
+
+void AWHMonsterCharacterBase::PlayPhysicalHitReaction(
+    FName HitBoneName,
+    const FVector& HitDirection)
+{
     UWorld* World = GetWorld();
 
     // 에디터 편집 상태와 사망 상태에서는 실행하지 않음
@@ -351,20 +359,20 @@ void AWHMonsterCharacterBase::TestPhysicalHit()
     }
 
     // 뼈뿐 아니라 해당 물리 바디도 있어야 함
-    if (TestHitBoneName.IsNone()
-        || MonsterMesh->GetBoneIndex(TestHitBoneName) == INDEX_NONE
-        || PhysicsAsset->FindBodyIndex(TestHitBoneName) == INDEX_NONE)
+    if (HitBoneName.IsNone()
+        || MonsterMesh->GetBoneIndex(HitBoneName) == INDEX_NONE
+        || PhysicsAsset->FindBodyIndex(HitBoneName) == INDEX_NONE)
     {
         UE_LOG(LogTemp, Warning,
             TEXT("[MonsterHit] Physics body not found: %s"),
-            *TestHitBoneName.ToString());
+            *HitBoneName.ToString());
         return;
     }
 
-    // 테스트는 한 부위씩 실행
+    // 한 부위씩 반응 처리
     StopPhysicalHitReaction();
 
-    ActiveHitBoneName = TestHitBoneName;
+    ActiveHitBoneName = HitBoneName;
     HitReactionStartTime = World->GetTimeSeconds();
 
     PhysicalAnimationComponent->SetSkeletalMeshComponent(MonsterMesh);
@@ -386,9 +394,9 @@ void AWHMonsterCharacterBase::TestPhysicalHit()
     MonsterMesh->SetAllBodiesBelowPhysicsBlendWeight(
         ActiveHitBoneName, 1.f, false, true);
 
-    // 앞에서 맞아 뒤로 밀리는 테스트 충격
+    // 전달받은 방향으로 충격 적용
     const FVector Impulse =
-        -GetActorForwardVector() * FMath::Max(0.f, TestHitImpulseStrength);
+        HitDirection.GetSafeNormal() * FMath::Max(0.f, TestHitImpulseStrength);
 
     MonsterMesh->AddImpulse(Impulse, ActiveHitBoneName, true);
 

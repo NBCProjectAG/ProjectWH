@@ -112,6 +112,10 @@ protected:
 	// 피격 반응과 타이머 정리
 	void StopPhysicalHitReaction();
 
+	// 피격 정보가 없을 때 사용할 상체 본
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|HitReaction")
+	FName BodyHitBoneName = TEXT("spine_03");
+
 	// 테스트할 물리 바디의 뼈 이름
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|HitReaction")
 	FName TestHitBoneName = TEXT("upperarm_l");
@@ -133,4 +137,9 @@ protected:
 	double HitReactionStartTime = 0.0;
 	FTimerHandle HitReactionTimerHandle;
 	
+	// 지정한 부위에 충격 적용
+    void PlayPhysicalHitReaction(
+        FName HitBoneName,
+        const FVector& HitDirection);
+
 };
