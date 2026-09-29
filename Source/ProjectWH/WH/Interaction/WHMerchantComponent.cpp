@@ -8,6 +8,8 @@
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/WHGameState.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
+#include "WH/Item/Settings/WHItemPriceProjectSettings.h"
+#include "WH/Item/Data/WHItemPriceRulesDataAsset.h"
 
 UWHMerchantComponent::UWHMerchantComponent()
 {
@@ -81,7 +83,13 @@ int32 UWHMerchantComponent::GetSellPrice(const APlayerState* Seller, FName ItemI
 		return 0;
 	}
 	const FWHItemDefinitionRowStruct* Row = Table->FindRow<FWHItemDefinitionRowStruct>(ItemId, TEXT("WHMerchant"), false);
-	return Row ? Row->SellPrice : 0;
+	const UWHItemPriceProjectSettings* PriceSettings =
+	GetDefault<UWHItemPriceProjectSettings>();
+
+	const UWHItemPriceRulesDataAsset* PriceRules = PriceSettings ? PriceSettings->GetItemPriceRules() : nullptr;
+
+	return Row && PriceRules ? PriceRules->CalculateSellPrice(*Row)	: 0;
+	
 }
 
 bool UWHMerchantComponent::CanTrade(const AWHPlayerState* Trader) const

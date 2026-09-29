@@ -49,7 +49,7 @@ class GRIDINVENTORYUI_API UGridInventoryItemWidget : public UUserWidget
     GENERATED_BODY()
     friend struct FGridInventoryWidgetTestAccess;
 public:
-    void SetItem(UGridInventoryComponent* InInventory, FGuid InId, float InCellSize);
+    virtual void SetItem(UGridInventoryComponent* InInventory, FGuid InId, float InCellSize);
     UPROPERTY(BlueprintReadOnly, Category="Inventory")
     FGuid InstanceId;
     UPROPERTY(BlueprintReadOnly, Category="Inventory")
