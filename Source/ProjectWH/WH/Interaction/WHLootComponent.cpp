@@ -10,7 +10,13 @@
 #include "TimerManager.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/WHGameState.h"
+#include "Engine/DataTable.h"
+#include "Misc/Crc.h"
+#include "Templates/UnrealTemplate.h"
+
 #include "WHTreasureChest.h"
+#include "WH/Item/Components/WHItemInstanceStatsComponent.h"
+#include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 
 namespace
 {
@@ -139,10 +145,16 @@ void UWHLootComponent::Interact(APawn* Instigator)
 
 void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 {
-	if (!GetOwner()->HasAuthority() || !CanInteract(Looter))
+	if (!GetOwner()
+	|| !GetOwner()->HasAuthority()
+	|| bProcessingLoot
+	|| !CanInteract(Looter))
 	{
 		return;
 	}
+
+	// 함수가 끝나거나 중간에 return하면 자동으로 원래 값으로 복구됩니다.
+	TGuardValue<bool> ProcessingGuard(bProcessingLoot, true);
 
 	APlayerState* PS = Looter->GetPlayerState();
 	UGridInventoryComponent* Inventory = PS->FindComponentByClass<UGridInventoryComponent>();
@@ -151,6 +163,18 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 		UE_LOG(LogTemp, Warning, TEXT("[WHLoot] %s has no GridInventoryComponent on PlayerState"), *GetNameSafe(PS));
 		return;
 	}
+	
+	const UDataTable* ItemTable = Inventory->ItemDefinitions.Get();
+
+	if (!ItemTable	|| !ItemTable->GetRowStruct()	|| !ItemTable->GetRowStruct()->IsChildOf(
+			FWHItemDefinitionRowStruct::StaticStruct()))
+	{
+		UE_LOG(LogTemp, Error,	TEXT("[WHLootStats] Invalid item definition table."));
+		return;
+	}
+
+	UWHItemInstanceStatsComponent* InstanceStats =
+		PS->FindComponentByClass<UWHItemInstanceStatsComponent>();
 
 	// 개인 루팅: 이 플레이어가 처음 루팅할 때 자기 몫을 굴린다
 	TMap<FName, int32>* Items = PendingLoot.Find(PS);
@@ -164,6 +188,7 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 		FRandomStream Stream = (SeedContentIndex != INDEX_NONE && GS)
 			? GS->MakeRunStream(TEXT("SeededLoot"), SeedContentIndex, WHPS ? WHPS->GetPartySlot() : 0)
 			: FRandomStream(FMath::Rand());
+		PendingOptionSeeds.Add(PS, Stream.GetInitialSeed());
 
 		for (const FWHLootEntryStruct& Entry : LootTable)
 		{
@@ -184,22 +209,250 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 		}
 	}
 
-	FName NotFitItemId;
+		FName NotFitItemId;
+
+	TMap<FName, FWHLootEquipmentCacheStruct>& EquipmentCache =
+		PendingEquipment.FindOrAdd(PS);
+
 	for (auto It = Items->CreateIterator(); It; ++It)
 	{
-		const FGridAddResult Result = Inventory->AddItem(It.Key(), It.Value());
-		if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
+		const FName ItemId = It.Key();
+		int32& RemainingCount = It.Value();
+
+		if (RemainingCount <= 0)
 		{
-			WHPS->RecordItemAcquired(It.Key(), Result.Added);
-		}
-		It.Value() = Result.Remaining;
-		if (It.Value() <= 0)
-		{
+			EquipmentCache.Remove(ItemId);
 			It.RemoveCurrent();
+			continue;
+		}
+
+		const FWHItemDefinitionRowStruct* ItemRow =
+			ItemTable->FindRow<FWHItemDefinitionRowStruct>(
+				ItemId,
+				TEXT("LootTransfer"),
+				false);
+
+		if (!ItemRow)
+		{
+			// 보상을 삭제하거나 일반 아이템으로 우회 지급하지 않습니다.
+			UE_LOG(LogTemp, Error,
+				TEXT("[WHLootStats] Item row missing. Item=%s"),
+				*ItemId.ToString());
+			continue;
+		}
+
+		if (ItemRow->EquipmentType == EGridEquipmentSlot::None)
+		{
+			// 소비 아이템 등은 기존 방식으로 지급합니다.
+			const FGridAddResult Result =
+				Inventory->AddItem(ItemId, RemainingCount);
+
+			if (Result.Added > 0)
+			{
+				if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
+				{
+					WHPS->RecordItemAcquired(ItemId, Result.Added);
+				}
+			}
+
+			RemainingCount = Result.Remaining;
+
+			if (RemainingCount > 0)
+			{
+				if (Result.Result == EGridInventoryResult::NoSpace
+					|| Result.Result == EGridInventoryResult::Partial)
+				{
+					NotFitItemId = ItemId;
+				}
+				else
+				{
+					UE_LOG(LogTemp, Warning,
+						TEXT("[WHLootStats] Item add failed. Item=%s Result=%d"),
+						*ItemId.ToString(),
+						static_cast<int32>(Result.Result));
+				}
+			}
 		}
 		else
 		{
-			NotFitItemId = It.Key();
+			if (!IsValid(InstanceStats))
+			{
+				// 수량은 그대로 남겨 다음 루팅 때 다시 시도합니다.
+				if (!bAuto)
+				{
+					UE_LOG(LogTemp, Error,
+						TEXT("[WHLootStats] Adapter missing. Item=%s"),
+						*ItemId.ToString());
+				}
+				continue;
+			}
+
+			FWHLootEquipmentCacheStruct* Prepared =
+				EquipmentCache.Find(ItemId);
+
+			if (!Prepared)
+			{
+				const int32* OptionSeed = PendingOptionSeeds.Find(PS);
+
+				if (!OptionSeed)
+				{
+					UE_LOG(LogTemp, Error,
+						TEXT("[WHLootStats] Option seed missing. Item=%s"),
+						*ItemId.ToString());
+					continue;
+				}
+
+				// 보상 난수와 별도로, 아이템 종류마다 옵션 난수를 만듭니다.
+				// 다른 아이템의 옵션 개수가 달라져도 이 스트림에는 영향이 없습니다.
+				uint32 SeedHash = HashCombine(
+					GetTypeHash(*OptionSeed),
+					FCrc::StrCrc32(TEXT("WHLootEquipmentOptions")));
+
+				SeedHash = HashCombine(
+					SeedHash,
+					FCrc::StrCrc32(*ItemId.ToString()));
+
+				FRandomStream OptionStream(
+					static_cast<int32>(SeedHash & 0x7fffffffu));
+
+				FWHLootEquipmentCacheStruct NewCache;
+				NewCache.EquipmentRolls.Reserve(RemainingCount);
+
+				bool bPreparedAll = true;
+
+				for (int32 Index = 0; Index < RemainingCount; ++Index)
+				{
+					TArray<FWHItemStatRollStruct> Rolls;
+
+					if (!InstanceStats->TryGenerateEquipmentRolls(
+						ItemId,
+						OptionStream,
+						Rolls))
+					{
+						bPreparedAll = false;
+						break;
+					}
+
+					NewCache.EquipmentRolls.Add(MoveTemp(Rolls));
+				}
+
+				if (!bPreparedAll)
+				{
+					// 실패한 중간 결과는 저장하지 않습니다.
+					// 다음 루팅에서 같은 시드로 준비를 다시 시도합니다.
+					if (!bAuto)
+					{
+						UE_LOG(LogTemp, Warning,
+							TEXT("[WHLootStats] Preparation failed; reward retained. Item=%s"),
+							*ItemId.ToString());
+					}
+					continue;
+				}
+
+				Prepared = &EquipmentCache.Add(
+					ItemId,
+					MoveTemp(NewCache));
+
+				UE_LOG(LogTemp, Log,
+					TEXT("[WHLootStats] Prepared Item=%s Count=%d"),
+					*ItemId.ToString(),
+					RemainingCount);
+			}
+
+			// 이미 지급한 개수를 제외한 옵션 수와 남은 수량이 같아야 합니다.
+			if (Prepared->NextIndex < 0
+				|| Prepared->NextIndex > Prepared->EquipmentRolls.Num()
+				|| Prepared->EquipmentRolls.Num() - Prepared->NextIndex
+					!= RemainingCount)
+			{
+				UE_LOG(LogTemp, Error,
+					TEXT("[WHLootStats] Pending count mismatch. Item=%s"),
+					*ItemId.ToString());
+				continue;
+			}
+
+			while (RemainingCount > 0)
+			{
+				// 공간 부족과 다른 실패를 구분하기 위해 배치 가능 여부를 확인합니다.
+				FGridItemDefinition Definition;
+
+				if (!Inventory->ResolveDefinition(ItemId, Definition))
+				{
+					UE_LOG(LogTemp, Error,
+						TEXT("[WHLootStats] Definition resolution failed. Item=%s"),
+						*ItemId.ToString());
+					break;
+				}
+
+				FIntPoint FreePosition;
+
+				bool bHasSpace =
+					Inventory->FindFirstFit(Definition.Size, FreePosition);
+
+				if (!bHasSpace && Definition.bCanRotate)
+				{
+					bHasSpace = Inventory->FindFirstFit(
+						FIntPoint(Definition.Size.Y, Definition.Size.X),
+						FreePosition);
+				}
+
+				if (!bHasSpace)
+				{
+					NotFitItemId = ItemId;
+					break;
+				}
+
+				const TArray<FWHItemStatRollStruct> RollsToAdd =
+					Prepared->EquipmentRolls[Prepared->NextIndex];
+
+				FGuid NewInstanceId;
+
+				if (!InstanceStats->TryAddEquipmentWithRolls(
+					ItemId,
+					RollsToAdd,
+					NewInstanceId))
+				{
+					// 확정 옵션과 남은 수량을 유지합니다.
+					// 등록 실패를 무조건 공간 부족으로 알리지 않습니다.
+					if (!bAuto)
+					{
+						UE_LOG(LogTemp, Warning,
+							TEXT("[WHLootStats] Equipment add failed; reward retained. Item=%s"),
+							*ItemId.ToString());
+					}
+					break;
+				}
+
+				++Prepared->NextIndex;
+				--RemainingCount;
+
+				if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
+				{
+					WHPS->RecordItemAcquired(ItemId, 1);
+				}
+
+				UE_LOG(LogTemp, Log,
+					TEXT("[WHLootStats] Added Item=%s Instance=%s Remaining=%d"),
+					*ItemId.ToString(),
+					*NewInstanceId.ToString(),
+					RemainingCount);
+
+				for (const FWHItemStatRollStruct& Roll : RollsToAdd)
+				{
+					UE_LOG(LogTemp, Log,
+						TEXT("[WHLootStats] Item=%s Instance=%s Tag=%s Bonus=%d"),
+						*ItemId.ToString(),
+						*NewInstanceId.ToString(),
+						*Roll.StatTag.ToString(),
+						Roll.Bonus);
+				}
+			}
+		}
+
+		if (RemainingCount <= 0)
+		{
+			EquipmentCache.Remove(ItemId);
+			It.RemoveCurrent();
 		}
 	}
 
@@ -216,6 +469,9 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 	if (Items->Num() == 0)
 	{
 		PendingLoot.Remove(PS);
+		PendingEquipment.Remove(PS);
+		PendingOptionSeeds.Remove(PS);
+		
 		FinishedLooters.Add(PS);
 		GetOwner()->ForceNetUpdate();
 	}
