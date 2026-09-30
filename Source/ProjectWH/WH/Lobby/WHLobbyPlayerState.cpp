@@ -9,6 +9,7 @@ void AWHLobbyPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AWHLobbyPlayerState, bReady);
+	DOREPLIFETIME(AWHLobbyPlayerState, bHost);
 }
 
 void AWHLobbyPlayerState::SetReady(bool bInReady)

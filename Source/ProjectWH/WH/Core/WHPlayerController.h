@@ -9,6 +9,7 @@
 class ALevelSequenceActor;
 class ULevelSequencePlayer;
 class UWHInGameHUDWidget;
+class UWHPartyBoardWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnMapVisibilityChangedDelegate, bool, bVisible);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnBonfireCutsceneDelegate, EWHBonfireCutsceneType, Type);
@@ -59,6 +60,7 @@ public:
 	/**
 	 * 테스트용: Steam 로비 없이 런 서버로 바로 접속 (로비 전원 레디와 같은 경로 — 프리로드 + 파티 로딩 동기화).
 	 * 콘솔: Debug_TravelToRunServer 127.0.0.1:7777?PartySize=2
+	 * |로 여러 서버를 주면 로비처럼 앞에서부터 시도한다 (쉼표는 -ExecCmds 구분자라 못 씀): 127.0.0.1:7777?Party=A|127.0.0.1:7778?Party=A
 	 */
 	UFUNCTION(Exec, Category = "WH|Debug")
 	void Debug_TravelToRunServer(const FString& URL);
@@ -77,6 +79,10 @@ public:
 	/** 허브 기록 보관소 NPC와 상호작용 → 이 화면에 기록 보관소 창 (Message.Record.ArchiveOpened) */
 	UFUNCTION(Client, Reliable)
 	void Client_OpenRecordArchive(AActor* Keeper);
+
+	/** 허브 파티 오브젝트와 상호작용 → 이 화면에 파티 창 (방 목록 / 만들기 / 참가) */
+	UFUNCTION(Client, Reliable)
+	void Client_OpenPartyBoard(TSubclassOf<UWHPartyBoardWidget> WidgetClass);
 
 	/** 층 전환 포탈 컷신 (UWHRunState_Floor가 호출). Origin 위치/회전을 원점으로 재생. */
 	UFUNCTION(Client, Reliable)
@@ -123,6 +129,9 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UWHInGameHUDWidget> InGameHUDWidget;
+
+	/** 열려 있는 파티 창 (중복 방지) */
+	TWeakObjectPtr<UWHPartyBoardWidget> PartyBoardWidget;
 
 	void PlayCutscene(EWHBonfireCutsceneType Type, ULevelSequence* Sequence, const FTransform& Origin);
 
