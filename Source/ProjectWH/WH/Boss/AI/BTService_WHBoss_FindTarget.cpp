@@ -5,7 +5,7 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Engine/TriggerBox.h"
 
-#include "WHBossMonsterBase.h"
+#include "WH/Boss/WHBossMonsterBase.h"
 #include "WH/Characters/WHCharacter.h"
 
 UBTService_WHBoss_FindTarget::UBTService_WHBoss_FindTarget()
