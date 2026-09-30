@@ -6,6 +6,8 @@
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
 #include "WH/UI/WHInGameHUDWidget.h"
+#include "WH/Record/WHRecordSubsystem.h"
+#include "WH/Core/Message/WHMessageTags.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Net/UnrealNetwork.h"
 
@@ -147,6 +149,22 @@ void AWHPlayerController::Client_PlayBonfireCutscene_Implementation(EWHBonfireCu
 	{
 		PlayCutscene(Type, Bonfire->GetCutsceneSequence(Type), Bonfire->GetActorTransform());
 	}
+}
+
+void AWHPlayerController::Client_ReceiveRunResult_Implementation(const FWHRunResultStruct& Result)
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHRecord] Result received (%d players)"), Result.Party.Num());
+	if (UWHRecordSubsystem* Records = UWHRecordSubsystem::Get(this))
+	{
+		Records->HandleRunResult(Result);
+	}
+}
+
+void AWHPlayerController::Client_OpenRecordArchive_Implementation(AActor* Keeper)
+{
+	FWHRecordArchiveOpenedMessageStruct Message;
+	Message.Keeper = Keeper;
+	WHMessageTags::Broadcast(this, WHMessageTags::Record_ArchiveOpened, Message);
 }
 
 void AWHPlayerController::Client_PlayCutscene_Implementation(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin)

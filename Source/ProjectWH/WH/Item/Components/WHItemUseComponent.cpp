@@ -15,6 +15,7 @@
 #include "WH/Item/Fragments/WHItemUseEffectFragment.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "WH/Core/WHPlayerState.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -205,6 +206,14 @@ void UWHItemUseComponent::UseItemOnServer(FGuid ItemInstanceId)
 
 	const EGridInventoryResult RemoveResult =
 		Inventory->RemoveItem(ItemInstanceId, 1);
+
+	if (RemoveResult == EGridInventoryResult::Success)
+	{
+		if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PlayerController->PlayerState))
+		{
+			WHPS->AddStat(EWHStatType::ConsumablesUsed);
+		}
+	}
 
 	FGridInventorySlot RemainingSlot;
 	const int32 QuantityAfter =

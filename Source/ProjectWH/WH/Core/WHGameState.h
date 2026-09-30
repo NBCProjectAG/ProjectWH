@@ -6,6 +6,7 @@
 #include "WHGameState.generated.h"
 
 class UWHRunStateManagerComponent;
+class UWHRunRecordComponent;
 class UWHFloorModeData;
 
 UCLASS()
@@ -20,6 +21,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "RunPhase")
 	UWHRunStateManagerComponent* GetRunStateManagerComponent() const { return RunStateManagerComponent; }
+
+	/** 서버: 한 판 기록 수집 (통계/미니맵/결과 패킷) */
+	UWHRunRecordComponent* GetRunRecordComponent() const { return RunRecordComponent; }
 
 	/** 지금 층 (1부터). 런 시작 전엔 0. 레벨 담당은 Floor 페이즈 진입 시 이 값과 모드로 층을 구성한다. */
 	UFUNCTION(BlueprintPure, Category = "RunPhase|Floor")
@@ -62,6 +66,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RunPhase")
 	TObjectPtr<UWHRunStateManagerComponent> RunStateManagerComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RunPhase")
+	TObjectPtr<UWHRunRecordComponent> RunRecordComponent;
 
 private:
 	UPROPERTY(Replicated)
