@@ -9,6 +9,7 @@
 class ALevelSequenceActor;
 class ULevelSequencePlayer;
 class UWHInGameHUDWidget;
+class UWHPartyBoardWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnMapVisibilityChangedDelegate, bool, bVisible);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnBonfireCutsceneDelegate, EWHBonfireCutsceneType, Type);
@@ -79,6 +80,10 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_OpenRecordArchive(AActor* Keeper);
 
+	/** 허브 파티 오브젝트와 상호작용 → 이 화면에 파티 창 (방 목록 / 만들기 / 참가) */
+	UFUNCTION(Client, Reliable)
+	void Client_OpenPartyBoard(TSubclassOf<UWHPartyBoardWidget> WidgetClass);
+
 	/** 층 전환 포탈 컷신 (UWHRunState_Floor가 호출). Origin 위치/회전을 원점으로 재생. */
 	UFUNCTION(Client, Reliable)
 	void Client_PlayCutscene(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin);
@@ -124,6 +129,9 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UWHInGameHUDWidget> InGameHUDWidget;
+
+	/** 열려 있는 파티 창 (중복 방지) */
+	TWeakObjectPtr<UWHPartyBoardWidget> PartyBoardWidget;
 
 	void PlayCutscene(EWHBonfireCutsceneType Type, ULevelSequence* Sequence, const FTransform& Origin);
 

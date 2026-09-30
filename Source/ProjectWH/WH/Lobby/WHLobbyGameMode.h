@@ -19,8 +19,12 @@ public:
 
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 
-	/** 누군가 레디를 바꿨을 때 (AWHLobbyPlayerController::Server_SetReady) — 전원 레디면 출발 */
-	void HandleReadyChanged();
+	/** 입장/퇴장 때 파티원 이름을 세션에 광고 (방 목록의 참가자 칸) */
+	virtual void PostLogin(APlayerController* NewPlayer) override;
+	virtual void Logout(AController* Exiting) override;
+
+	/** 방장이 "등반 시작" (AWHLobbyPlayerController::Server_StartRun) — 전원 준비됐으면 출발 */
+	void RequestStartRun(APlayerController* Requester);
 
 protected:
 	/**
@@ -36,6 +40,9 @@ protected:
 
 private:
 	void StartRunTravel();
+
+	/** 방장이 맨 앞(입장 순서). Exiting은 뺀다 */
+	void AdvertiseMembers(const AController* Exiting = nullptr);
 
 	bool bRunTravelStarted = false;
 	FTimerHandle HostTravelTimerHandle;

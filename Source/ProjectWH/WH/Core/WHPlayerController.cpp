@@ -7,6 +7,7 @@
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
 #include "WH/UI/WHInGameHUDWidget.h"
+#include "WH/UI/Party/WHPartyBoardWidget.h"
 #include "WH/Record/WHRecordSubsystem.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "UObject/ConstructorHelpers.h"
@@ -166,6 +167,20 @@ void AWHPlayerController::Client_OpenRecordArchive_Implementation(AActor* Keeper
 	FWHRecordArchiveOpenedMessageStruct Message;
 	Message.Keeper = Keeper;
 	WHMessageTags::Broadcast(this, WHMessageTags::Record_ArchiveOpened, Message);
+}
+
+void AWHPlayerController::Client_OpenPartyBoard_Implementation(TSubclassOf<UWHPartyBoardWidget> WidgetClass)
+{
+	if (!WidgetClass || (PartyBoardWidget.IsValid() && PartyBoardWidget->IsInViewport()))
+	{
+		return;
+	}
+
+	PartyBoardWidget = CreateWidget<UWHPartyBoardWidget>(this, WidgetClass);
+	if (PartyBoardWidget.IsValid())
+	{
+		PartyBoardWidget->AddToViewport(10);
+	}
 }
 
 void AWHPlayerController::Client_PlayCutscene_Implementation(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin)

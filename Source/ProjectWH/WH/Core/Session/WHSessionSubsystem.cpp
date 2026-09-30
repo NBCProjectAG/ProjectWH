@@ -175,6 +175,7 @@ void UWHSessionSubsystem::CreateSession(const FWHCreateSessionSettingsStruct& Se
 	LastSessionSettings->Set(FName(TEXT("RoomName")), AdvertisedRoomName, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
 	LastSessionSettings->Set(FName(TEXT("FriendsOnly")), CreateSettings.bFriendsOnly, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
 	LastSessionSettings->Set(FName(TEXT("ProjectName")), FString(TEXT("ProjectWH")), EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+	LastSessionSettings->Set(FName(TEXT("SeedMode")), CreateSettings.bUseCustomSeed, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
 
 	ULocalPlayer* LocalPlayer = GetGameInstance()->GetFirstGamePlayer();
 	if (!LocalPlayer)
@@ -413,6 +414,26 @@ bool UWHSessionSubsystem::TryNextRunServer()
 		}
 	}));
 	return true;
+}
+
+int32 UWHSessionSubsystem::GetCurrentSessionMaxPlayers() const
+{
+	const FNamedOnlineSession* Session = SessionInterface.IsValid() ? SessionInterface->GetNamedSession(NAME_GameSession) : nullptr;
+	return Session ? Session->SessionSettings.NumPublicConnections : ExpectedPlayerCount;
+}
+
+void UWHSessionSubsystem::UpdateAdvertisedMembers(const TArray<FString>& MemberNames)
+{
+	FNamedOnlineSession* Session = SessionInterface.IsValid() ? SessionInterface->GetNamedSession(NAME_GameSession) : nullptr;
+	if (!Session)
+	{
+		return;
+	}
+
+	// 방 이름처럼 Base64 (스팀 OSS 한글 깨짐)
+	FOnlineSessionSettings Settings = Session->SessionSettings;
+	Settings.Set(FName(TEXT("Members")), FBase64::Encode(FString::Join(MemberNames, TEXT("\n"))), EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+	SessionInterface->UpdateSession(NAME_GameSession, Settings, true);
 }
 
 void UWHSessionSubsystem::EndSession()
@@ -868,9 +889,23 @@ void UWHSessionSubsystem::HandleFindSessionsComplete(const bool bWasSuccessful)
 			else
 			{
 				Entry.RoomName = Result.Session.OwningUserName.IsEmpty()
-					? TEXT("Party Room")
-					: FString::Printf(TEXT("%s's Party"), *Result.Session.OwningUserName);
+					? TEXT("파티")
+					: FString::Printf(TEXT("%s의 파티"), *Result.Session.OwningUserName);
 			}
+
+			// 파티원 이름 (방장이 로비에서 갱신, Base64). 아직 광고 전이면 방장 이름만
+			FString EncodedMembers;
+			FString DecodedMembers;
+			if (Result.Session.SessionSettings.Get(FName(TEXT("Members")), EncodedMembers)
+				&& FBase64::Decode(EncodedMembers, DecodedMembers))
+			{
+				DecodedMembers.ParseIntoArray(Entry.MemberNames, TEXT("\n"));
+			}
+			if (Entry.MemberNames.IsEmpty() && !Result.Session.OwningUserName.IsEmpty())
+			{
+				Entry.MemberNames.Add(Result.Session.OwningUserName);
+			}
+			Result.Session.SessionSettings.Get(FName(TEXT("SeedMode")), Entry.bCustomSeed);
 
 			// 3. 맵 이름 추출
 			FString ExtractedMapName;

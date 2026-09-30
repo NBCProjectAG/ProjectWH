@@ -88,6 +88,9 @@ public:
 	 */
 	void TravelToRunServer(const TArray<FString>& InRunServerURLs);
 
+	/** 방장: 파티원 이름(방장이 맨 앞)을 세션에 광고한다. 방 목록의 참가자 칸에 나온다 (AWHLobbyGameMode가 입장/퇴장 때 호출) */
+	void UpdateAdvertisedMembers(const TArray<FString>& MemberNames);
+
 	/** 현재 매칭 서브플로우 상태 */
 	UFUNCTION(BlueprintPure, Category = "WH|Session")
 	EWHSessionStateType GetSessionState() const { return SessionState; }
@@ -114,6 +117,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "WH|Lobby")
 	int32 GetExpectedPlayerCount() const { return ExpectedPlayerCount; }
+
+	/** 지금 들어와 있는 세션의 정원 (참가자도 알 수 있음). 세션이 없으면 ExpectedPlayerCount */
+	UFUNCTION(BlueprintPure, Category = "WH|Lobby")
+	int32 GetCurrentSessionMaxPlayers() const;
 
 	/** 방장이 방 생성 때 입력한 시드. 없으면 -1 (런 서버가 무작위) */
 	UFUNCTION(BlueprintPure, Category = "WH|Lobby")

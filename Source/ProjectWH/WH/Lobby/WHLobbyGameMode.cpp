@@ -2,6 +2,7 @@
 #include "WHLobbyPlayerController.h"
 #include "WHLobbyPlayerState.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerState.h"
 #include "TimerManager.h"
 #include "WH/Core/Session/WHSessionSubsystem.h"
 
@@ -37,9 +38,52 @@ void AWHLobbyGameMode::PreLogin(const FString& Options, const FString& Address, 
 	}
 }
 
-void AWHLobbyGameMode::HandleReadyChanged()
+void AWHLobbyGameMode::PostLogin(APlayerController* NewPlayer)
 {
-	if (bRunTravelStarted)
+	Super::PostLogin(NewPlayer);
+
+	// 리슨서버 주인 = 방장. 방장은 준비 대신 "등반 시작"을 누르므로 늘 준비된 것으로 센다
+	AWHLobbyPlayerState* LobbyPS = NewPlayer->GetPlayerState<AWHLobbyPlayerState>();
+	if (LobbyPS && NewPlayer->IsLocalController())
+	{
+		LobbyPS->SetHost();
+		LobbyPS->SetReady(true);
+	}
+
+	AdvertiseMembers();
+}
+
+void AWHLobbyGameMode::Logout(AController* Exiting)
+{
+	Super::Logout(Exiting);
+	AdvertiseMembers(Exiting);
+}
+
+void AWHLobbyGameMode::AdvertiseMembers(const AController* Exiting)
+{
+	UWHSessionSubsystem* SessionSubsystem = GetGameInstance()->GetSubsystem<UWHSessionSubsystem>();
+	if (!SessionSubsystem || !GameState)
+	{
+		return;
+	}
+
+	// PlayerArray는 입장 순서라 방장(첫 입장)이 맨 앞. 퇴장 중인 사람은 아직 배열에 남아 있다
+	const APlayerState* ExitingState = Exiting ? Exiting->PlayerState.Get() : nullptr;
+	TArray<FString> Names;
+	for (const APlayerState* PS : GameState->PlayerArray)
+	{
+		if (PS && PS != ExitingState)
+		{
+			Names.Add(PS->GetPlayerName());
+		}
+	}
+	SessionSubsystem->UpdateAdvertisedMembers(Names);
+}
+
+void AWHLobbyGameMode::RequestStartRun(APlayerController* Requester)
+{
+	const AWHLobbyPlayerState* RequesterPS = Requester ? Requester->GetPlayerState<AWHLobbyPlayerState>() : nullptr;
+	if (bRunTravelStarted || !RequesterPS || !RequesterPS->IsHost())
 	{
 		return;
 	}
