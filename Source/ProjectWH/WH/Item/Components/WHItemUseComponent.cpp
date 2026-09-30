@@ -15,6 +15,8 @@
 #include "WH/Item/Fragments/WHItemUseEffectFragment.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "WH/Item/Actors/WHItemPickup.h"
+#include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -317,32 +319,93 @@ void UWHItemUseComponent::DropItemOnServer(FGuid ItemInstanceId)
 		return;
 	}
 
+		if (!PickupClass->IsChildOf(AWHItemPickup::StaticClass()))
+	{
+		UE_LOG(
+			LogTemp,
+			Error,
+			TEXT("[WHItemDrop] PickupClass must derive from WHItemPickup."));
+
+		return;
+	}
+
+	FWHItemInstanceStatsStruct EquipmentData;
+
+	const bool bIsEquipment =
+		Slot.EquipmentType != EGridEquipmentSlot::None;
+
+	if (bIsEquipment)
+	{
+		const UWHItemInstanceStatsComponent* InstanceStats =
+			PlayerController->PlayerState
+				->FindComponentByClass<UWHItemInstanceStatsComponent>();
+
+		if (!InstanceStats
+			|| !InstanceStats->TryGetItemStats(
+				ItemInstanceId,
+				EquipmentData))
+		{
+			UE_LOG(
+				LogTemp,
+				Error,
+				TEXT("[WHItemDrop] Equipment stats missing. Instance=%s"),
+				*ItemInstanceId.ToString());
+
+			return;
+		}
+	}
+
 	const FVector SpawnLocation =
 		Pawn->GetActorLocation()
 		+ Pawn->GetActorForwardVector() * DropDistance
-		+ FVector(0.0f, 0.0f, 0.0f);
+		+ FVector(0.0f, 0.0f, DropHeight);
 
-	FActorSpawnParameters SpawnParameters;
-	SpawnParameters.Owner = Pawn;
-	SpawnParameters.Instigator = Pawn;
-	SpawnParameters.SpawnCollisionHandlingOverride =
-		ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FTransform SpawnTransform(
+		Pawn->GetActorRotation(),
+		SpawnLocation);
 
-	AGridInventoryPickup* Pickup =
-		GetWorld()->SpawnActor<AGridInventoryPickup>(
-			PickupClass,
-			SpawnLocation,
-			Pawn->GetActorRotation(),
-			SpawnParameters);
+	AWHItemPickup* Pickup =
+		GetWorld()->SpawnActorDeferred<AWHItemPickup>(
+			PickupClass.Get(),
+			SpawnTransform,
+			Pawn,
+			Pawn,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 
-	if (!Pickup)
+	if (!IsValid(Pickup))
 	{
 		return;
 	}
 
-	Pickup->DefinitionId = DefinitionId;
-	Pickup->Count = DropCount;
-	Pickup->ForceNetUpdate();
+	if (!Pickup->InitializeDroppedItem(
+		DefinitionId,
+		DropCount,
+		bIsEquipment ? &EquipmentData : nullptr))
+	{
+		Pickup->Destroy();
+		return;
+	}
+
+	// 이 시점에도 수집은 차단되어 있습니다.
+	Pickup->FinishSpawning(SpawnTransform);
+
+	if (!IsValid(Pickup) || Pickup->IsActorBeingDestroyed())
+	{
+		return;
+	}
+
+	// BP 생성 과정에서 아이템 데이터가 변경되었다면 중단합니다.
+	if (Pickup->DefinitionId != DefinitionId
+		|| Pickup->Count != DropCount)
+	{
+		UE_LOG(
+			LogTemp,
+			Error,
+			TEXT("[WHItemDrop] Pickup data changed during construction."));
+
+		Pickup->Destroy();
+		return;
+	}
 
 	const EGridInventoryResult RemoveResult =
 		Inventory->RemoveItem(ItemInstanceId, DropCount);
@@ -353,8 +416,27 @@ void UWHItemUseComponent::DropItemOnServer(FGuid ItemInstanceId)
 		return;
 	}
 
-	UE_LOG(LogTemp, Log,
+	// 원본 제거에 성공하면 Adapter의 기존 기록도 정리됩니다.
+	// EquipmentData는 이미 복사한 값이므로 여기서도 사용할 수 있습니다.
+	for (const FWHItemStatRollStruct& Roll : EquipmentData.Rolls)
+	{
+		UE_LOG(
+			LogTemp,
+			Log,
+			TEXT("[WHItemDropStats] Item=%s Tag=%s Bonus=%d"),
+			*DefinitionId.ToString(),
+			*Roll.StatTag.ToString(),
+			Roll.Bonus);
+	}
+
+	UE_LOG(
+		LogTemp,
+		Log,
 		TEXT("[WHItemDrop] Spawned Item=%s Count=%d"),
 		*DefinitionId.ToString(),
 		DropCount);
+
+	// 원본 제거를 완료한 뒤 수집을 허용합니다.
+	// 즉시 재획득되어 Pickup이 파괴될 수 있으므로 이후에는 접근하지 않습니다.
+	Pickup->ActivatePickup();
 }

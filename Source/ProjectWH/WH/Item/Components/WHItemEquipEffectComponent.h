@@ -10,6 +10,7 @@
 
 class UAbilitySystemComponent;
 class UGridInventoryComponent;
+class UWHItemInstanceStatsComponent;
 
 UCLASS(ClassGroup = (WH), meta = (BlueprintSpawnableComponent))
 class PROJECTWH_API UWHItemEquipEffectComponent : public UActorComponent
@@ -26,6 +27,9 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UGridInventoryComponent> Inventory;
+	
+	UPROPERTY(Transient)
+	TObjectPtr<UWHItemInstanceStatsComponent> InstanceStats;
 
 	TMap<FGuid, TArray<FActiveGameplayEffectHandle>> ActiveEffectsByInstance;
 

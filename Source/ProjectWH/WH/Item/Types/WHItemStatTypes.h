@@ -74,3 +74,35 @@ struct PROJECTWH_API FWHItemInstanceStatsStruct
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Item Stats")
 	TArray<FWHItemStatRollStruct> Rolls;
 };
+
+	// UI는 Text를 그대로 표시할 수 있음.
+	// 필요 시, BaseValue / Bonus / FinalValue도 개별적으로 사용할 수 있음.
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHItemStatDisplayStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Item Stats")
+	FGameplayTag StatTag;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Item Stats")
+	FText DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Item Stats")
+	float BaseValue = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Item Stats")
+	int32 Bonus = 0;
+
+		// bReady가 true일 때만 확정된 합계.
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Item Stats")
+	float FinalValue = 0.0f;
+
+		// 정상적인 추가값 0과 옵션 기록이 없는 상태를 구분.
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Item Stats")
+	bool bReady = false;
+
+		// 예: 공격력 15(+4), 공격력 15(-2)
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Item Stats")
+	FText Text;
+};
