@@ -9,6 +9,7 @@
 #include "WH/Item/Types/WHItemRarityType.h"
 #include "WH/Item/Types/WHItemCategoryType.h"
 #include "WH/Item/Types/WHRelicTypes.h"
+#include "WH/Item/Types/WHItemStatTypes.h"
 #include "WHItemDefinitionRowStruct.generated.h"
 
 class UStaticMesh;
@@ -60,6 +61,12 @@ struct PROJECTWH_API FWHItemDefinitionRowStruct : public FGridItemDefinition
 		// 같은 태그가 Fragment에도 있으면 이 값을 우선.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Use")
 	TMap<FGameplayTag, float> UseEffectMagnitudeOverrides;
+	
+	// 장비별 기본 수치와 랜덤 추가값 범위.
+	// 같은 StatTag는 배열 안에서 한 번만 등록합니다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,	Category = "WH|Equipment",
+		meta = (TitleProperty = "DisplayName",EditCondition ="EquipmentType != EGridEquipmentSlot::None",EditConditionHides))
+	TArray<FWHItemStatDefinitionStruct> EquipmentStats;
 	
 		// 유물 Fragment를 사용하는 행에서만 적용되는 개별 유물 설정.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Relic")

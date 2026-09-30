@@ -90,6 +90,10 @@ struct GRIDINVENTORYRUNTIME_API FGridAddResult
     int32 Added = 0;
     UPROPERTY(BlueprintReadOnly, Category="Inventory")
     int32 Remaining = 0;
+        // 아이템 옵션 추가 호출로 새로 생성한 슬롯 ID. 생성 순서대로 저장.
+        // 기존 스택의 수량만 늘어난 경우는 포함하지 않음.
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    TArray<FGuid> CreatedInstanceIds;
 };
 
 /** Geometry is independent of the item subobject's arrival order. */
