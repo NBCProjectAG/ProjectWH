@@ -7,7 +7,11 @@
 class UBoxComponent;
 class USoundBase;
 
-/** Sliding door that opens when a "Player"-tagged actor enters its trigger box and closes when it leaves. */
+/**
+ * Sliding door between two rooms. The game decides when it opens (server SetOpen, replicated) — the door
+ * itself never reacts to who walks up to it. TriggerVolume is the area in front of/behind the door that
+ * the game can watch (e.g. "players gathered at this door").
+ */
 UCLASS()
 class PCGDUNGEON_API ADungeonDoor : public AActor
 {
@@ -16,11 +20,14 @@ class PCGDUNGEON_API ADungeonDoor : public AActor
 public:
 	ADungeonDoor();
 
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
 	// Asset socket for the door mesh — assign the purchased door mesh here (in a Blueprint subclass
 	// or per-instance) rather than hardcoding it.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dungeon")
 	TObjectPtr<UStaticMeshComponent> DoorMesh;
 
+	// Overlaps pawns only; spans both sides of the doorway by default (door local Y = across the passage).
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dungeon")
 	TObjectPtr<UBoxComponent> TriggerVolume;
 
@@ -37,26 +44,33 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Motion", meta = (ClampMin = "0.01"))
 	float MoveDuration = 1.0f;
 
+	// Server: open or close. Clients follow through replication.
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "Dungeon")
+	void SetOpen(bool bOpen);
+
+	UFUNCTION(BlueprintPure, Category = "Dungeon")
+	bool IsOpen() const { return bIsOpen; }
+
 protected:
-	virtual void BeginPlay() override;
+	virtual void PostInitializeComponents() override;
 
-	UFUNCTION()
-	void OnTriggerBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor,
-		UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
-
-	UFUNCTION()
-	void OnTriggerEndOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor,
-		UPrimitiveComponent* OtherComp, int32 OtherBodyIndex);
+	// Every machine, whenever the door starts opening/closing — hook extra effects here.
+	UFUNCTION(BlueprintImplementableEvent, Category = "Dungeon")
+	void OnOpenChanged(bool bOpen);
 
 private:
-	void OpenDoor();
-	void CloseDoor();
+	UFUNCTION()
+	void OnRep_IsOpen();
+
+	void StartMove();
 	void TickMove();
+
+	UPROPERTY(ReplicatedUsing = OnRep_IsOpen)
+	bool bIsOpen = false;
 
 	FVector ClosedLocation = FVector::ZeroVector;
 	FVector MoveStartLocation = FVector::ZeroVector;
 	FVector MoveTargetLocation = FVector::ZeroVector;
 	float MoveElapsed = 0.f;
-	bool bIsOpen = false;
 	FTimerHandle MoveTimerHandle;
 };

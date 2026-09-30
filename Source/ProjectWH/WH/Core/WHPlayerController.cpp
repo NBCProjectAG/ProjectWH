@@ -5,10 +5,20 @@
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
+#include "WH/UI/WHInGameHUDWidget.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Net/UnrealNetwork.h"
 
 AWHPlayerController::AWHPlayerController()
 {
 	bShowMouseCursor = false;
+
+	static ConstructorHelpers::FClassFinder<UWHInGameHUDWidget> HUDClass(
+		TEXT("/Game/WH/UI/InGameUI/WBP_WHInGameHUDWidget"));
+	if (HUDClass.Succeeded())
+	{
+		InGameHUDWidgetClass = HUDClass.Class;
+	}
 }
 
 void AWHPlayerController::BeginPlay()
@@ -20,6 +30,15 @@ void AWHPlayerController::BeginPlay()
 		// Default to game-only input mode
 		FInputModeGameOnly InputMode;
 		SetInputMode(InputMode);
+
+		if (!InGameHUDWidget && InGameHUDWidgetClass)
+		{
+			InGameHUDWidget = CreateWidget<UWHInGameHUDWidget>(this, InGameHUDWidgetClass);
+			if (InGameHUDWidget)
+			{
+				InGameHUDWidget->AddToViewport();
+			}
+		}
 
 		if (UWHLoadingSubsystem* LoadingSubsystem = GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>())
 		{
@@ -74,6 +93,39 @@ void AWHPlayerController::Client_NotifyAllPeersReady_Implementation()
 	}
 }
 
+void AWHPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(AWHPlayerController, FloorStartRoom, COND_OwnerOnly);
+}
+
+void AWHPlayerController::SetFloorStartRoom(AActor* StartRoom)
+{
+	FloorStartRoom = StartRoom;
+
+	// 서버에서 조종하는 로컬 플레이어(리슨/스탠드얼론)는 OnRep이 없고 방도 이미 있다
+	if (IsLocalController())
+	{
+		OnRep_FloorStartRoom();
+	}
+}
+
+void AWHPlayerController::OnRep_FloorStartRoom()
+{
+	if (FloorStartRoom)
+	{
+		Server_NotifyFloorReady(FloorStartRoom);
+	}
+}
+
+void AWHPlayerController::Server_NotifyFloorReady_Implementation(AActor* StartRoom)
+{
+	if (AWHGameMode* WHGameMode = GetWorld()->GetAuthGameMode<AWHGameMode>())
+	{
+		WHGameMode->NotifyFloorReady(this, StartRoom);
+	}
+}
+
 void AWHPlayerController::Server_SpectateNextTarget_Implementation()
 {
 	if (AWHGameMode* WHGameMode = GetWorld()->GetAuthGameMode<AWHGameMode>())
@@ -90,7 +142,20 @@ void AWHPlayerController::Client_PlayBonfireCutscene_Implementation(EWHBonfireCu
 		return;
 	}
 
-	ULevelSequence* Sequence = Bonfire ? Bonfire->GetCutsceneSequence(Type) : nullptr;
+	// 시퀀스는 화톳불 기준으로 만든다 — 방마다 같은 시퀀스를 재사용
+	if (Bonfire)
+	{
+		PlayCutscene(Type, Bonfire->GetCutsceneSequence(Type), Bonfire->GetActorTransform());
+	}
+}
+
+void AWHPlayerController::Client_PlayCutscene_Implementation(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin)
+{
+	PlayCutscene(Type, Sequence.LoadSynchronous(), Origin);
+}
+
+void AWHPlayerController::PlayCutscene(EWHBonfireCutsceneType Type, ULevelSequence* Sequence, const FTransform& Origin)
+{
 	if (!Sequence)
 	{
 		return;
@@ -111,13 +176,12 @@ void AWHPlayerController::Client_PlayBonfireCutscene_Implementation(EWHBonfireCu
 		return;
 	}
 
-	// 시퀀스는 화톳불 기준으로 만든다 — 방마다 같은 시퀀스를 재사용
 	if (CutsceneActor)
 	{
 		CutsceneActor->bOverrideInstanceData = true;
 		if (UDefaultLevelSequenceInstanceData* InstanceData = Cast<UDefaultLevelSequenceInstanceData>(CutsceneActor->DefaultInstanceData))
 		{
-			InstanceData->TransformOriginActor = Bonfire;
+			InstanceData->TransformOrigin = Origin;
 		}
 	}
 

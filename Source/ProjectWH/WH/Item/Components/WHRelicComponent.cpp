@@ -8,6 +8,11 @@
 #include "AbilitySystemInterface.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+
+#include "WH/Core/Flow/WHRunPhaseTypes.h"
+#include "WH/Core/Message/WHMessageTags.h"
+#include "WH/Item/Fragments/WHItemRelicDeathPreventionFragment.h"
 
 #include "GridInventoryComponent.h"
 
@@ -25,8 +30,7 @@ void UWHRelicComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	APlayerState* PlayerState =
-		Cast<APlayerState>(GetOwner());
+	APlayerState* PlayerState =	Cast<APlayerState>(GetOwner());
 
 	if (!PlayerState || !PlayerState->HasAuthority())
 	{
@@ -37,18 +41,28 @@ void UWHRelicComponent::BeginPlay()
 		this,
 		&ThisClass::HandlePawnSet);
 
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		DeathPreventedListenerHandle =
+			UGameplayMessageSubsystem::Get(this).RegisterListener(WHMessageTags::Character_DeathPrevented,
+				this,	&ThisClass::OnCharacterDeathPrevented);
+	}
+	
 	RefreshOwnedEffects();
 }
 
 void UWHRelicComponent::EndPlay(
 	const EEndPlayReason::Type EndPlayReason)
 {
+	if (DeathPreventedListenerHandle.IsValid() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		UGameplayMessageSubsystem::Get(this).UnregisterListener(	DeathPreventedListenerHandle);
+	}
+	
 	if (APlayerState* PlayerState =
 		Cast<APlayerState>(GetOwner()))
 	{
-		PlayerState->OnPawnSet.RemoveDynamic(
-			this,
-			&ThisClass::HandlePawnSet);
+		PlayerState->OnPawnSet.RemoveDynamic(this,&ThisClass::HandlePawnSet);
 	}
 
 	if (GetOwner() && GetOwner()->HasAuthority())
@@ -471,6 +485,49 @@ void UWHRelicComponent::RemoveAllOwnedEffects(
 			InstanceId,
 			AbilitySystem);
 	}
+}
+
+void UWHRelicComponent::OnCharacterDeathPrevented(
+	FGameplayTag Channel,
+	const FWHRunPlayerMessageStruct& Message)
+{
+	if (!GetOwner()
+		|| !GetOwner()->HasAuthority()
+		|| Message.PlayerState != GetOwner())
+	{
+		return;
+	}
+
+	for (const FWHRelicEntry& Entry : Relics)
+	{
+		const UWHItemRelicEffectFragment* RelicFragment =
+			FindRelicFragment(Entry.DefinitionId);
+
+		if (!Cast<UWHItemRelicDeathPreventionFragment>(
+			RelicFragment))
+		{
+			continue;
+		}
+
+		const FGuid InstanceId = Entry.InstanceId;
+
+		if (RecordSuccessfulActivation(InstanceId))
+		{
+			UE_LOG(
+				LogTemp,
+				Log,
+				TEXT("[WHRelic] Death prevention activated Item=%s Instance=%s"),
+				*Entry.DefinitionId.ToString(),
+				*InstanceId.ToString());
+		}
+
+		return;
+	}
+
+	UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT("[WHRelic] Death prevention message received, but no revive relic was found."));
 }
 
 void UWHRelicComponent::OnRep_Relics()

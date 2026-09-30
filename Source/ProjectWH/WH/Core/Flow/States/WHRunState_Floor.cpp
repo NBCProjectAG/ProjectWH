@@ -2,20 +2,435 @@
 #include "WHRunState_Bonfire.h"
 #include "WH/Core/WHGameMode.h"
 #include "WH/Core/WHGameState.h"
+#include "WH/Core/WHPlayerController.h"
 #include "WH/Core/Flow/WHRunStateManagerComponent.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Interaction/WHBonfirePortal.h"
+#include "WH/PCG/WHDungeonConfigData.h"
+#include "WH/PCG/WHFloorModeData.h"
+#include "WH/PCG/WHRoomComponent.h"
+#include "WH/PCG/WHRoomProgression.h"
+#include "WH/PCG/WHRoomSpotComponent.h"
+#include "Generation/DungeonGenerator.h"
+#include "Rooms/DungeonRoomBase.h"
+#include "GridInventoryPickup.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "EngineUtils.h"
+#include "LevelSequence.h"
+#include "MovieScene.h"
+#include "MovieSceneTimeHelpers.h"
+#include "TimerManager.h"
+
+namespace
+{
+	constexpr float SideSpacing = 150.f;
+	const TArray<TObjectPtr<UWHFloorModeData>> NoFloorModes;
+
+	float GetSequenceSeconds(const TSoftObjectPtr<ULevelSequence>& Sequence)
+	{
+		const ULevelSequence* Loaded = Sequence.LoadSynchronous();
+		const UMovieScene* MovieScene = Loaded ? Loaded->GetMovieScene() : nullptr;
+		if (!MovieScene)
+		{
+			return 0.f;
+		}
+		const int32 Frames = UE::MovieScene::DiscreteSize(MovieScene->GetPlaybackRange());
+		return static_cast<float>(MovieScene->GetTickResolution().AsSeconds(FFrameTime(Frames)));
+	}
+
+	/** 방 가운데 바닥, 방 안쪽(+X)을 보는 방향. 방 원점은 입구(Back) 가장자리다 */
+	FTransform GetRoomCenter(const ADungeonRoomBase* Room)
+	{
+		const FTransform RoomTransform = Room->GetActorTransform();
+		return FTransform(FRotator(0.f, RoomTransform.Rotator().Yaw, 0.f),
+			RoomTransform.TransformPosition(FVector(Room->RoomDimensions.Depth * 0.5f, 0.f, 0.f)));
+	}
+
+	FTransform GetSpotOrCenter(const ADungeonRoomBase* Room, EWHRoomSpotType Type)
+	{
+		const TArray<UWHRoomSpotComponent*> Spots = UWHRoomSpotComponent::FindSpots(Room, Type);
+		return Spots.Num() > 0 ? Spots[0]->GetComponentTransform() : GetRoomCenter(Room);
+	}
+}
 
 void UWHRunState_Floor::OnEnterState(AWHGameState* InGameState)
 {
 	Super::OnEnterState(InGameState);
 
 	const AWHGameMode* GameMode = InGameState->GetWorld()->GetAuthGameMode<AWHGameMode>();
-	InGameState->AdvanceFloor(GameMode ? GameMode->GetFloorsPerChapter() : 3);
+	Config = GameMode ? GameMode->GetDungeonConfig() : nullptr;
+
+	// 장의 마지막 층은 장 마지막 층 모드(결투) 후보에서
+	const int32 FloorsPerChapter = GameMode ? GameMode->GetFloorsPerChapter() : 3;
+	const int32 NextFloor = InGameState->GetCurrentFloor() + 1;
+	const bool bChapterFinalFloor = FloorsPerChapter > 0 && NextFloor % FloorsPerChapter == 0;
+	InGameState->AdvanceFloor(Config ? (bChapterFinalFloor ? Config->ChapterFinalFloorModes : Config->NormalFloorModes) : NoFloorModes);
+
+	TActorIterator<ADungeonGenerator> It(InGameState->GetWorld());
+	Generator = It ? *It : nullptr;
+	if (!Config || !Generator.IsValid() || !InGameState->GetCurrentFloorMode())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHRunState_Floor] Floor %d is not generated (DungeonConfig=%s Generator=%s Mode=%s)"),
+			InGameState->GetCurrentFloor(), *GetNameSafe(Config), *GetNameSafe(Generator.Get()), *GetNameSafe(InGameState->GetCurrentFloorMode()));
+		return;
+	}
+
+	// 시드는 AdvanceFloor에서 고정되므로 반드시 그 뒤에 생성
+	BeginFloorTransition();
+}
+
+void UWHRunState_Floor::OnExitState()
+{
+	if (const AWHGameState* GS = GetGameState())
+	{
+		GS->GetWorldTimerManager().ClearTimer(TransitionTimerHandle);
+	}
+
+	// 생성 도중 층이 끝나면(전멸 등) 뒤늦은 완료 알림을 받지 않는다
+	if (ADungeonGenerator* Gen = Generator.Get())
+	{
+		Gen->OnDungeonGenerated.RemoveDynamic(this, &UWHRunState_Floor::HandleDungeonGenerated);
+	}
+
+	if (Progression)
+	{
+		Progression->Stop();
+		Progression = nullptr;
+	}
+
+	// 전환 도중 끝나면 화면/캐릭터/입력을 되돌린다
+	if (bPlayersInTransit)
+	{
+		SetPlayersInTransit(false);
+	}
+	if (bMoveInputBlocked)
+	{
+		SetMoveInputBlocked(false);
+	}
+
+	Super::OnExitState();
+}
+
+void UWHRunState_Floor::BeginFloorTransition()
+{
+	AWHGameState* GS = GetGameState();
+	SetMoveInputBlocked(true);
+
+	// 2층부터: 화톳불 방 포탈로 들어가는 컷신이 끝난 뒤 생성 (컷신 중에 방이 사라지지 않게)
+	const float EnterSeconds = GS->GetCurrentFloor() > 1 ? GetSequenceSeconds(Config->PortalEnterSequence) : 0.f;
+	if (EnterSeconds <= 0.f)
+	{
+		GenerateFloor();
+		return;
+	}
+
+	TActorIterator<AWHBonfirePortal> Portal(GS->GetWorld());
+	PlayCutsceneForAll(EWHBonfireCutsceneType::PortalEnter, Config->PortalEnterSequence, Portal ? Portal->GetActorTransform() : FTransform::Identity);
+	GS->GetWorldTimerManager().SetTimer(TransitionTimerHandle, this, &UWHRunState_Floor::GenerateFloor, EnterSeconds, false);
+}
+
+void UWHRunState_Floor::GenerateFloor()
+{
+	AWHGameState* GS = GetGameState();
+	ADungeonGenerator* Gen = Generator.Get();
+	if (!GS || !Gen)
+	{
+		return;
+	}
+
+	// 생성(이전 층 삭제 포함)은 암전 + 캐릭터 숨김 뒤에서
+	SetPlayersInTransit(true);
+
+	// 이전 층에 떨어진 아이템 (생성기가 만든 방/콘텐츠는 생성기가 치운다)
+	for (TActorIterator<AGridInventoryPickup> It(GS->GetWorld()); It; ++It)
+	{
+		It->Destroy();
+	}
+
+	const int32 DungeonSeed = GS->GetDungeonSeed(GS->GetCurrentFloor());
+	UE_LOG(LogTemp, Log, TEXT("[WHRunState_Floor] Generating floor %d (%s, dungeon seed %d)"),
+		GS->GetCurrentFloor(), *GetNameSafe(GS->GetCurrentFloorMode()), DungeonSeed);
+
+	Gen->OnDungeonGenerated.AddUniqueDynamic(this, &UWHRunState_Floor::HandleDungeonGenerated);
+	Gen->GenerateWithLayout(Config->MakeLayout(GS->GetCurrentFloorMode()), DungeonSeed);
+}
+
+void UWHRunState_Floor::HandleDungeonGenerated(bool bSuccess)
+{
+	ADungeonGenerator* Gen = Generator.Get();
+	AWHGameState* GS = GetGameState();
+	if (!Gen || !GS)
+	{
+		return;
+	}
+	Gen->OnDungeonGenerated.RemoveDynamic(this, &UWHRunState_Floor::HandleDungeonGenerated);
+
+	ADungeonRoomBase* StartRoom = Gen->GetStartRoom();
+	if (!StartRoom)
+	{
+		FinishFloorTransition();
+		return;
+	}
+
+	// 시작 방이 각 클라에 도착한 뒤에 옮긴다. 먼저 옮기면 캐릭터의 발밑(새 방 바닥)을 클라가 몰라서
+	// 위치 보정을 버리고, 남의 캐릭터가 계속 떨어지는 것으로 보인다.
+	bAwaitingFloorReady = true;
+	FloorReadyPlayers.Reset();
+	for (FConstPlayerControllerIterator It = GS->GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (AWHPlayerController* PC = Cast<AWHPlayerController>(It->Get()))
+		{
+			PC->SetFloorStartRoom(StartRoom);
+		}
+	}
+
+	// 한 명이 느리거나 끊겨도 나머지가 암전 속에 갇히지 않게
+	constexpr float FloorReadyTimeoutSeconds = 5.0f;
+	GS->GetWorldTimerManager().SetTimer(TransitionTimerHandle, this, &UWHRunState_Floor::FinishFloorTransition, FloorReadyTimeoutSeconds, false);
+	TryFinishFloorTransition();
+}
+
+void UWHRunState_Floor::OnFloorReady(APlayerController* Player, AActor* StartRoom)
+{
+	// 이전 층 시작 방에 대한 늦은 응답은 무시
+	const ADungeonGenerator* Gen = Generator.Get();
+	if (!bAwaitingFloorReady || !Gen || StartRoom != Gen->GetStartRoom())
+	{
+		return;
+	}
+
+	FloorReadyPlayers.Add(Player);
+	TryFinishFloorTransition();
+}
+
+void UWHRunState_Floor::TryFinishFloorTransition()
+{
+	for (FConstPlayerControllerIterator It = GetGameState()->GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (!FloorReadyPlayers.Contains(It->Get()))
+		{
+			return;
+		}
+	}
+
+	GetGameState()->GetWorldTimerManager().ClearTimer(TransitionTimerHandle);
+	FinishFloorTransition();
+}
+
+void UWHRunState_Floor::FinishFloorTransition()
+{
+	ADungeonGenerator* Gen = Generator.Get();
+	AWHGameState* GS = GetGameState();
+	if (!Gen || !GS)
+	{
+		return;
+	}
+
+	if (bAwaitingFloorReady && FloorReadyPlayers.Num() < GS->GetWorld()->GetNumPlayerControllers())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHRunState_Floor] Start room reached only %d/%d client(s) before timeout — starting anyway"),
+			FloorReadyPlayers.Num(), GS->GetWorld()->GetNumPlayerControllers());
+	}
+	bAwaitingFloorReady = false;
+
+	ADungeonRoomBase* StartRoom = Gen->GetStartRoom();
+	if (StartRoom)
+	{
+		SpawnStartFeature(StartRoom);
+		MovePlayersToStartRoom(StartRoom);
+	}
+	SetPlayersInTransit(false);
+
+	Progression = NewObject<UWHRoomProgression>(this);
+	Progression->OnAdvanceCountdownChanged.AddUObject(this, &UWHRunState_Floor::RefreshPayload);
+	Progression->OnAllRoomsCleared.AddUObject(this, &UWHRunState_Floor::HandleAllRoomsCleared);
+	Progression->Start(Gen, GS->GetCurrentFloorMode(), Config);
+
+	if (UWHRoomComponent* StartRoomComponent = StartRoom ? StartRoom->FindComponentByClass<UWHRoomComponent>() : nullptr)
+	{
+		StartRoomComponent->StartRoom();
+	}
+
+	SetMoveInputBlocked(false);
+
+	// 1층 포함 매 층: 시작 방에서 빠져나오는 컷신 (컷신 재생 중엔 컷신이 조작을 막는다)
+	if (StartRoom)
+	{
+		PlayCutsceneForAll(EWHBonfireCutsceneType::PortalExit, Config->PortalExitSequence, GetSpotOrCenter(StartRoom, EWHRoomSpotType::PortalExit));
+	}
+}
+
+void UWHRunState_Floor::SpawnStartFeature(ADungeonRoomBase* StartRoom) const
+{
+	const AWHGameState* GS = GetGameState();
+	const int32 Floor = GS->GetCurrentFloor();
+
+	// 1층 = 원소 선택 화톳불, 2층부터 = 확률(시드)로 비밀상인. RoomSet과 무관하게 시작 방에만.
+	TSubclassOf<AActor> FeatureClass;
+	if (Floor == 1)
+	{
+		FeatureClass = Config->ElementSelectBonfireClass;
+	}
+	else if (Config->StartRoomMerchantClass && GS->MakeRunStream(TEXT("StartMerchant"), Floor).FRand() < Config->StartRoomMerchantChance)
+	{
+		FeatureClass = Config->StartRoomMerchantClass;
+	}
+	if (!FeatureClass)
+	{
+		return;
+	}
+
+	// 자리가 없으면 플레이어가 서는 방 가운데를 피해 안쪽으로 방 깊이의 1/4
+	const TArray<UWHRoomSpotComponent*> Spots = UWHRoomSpotComponent::FindSpots(StartRoom, EWHRoomSpotType::StartFeature);
+	const FTransform Center = GetRoomCenter(StartRoom);
+	const FTransform FeatureTransform = Spots.Num() > 0
+		? Spots[0]->GetComponentTransform()
+		: FTransform(Center.GetRotation(), Center.TransformPosition(FVector(StartRoom->RoomDimensions.Depth * 0.25f, 0.f, 0.f)));
+
+	// 피벗이 바닥에 닿는 소품이라 겹침 보정 없이 그 자리 그대로
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Feature = StartRoom->GetWorld()->SpawnActor<AActor>(FeatureClass, FeatureTransform, Params);
+
+	// 다음 층 생성 때 시작 방과 함께 사라지게
+	if (UWHRoomComponent* Room = StartRoom->FindComponentByClass<UWHRoomComponent>())
+	{
+		Room->AddRoomActor(Feature);
+	}
+	UE_LOG(LogTemp, Log, TEXT("[WHRunState_Floor] Start room feature: %s"), *GetNameSafe(Feature));
+}
+
+void UWHRunState_Floor::MovePlayersToStartRoom(const ADungeonRoomBase* StartRoom) const
+{
+	// 시작 방 PlayerSpot 자리 순서대로. 모자라면 방 가운데에서 좌우로 벌려 세운다 (0, +1, -1, +2 ... 칸)
+	const TArray<UWHRoomSpotComponent*> Spots = UWHRoomSpotComponent::FindSpots(StartRoom, EWHRoomSpotType::PlayerSpot);
+	const FTransform Center = GetRoomCenter(StartRoom);
+
+	int32 Index = 0;
+	for (APlayerState* PS : GetGameState()->PlayerArray)
+	{
+		ACharacter* Character = PS ? Cast<ACharacter>(PS->GetPawn()) : nullptr;
+		if (!Character)
+		{
+			continue;
+		}
+
+		FTransform Spot;
+		if (Spots.IsValidIndex(Index))
+		{
+			Spot = Spots[Index]->GetComponentTransform();
+		}
+		else
+		{
+			const float Side = ((Index + 1) / 2) * SideSpacing * (Index % 2 ? 1.f : -1.f);
+			Spot = FTransform(Center.GetRotation(), Center.TransformPosition(FVector(0.f, Side, 0.f)));
+		}
+		++Index;
+
+		// 전환 중이라 충돌이 꺼져 있어 빈자리 찾기(FindTeleportSpot)를 못 한다 — 시작 방 자리는 비워 두는 규칙
+		const FRotator Facing(0.f, Spot.Rotator().Yaw, 0.f);
+		const FVector Location = Spot.GetLocation() + FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		Character->TeleportTo(Location, Facing, false, true);
+		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+		{
+			PC->ClientSetRotation(Facing);
+		}
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[WHRunState_Floor] Moved %d player(s) to start room %s"), Index, *GetNameSafe(StartRoom));
+}
+
+void UWHRunState_Floor::SetPlayersInTransit(bool bInTransit)
+{
+	bPlayersInTransit = bInTransit;
+	const AWHGameState* GS = GetGameState();
+
+	for (FConstPlayerControllerIterator It = GS->GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (APlayerController* PC = It->Get())
+		{
+			if (bInTransit)
+			{
+				PC->ClientSetCameraFade(true, FColor::Black, FVector2D(1.f, 1.f), 0.f, false, true);
+			}
+			else
+			{
+				PC->ClientSetCameraFade(false);
+			}
+		}
+	}
+
+	for (APlayerState* PS : GS->PlayerArray)
+	{
+		ACharacter* Character = PS ? Cast<ACharacter>(PS->GetPawn()) : nullptr;
+		if (!Character)
+		{
+			continue;
+		}
+
+		Character->SetActorHiddenInGame(bInTransit);
+		Character->SetActorEnableCollision(!bInTransit);
+		if (bInTransit)
+		{
+			Character->GetCharacterMovement()->DisableMovement();
+		}
+		else
+		{
+			Character->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		}
+	}
+}
+
+void UWHRunState_Floor::SetMoveInputBlocked(bool bBlocked)
+{
+	bMoveInputBlocked = bBlocked;
+	for (FConstPlayerControllerIterator It = GetGameState()->GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (APlayerController* PC = It->Get())
+		{
+			PC->ClientIgnoreMoveInput(bBlocked);
+		}
+	}
+}
+
+void UWHRunState_Floor::PlayCutsceneForAll(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin) const
+{
+	if (Sequence.IsNull())
+	{
+		return;
+	}
+
+	for (FConstPlayerControllerIterator It = GetGameState()->GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (AWHPlayerController* PC = Cast<AWHPlayerController>(It->Get()))
+		{
+			PC->Client_PlayCutscene(Type, Sequence, Origin);
+		}
+	}
+}
+
+void UWHRunState_Floor::HandleAllRoomsCleared()
+{
+	const UWHFloorModeData* Mode = GetGameState() ? GetGameState()->GetCurrentFloorMode() : nullptr;
+	if (Mode && Mode->bRequireAllRoomsClearedForBonfire)
+	{
+		MarkCleared();
+	}
+}
+
+void UWHRunState_Floor::RefreshPayload()
+{
+	if (UWHRunStateManagerComponent* Manager = GetStateManager())
+	{
+		Manager->RefreshCurrentPhasePayload();
+	}
 }
 
 void UWHRunState_Floor::GetReplicatedPayload(FWHRunPhasePayloadStruct& OutPayload) const
 {
 	OutPayload.bFloorCleared = bFloorCleared;
+	OutPayload.RoomAdvanceEndTimeSeconds = Progression ? Progression->GetAdvanceEndTimeSeconds() : -1.0f;
 }
 
 void UWHRunState_Floor::OnBossDefeated(AActor* Boss)
@@ -35,12 +450,12 @@ void UWHRunState_Floor::MarkCleared()
 		return;
 	}
 	bFloorCleared = true;
-	GetStateManager()->RefreshCurrentPhasePayload();
+	RefreshPayload();
 }
 
 void UWHRunState_Floor::OnBonfireRoomEntered(APlayerState* Player, AWHBonfire* Bonfire)
 {
-	// 방에 들어온 것 자체가 클리어 판정 (생존 모드는 방이 처음부터 열려 있다). 관전 중인 사망자는 제외.
+	// 방에 들어온 것 자체가 클리어 판정. 관전 중인 사망자는 제외.
 	const AWHCharacter* Character = Player ? Cast<AWHCharacter>(Player->GetPawn()) : nullptr;
 	if (!Character || Character->IsDead())
 	{

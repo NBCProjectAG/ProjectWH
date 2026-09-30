@@ -1,0 +1,398 @@
+#include "WHRoomProgression.h"
+#include "WHDungeonConfigData.h"
+#include "WHFloorModeData.h"
+#include "WHRoomComponent.h"
+#include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Connectors/DungeonDoor.h"
+#include "Generation/DungeonGenerator.h"
+#include "Rooms/DungeonRoomBase.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#include "WH/Characters/WHCharacter.h"
+#include "WH/Core/WHGameMode.h"
+#include "WH/Interaction/WHBonfire.h"
+#include "TimerManager.h"
+
+namespace
+{
+	constexpr float CountdownTickInterval = 0.2f;
+	/** 다음 방 입구에서 방 안쪽으로 얼마나 들어가 세우는지 */
+	constexpr float EntryDistance = 250.f;
+	constexpr float SideSpacing = 150.f;
+
+	UWHRoomComponent* GetRoomComponent(const AActor* RoomActor)
+	{
+		return RoomActor ? RoomActor->FindComponentByClass<UWHRoomComponent>() : nullptr;
+	}
+
+	/** 0, +1, -1, +2 ... 칸 */
+	float GetSideOffset(int32 Index)
+	{
+		return ((Index + 1) / 2) * SideSpacing * (Index % 2 ? 1.f : -1.f);
+	}
+}
+
+void UWHRoomProgression::Start(ADungeonGenerator* Generator, const UWHFloorModeData* Mode, const UWHDungeonConfigData* Config)
+{
+	bLockedRooms = Mode->Progression == EWHRoomProgressionType::LockedRooms;
+	bRequireAllRoomsClearedForBonfire = Mode->bRequireAllRoomsClearedForBonfire;
+	CountdownSeconds = Config->RoomAdvanceCountdownSeconds;
+	FadeSeconds = Config->RoomTransitionFadeSeconds;
+	Connections = Generator->GetConnections();
+
+	for (ADungeonRoomBase* RoomActor : Generator->GetRooms())
+	{
+		UWHRoomComponent* Room = GetRoomComponent(RoomActor);
+		if (!Room)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[WHRoomProgression] %s has no UWHRoomComponent — it can never be cleared"), *GetNameSafe(RoomActor));
+			continue;
+		}
+		Room->InitRoom(bLockedRooms, Generator->GetRoomContent(RoomActor, EDungeonContentCategoryType::Monster));
+		Room->OnRoomStateChanged.AddUObject(this, &UWHRoomProgression::HandleRoomStateChanged);
+		Rooms.Add(Room);
+	}
+
+	if (bLockedRooms)
+	{
+		GetWorld()->GetTimerManager().SetTimer(CountdownTimerHandle, this, &UWHRoomProgression::TickCountdown, CountdownTickInterval, true);
+	}
+}
+
+void UWHRoomProgression::Stop()
+{
+	UWorld* World = GetWorld();
+	if (World)
+	{
+		World->GetTimerManager().ClearTimer(CountdownTimerHandle);
+		World->GetTimerManager().ClearTimer(AdvanceTimerHandle);
+	}
+
+	for (const TWeakObjectPtr<UWHRoomComponent>& Room : Rooms)
+	{
+		if (Room.IsValid())
+		{
+			Room->OnRoomStateChanged.RemoveAll(this);
+		}
+	}
+	Rooms.Reset();
+
+	// 암전 도중 층이 끝나면(전멸 등) 화면/입력을 풀어 준다
+	if (AdvancingConnection != INDEX_NONE)
+	{
+		ReleaseAdvancingPlayers(true);
+		AdvancingConnection = INDEX_NONE;
+	}
+	CountdownConnection = INDEX_NONE;
+	AdvanceEndTimeSeconds = -1.0f;
+}
+
+void UWHRoomProgression::HandleRoomStateChanged(UWHRoomComponent* Room)
+{
+	if (Room->GetRoomState() == EWHRoomStateType::Active && Room->GetRoomType() == EWHRoomType::Bonfire)
+	{
+		// 이 호출로 층이 끝나(Bonfire 전이) Stop()이 불릴 수 있다 — 이후엔 이 방에 대해 더 할 일이 없다
+		NotifyBonfireRoomReached(Room);
+		return;
+	}
+
+	if (Room->GetRoomState() != EWHRoomStateType::Cleared)
+	{
+		return;
+	}
+
+	RefreshDoors();
+
+	if (!bAllRoomsClearedNotified && AreAllRoomsCleared())
+	{
+		bAllRoomsClearedNotified = true;
+		UE_LOG(LogTemp, Log, TEXT("[WHRoomProgression] All rooms cleared"));
+		OnAllRoomsCleared.Broadcast();
+	}
+}
+
+void UWHRoomProgression::NotifyBonfireRoomReached(const UWHRoomComponent* Room) const
+{
+	// 부활 기준/컷신 원점이 될 화톳불 = 화톳불 방 BP에 Child Actor로 넣은 AWHBonfire
+	TArray<AActor*> Children;
+	Room->GetOwner()->GetAllChildActors(Children);
+	AWHBonfire* Bonfire = nullptr;
+	for (AActor* Child : Children)
+	{
+		Bonfire = Cast<AWHBonfire>(Child);
+		if (Bonfire)
+		{
+			break;
+		}
+	}
+
+	const TArray<APlayerState*> Players = Room->GetPlayersInRoom();
+	const TArray<AWHCharacter*> Living = GetLivingCharacters();
+	APlayerState* FirstEntrant = Players.Num() > 0 ? Players[0] : (Living.Num() > 0 ? Living[0]->GetPlayerState() : nullptr);
+
+	AWHGameMode* GameMode = GetWorld()->GetAuthGameMode<AWHGameMode>();
+	if (GameMode && FirstEntrant)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHRoomProgression] Bonfire room reached (%s)"), *GetNameSafe(Bonfire));
+		GameMode->NotifyBonfireRoomEntered(FirstEntrant, Bonfire);
+	}
+}
+
+void UWHRoomProgression::RefreshDoors()
+{
+	for (const FDungeonConnectionStruct& Connection : Connections)
+	{
+		ADungeonDoor* Door = Cast<ADungeonDoor>(Connection.Connector);
+		const UWHRoomComponent* From = GetRoomComponent(Connection.FromRoom);
+		const UWHRoomComponent* To = GetRoomComponent(Connection.ToRoom);
+		if (!Door || !From || !To)
+		{
+			continue;
+		}
+
+		// 안 간 방의 문은 열리지 않는다 — 넘어가는 건 항상 순간이동
+		Door->SetOpen(From->GetRoomState() == EWHRoomStateType::Cleared && To->GetRoomState() == EWHRoomStateType::Cleared);
+	}
+}
+
+bool UWHRoomProgression::AreAllRoomsCleared() const
+{
+	for (const TWeakObjectPtr<UWHRoomComponent>& Room : Rooms)
+	{
+		if (Room.IsValid() && Room->GetRoomType() != EWHRoomType::Bonfire && Room->GetRoomState() != EWHRoomStateType::Cleared)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+UWHRoomComponent* UWHRoomProgression::GetAdvanceTarget(const FDungeonConnectionStruct& Connection) const
+{
+	UWHRoomComponent* From = GetRoomComponent(Connection.FromRoom);
+	UWHRoomComponent* To = GetRoomComponent(Connection.ToRoom);
+	if (!From || !To || !Cast<ADungeonDoor>(Connection.Connector))
+	{
+		return nullptr;
+	}
+
+	UWHRoomComponent* Target = nullptr;
+	if (From->GetRoomState() == EWHRoomStateType::Cleared && To->GetRoomState() == EWHRoomStateType::Unvisited)
+	{
+		Target = To;
+	}
+	else if (To->GetRoomState() == EWHRoomStateType::Cleared && From->GetRoomState() == EWHRoomStateType::Unvisited)
+	{
+		Target = From;
+	}
+
+	if (Target && Target->GetRoomType() == EWHRoomType::Bonfire && bRequireAllRoomsClearedForBonfire && !AreAllRoomsCleared())
+	{
+		return nullptr;
+	}
+	return Target;
+}
+
+void UWHRoomProgression::TickCountdown()
+{
+	if (AdvancingConnection != INDEX_NONE)
+	{
+		return;
+	}
+
+	const TArray<AWHCharacter*> Living = GetLivingCharacters();
+	const bool bRoomInProgress = Rooms.ContainsByPredicate([](const TWeakObjectPtr<UWHRoomComponent>& Room)
+	{
+		return Room.IsValid() && Room->GetRoomState() == EWHRoomStateType::Active;
+	});
+
+	if (CountdownConnection != INDEX_NONE)
+	{
+		const FDungeonConnectionStruct& Connection = Connections[CountdownConnection];
+		const int32 AtDoor = (bRoomInProgress || !GetAdvanceTarget(Connection))
+			? 0 : CountPlayersAtDoor(Cast<ADungeonDoor>(Connection.Connector), Living);
+
+		// 문 앞이 비면 취소 — 다른 방으로 먼저 가기로 바꿀 수 있게
+		if (AtDoor == 0)
+		{
+			SetCountdown(INDEX_NONE);
+		}
+		else if (AtDoor >= Living.Num() || GetServerTime() >= AdvanceEndTimeSeconds)
+		{
+			BeginAdvance(CountdownConnection);
+		}
+		return;
+	}
+
+	if (bRoomInProgress || Living.Num() == 0)
+	{
+		return;
+	}
+
+	for (int32 i = 0; i < Connections.Num(); ++i)
+	{
+		if (GetAdvanceTarget(Connections[i]) && CountPlayersAtDoor(Cast<ADungeonDoor>(Connections[i].Connector), Living) > 0)
+		{
+			SetCountdown(i);
+			return;
+		}
+	}
+}
+
+void UWHRoomProgression::SetCountdown(int32 ConnectionIndex)
+{
+	CountdownConnection = ConnectionIndex;
+	AdvanceEndTimeSeconds = ConnectionIndex == INDEX_NONE ? -1.0f : GetServerTime() + CountdownSeconds;
+	UE_LOG(LogTemp, Log, TEXT("[WHRoomProgression] Countdown %s"), ConnectionIndex == INDEX_NONE ? TEXT("cancelled")
+		: *FString::Printf(TEXT("started at door %d (%.0fs)"), ConnectionIndex, CountdownSeconds));
+	OnAdvanceCountdownChanged.Broadcast();
+}
+
+int32 UWHRoomProgression::CountPlayersAtDoor(const ADungeonDoor* Door, const TArray<AWHCharacter*>& Living) const
+{
+	int32 Count = 0;
+	for (const AWHCharacter* Character : Living)
+	{
+		if (Door && Door->TriggerVolume->IsOverlappingActor(Character))
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+void UWHRoomProgression::BeginAdvance(int32 ConnectionIndex)
+{
+	UWHRoomComponent* Target = GetAdvanceTarget(Connections[ConnectionIndex]);
+	if (!Target)
+	{
+		return;
+	}
+
+	CountdownConnection = INDEX_NONE;
+	AdvanceEndTimeSeconds = -1.0f;
+	OnAdvanceCountdownChanged.Broadcast();
+	AdvancingConnection = ConnectionIndex;
+	AdvanceTarget = Target;
+
+	AdvancingCharacters.Reset();
+	for (AWHCharacter* Character : GetLivingCharacters())
+	{
+		AdvancingCharacters.Add(Character);
+		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+		{
+			PC->ClientIgnoreMoveInput(true);
+			PC->ClientSetCameraFade(true, FColor::Black, FVector2D(0.f, 1.f), FadeSeconds, false, true);
+		}
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[WHRoomProgression] Moving %d player(s) into %s"), AdvancingCharacters.Num(), *GetNameSafe(Target->GetOwner()));
+	GetWorld()->GetTimerManager().SetTimer(AdvanceTimerHandle, this, &UWHRoomProgression::TeleportIntoTarget, FMath::Max(FadeSeconds, KINDA_SMALL_NUMBER), false);
+}
+
+void UWHRoomProgression::TeleportIntoTarget()
+{
+	const FDungeonConnectionStruct& Connection = Connections[AdvancingConnection];
+	const UWHRoomComponent* Target = AdvanceTarget.Get();
+	if (!Target)
+	{
+		ReleaseAdvancingPlayers(true);
+		AdvancingConnection = INDEX_NONE;
+		return;
+	}
+
+	// Opening은 FromRoom → ToRoom 방향. 반대로 가는 거면 뒤집는다
+	FVector Forward = Connection.Opening.GetRotation().GetForwardVector();
+	if (Target->GetOwner() != Connection.ToRoom)
+	{
+		Forward = -Forward;
+	}
+	Forward = Forward.GetSafeNormal2D();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+	const FRotator Facing = Forward.Rotation();
+	const FVector Base = Connection.Opening.GetLocation() + Forward * EntryDistance;
+
+	int32 Index = 0;
+	for (const TWeakObjectPtr<AWHCharacter>& WeakCharacter : AdvancingCharacters)
+	{
+		AWHCharacter* Character = WeakCharacter.Get();
+		if (!Character)
+		{
+			continue;
+		}
+
+		const FVector Location = Base + Right * GetSideOffset(Index++)
+			+ FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		if (!Character->TeleportTo(Location, Facing))
+		{
+			Character->TeleportTo(Location, Facing, false, true);
+		}
+
+		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+		{
+			PC->ClientSetRotation(Facing);
+			PC->ClientSetCameraFade(true, FColor::Black, FVector2D(1.f, 0.f), FadeSeconds, false, false);
+		}
+	}
+
+	GetWorld()->GetTimerManager().SetTimer(AdvanceTimerHandle, this, &UWHRoomProgression::FinishAdvance, FMath::Max(FadeSeconds, KINDA_SMALL_NUMBER), false);
+}
+
+void UWHRoomProgression::FinishAdvance()
+{
+	ReleaseAdvancingPlayers(false);
+	AdvancingConnection = INDEX_NONE;
+
+	// 화면이 밝아지는 순간 방 시작
+	if (UWHRoomComponent* Target = AdvanceTarget.Get())
+	{
+		Target->StartRoom();
+	}
+	AdvanceTarget.Reset();
+}
+
+void UWHRoomProgression::ReleaseAdvancingPlayers(bool bClearFade)
+{
+	for (const TWeakObjectPtr<AWHCharacter>& Character : AdvancingCharacters)
+	{
+		APlayerController* PC = Character.IsValid() ? Cast<APlayerController>(Character->GetController()) : nullptr;
+		if (!PC)
+		{
+			continue;
+		}
+		PC->ClientIgnoreMoveInput(false);
+		if (bClearFade)
+		{
+			PC->ClientSetCameraFade(false);
+		}
+	}
+	AdvancingCharacters.Reset();
+}
+
+TArray<AWHCharacter*> UWHRoomProgression::GetLivingCharacters() const
+{
+	TArray<AWHCharacter*> Living;
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	if (!GameState)
+	{
+		return Living;
+	}
+
+	for (const APlayerState* PS : GameState->PlayerArray)
+	{
+		AWHCharacter* Character = PS ? Cast<AWHCharacter>(PS->GetPawn()) : nullptr;
+		if (Character && !Character->IsDead())
+		{
+			Living.Add(Character);
+		}
+	}
+	return Living;
+}
+
+float UWHRoomProgression::GetServerTime() const
+{
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	return GameState ? static_cast<float>(GameState->GetServerWorldTimeSeconds()) : GetWorld()->GetTimeSeconds();
+}
