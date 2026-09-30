@@ -77,6 +77,9 @@ public:
 	/** 데디서버(런 서버)면 런 FSM을 Staging부터 시작 */
 	virtual void StartPlay() override;
 
+	/** 데디서버: 다른 파티(로비가 붙인 ?Party=)가 이 서버를 쓰고 있으면 "Run.Busy"로 거절. 로비 쪽이 다음 서버로 간다 */
+	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
+
 	/** 데디서버에서 마지막 플레이어가 나가면 맵을 재시작해 다음 파티를 Staging부터 받는다 */
 	virtual void Logout(AController* Exiting) override;
 
@@ -145,4 +148,11 @@ private:
 	TSet<TWeakObjectPtr<APlayerController>> LoadedPlayers;
 	bool bAllPlayersLoaded = false;
 	FTimerHandle LoadWaitTimeoutHandle;
+
+	/** 이 서버를 쓰는 파티. 첫 접속 시도 때 정해지고, 맵 재시작(마지막 플레이어 퇴장) 때 풀린다 */
+	TOptional<FString> ReservedParty;
+	FTimerHandle ReservationCheckHandle;
+
+	/** 예약만 하고 아무도 들어오지 못했으면(접속 실패) 예약을 푼다 */
+	void CheckReservation();
 };

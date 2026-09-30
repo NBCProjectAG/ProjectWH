@@ -7,6 +7,7 @@
 #include "GameplayTagContainer.h"
 #include "WH/Item/Data/WHItemDefinitionDataAsset.h"
 #include "WH/Item/Types/WHItemRarityType.h"
+#include "WH/Item/Types/WHItemCategoryType.h"
 #include "WH/Item/Types/WHRelicTypes.h"
 #include "WH/Item/Types/WHItemStatTypes.h"
 #include "WHItemDefinitionRowStruct.generated.h"
@@ -33,6 +34,10 @@ struct PROJECTWH_API FWHItemDefinitionRowStruct : public FGridItemDefinition
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Item")
 	EWHItemRarityType Rarity = EWHItemRarityType::Common;
+
+		// 유물/장비/소모품. 통계와 도감 탭 분류에 쓴다 (통합 표에선 출신 표를 알 수 없어서).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Item")
+	EWHItemCategoryType Category = EWHItemCategoryType::None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Appearance")
 	TSoftObjectPtr<UStaticMesh> WorldDropMesh;

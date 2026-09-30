@@ -2,6 +2,8 @@
 #include "Net/UnrealNetwork.h"
 #include "GameplayEffectExtension.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Core/WHPlayerState.h"
+#include "WH/Monster/WHMonsterCharacterBase.h"
 
 UWHCharacterAttributeSet::UWHCharacterAttributeSet()
 {
@@ -161,6 +163,71 @@ void UWHCharacterAttributeSet::OnRep_Skill2Coefficient(const FGameplayAttributeD
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, Skill2Coefficient, OldSkill2Coefficient);
 }
 
+bool UWHCharacterAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data)
+{
+	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
+	{
+		HealthBeforeExecute = GetHealth();
+	}
+	return Super::PreGameplayEffectExecute(Data);
+}
+
+void UWHCharacterAttributeSet::RecordHealthChange(const FGameplayEffectModCallbackData& Data, float HealthBefore) const
+{
+	const AActor* Target = Data.Target.AbilityActorInfo.IsValid() ? Data.Target.AbilityActorInfo->AvatarActor.Get() : nullptr;
+	if (!Target || !Target->HasAuthority())
+	{
+		return;
+	}
+
+	const UAbilitySystemComponent* SourceASC = Data.EffectSpec.GetContext().GetOriginalInstigatorAbilitySystemComponent();
+	const AActor* Source = SourceASC ? SourceASC->GetAvatarActor() : nullptr;
+	const float Delta = GetHealth() - HealthBefore;
+
+	if (const AWHCharacter* Player = Cast<AWHCharacter>(Target))
+	{
+		AWHPlayerState* PS = Player->GetPlayerState<AWHPlayerState>();
+		if (!PS)
+		{
+			return;
+		}
+		if (Delta > 0.f)
+		{
+			PS->AddStat(EWHStatType::HealthHealed, FMath::RoundToInt64(Delta));
+		}
+		else if (Delta < 0.f)
+		{
+			const int64 Damage = FMath::RoundToInt64(-Delta);
+			PS->AddStat(EWHStatType::DamageTaken, Damage);
+			PS->MaxStat(EWHStatType::MaxHitTaken, Damage);
+			if (const AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(Source))
+			{
+				PS->SetLastDamagerSpecies(Monster->GetSpeciesTag());
+			}
+		}
+		return;
+	}
+
+	const AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(Target);
+	const AWHCharacter* Attacker = Cast<AWHCharacter>(Source);
+	AWHPlayerState* AttackerPS = Attacker ? Attacker->GetPlayerState<AWHPlayerState>() : nullptr;
+	if (!Monster || !AttackerPS || Delta >= 0.f)
+	{
+		return;
+	}
+
+	const int64 Damage = FMath::RoundToInt64(-Delta);
+	AttackerPS->AddStat(EWHStatType::DamageDealt, Damage);
+	AttackerPS->MaxStat(EWHStatType::MaxHitDealt, Damage);
+
+	// 막타: 이 한 방으로 체력이 0이 됨
+	if (HealthBefore > 0.f && GetHealth() <= 0.f)
+	{
+		const FGameplayTag Species = Monster->GetSpeciesTag();
+		AttackerPS->RecordMonsterKill(Species, Species.MatchesTag(WHMonsterTags::Species_Boss));
+	}
+}
+
 void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
 {
 	Super::PostGameplayEffectExecute(Data);
@@ -168,6 +235,7 @@ void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMo
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
 	{
 		SetHealth(FMath::Clamp(GetHealth(), 0.f, GetMaxHealth()));
+		RecordHealthChange(Data, HealthBeforeExecute);
 
 		if (GetHealth() <= 0.f)
 		{

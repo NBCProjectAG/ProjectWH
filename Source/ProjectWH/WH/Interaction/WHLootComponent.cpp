@@ -14,6 +14,7 @@
 #include "Misc/Crc.h"
 #include "Templates/UnrealTemplate.h"
 
+#include "WHTreasureChest.h"
 #include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 
@@ -201,6 +202,10 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 		if (WHPS)
 		{
 			WHPS->AddGold(Stream.RandRange(GoldMin, FMath::Max(GoldMin, GoldMax)));
+			if (GetOwner()->IsA<AWHTreasureChest>())
+			{
+				WHPS->AddStat(EWHStatType::ChestsOpened);
+			}
 		}
 	}
 
@@ -241,6 +246,14 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 			// 소비 아이템 등은 기존 방식으로 지급합니다.
 			const FGridAddResult Result =
 				Inventory->AddItem(ItemId, RemainingCount);
+
+			if (Result.Added > 0)
+			{
+				if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
+				{
+					WHPS->RecordItemAcquired(ItemId, Result.Added);
+				}
+			}
 
 			RemainingCount = Result.Remaining;
 
@@ -412,6 +425,11 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 
 				++Prepared->NextIndex;
 				--RemainingCount;
+
+				if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
+				{
+					WHPS->RecordItemAcquired(ItemId, 1);
+				}
 
 				UE_LOG(LogTemp, Log,
 					TEXT("[WHLootStats] Added Item=%s Instance=%s Remaining=%d"),

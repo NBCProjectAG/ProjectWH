@@ -11,6 +11,7 @@
 #include "Abilities/GameplayAbility.h"
 #include "../Core/WHPlayerController.h"
 #include "../Core/WHGameMode.h"
+#include "../Core/WHPlayerState.h"
 #include "../Core/Message/WHMessageTags.h"
 #include "../AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "../AbilitySystem/Component/WHAugmentComponent.h"
@@ -118,6 +119,9 @@ void AWHCharacter::GiveStartupAbilities()
 			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, this));
 		}
 	}
+
+	// 기본공격/스킬/대쉬/회피 사용 횟수 (서버에서 실제로 발동된 것만)
+	AbilitySystemComponent->AbilityActivatedCallbacks.AddUObject(this, &AWHCharacter::HandleAbilityActivated);
 
 	bAbilitiesGiven = true;
 	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] Startup abilities successfully granted to %s"), *GetName());
@@ -527,6 +531,11 @@ void AWHCharacter::HandleDeath()
 	}
 	bIsDead = true;
 
+	if (AWHPlayerState* WHPS = GetPlayerState<AWHPlayerState>())
+	{
+		WHPS->RecordDeath();
+	}
+
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->CancelAllAbilities();
@@ -593,6 +602,11 @@ bool AWHCharacter::TryPreventDeath()
 
 	Multicast_OnDeathPrevented();
 
+	if (AWHPlayerState* WHPS = GetPlayerState<AWHPlayerState>())
+	{
+		WHPS->AddStat(EWHStatType::RevivesByRelic);
+	}
+
 	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] %s death prevented by revive relic"), *GetName());
 	return true;
 }
@@ -632,6 +646,12 @@ void AWHCharacter::Revive(const FVector& Location)
 	TeleportTo(Location, GetActorRotation());
 
 	Multicast_OnRevive();
+
+	// 부활은 화톳불 방 도착(AWHGameMode::RejoinDeadPlayers)에서만 일어난다
+	if (AWHPlayerState* WHPS = GetPlayerState<AWHPlayerState>())
+	{
+		WHPS->AddStat(EWHStatType::RevivesAtBonfire);
+	}
 
 	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] %s revived"), *GetName());
 }
@@ -711,6 +731,32 @@ void AWHCharacter::SetDissolveValue(float Value)
 		if (MID)
 		{
 			MID->SetScalarParameterValue(DissolveParameterName, Value);
+		}
+	}
+}
+
+void AWHCharacter::HandleAbilityActivated(UGameplayAbility* Ability)
+{
+	AWHPlayerState* WHPS = GetPlayerState<AWHPlayerState>();
+	const UClass* AbilityClass = Ability ? Ability->GetClass() : nullptr;
+	if (!HasAuthority() || !WHPS || !AbilityClass)
+	{
+		return;
+	}
+
+	const TPair<TSubclassOf<UWHGameplayAbility>, EWHStatType> AbilityStats[] = {
+		{ BasicAttackAbilityClass, EWHStatType::BasicAttacksUsed },
+		{ Skill1AbilityClass, EWHStatType::Skill1Used },
+		{ Skill2AbilityClass, EWHStatType::Skill2Used },
+		{ DashAbilityClass, EWHStatType::DashesUsed },
+		{ DodgeAbilityClass, EWHStatType::DodgesUsed },
+	};
+	for (const TPair<TSubclassOf<UWHGameplayAbility>, EWHStatType>& Entry : AbilityStats)
+	{
+		if (Entry.Key && AbilityClass->IsChildOf(Entry.Key))
+		{
+			WHPS->AddStat(Entry.Value);
+			return;
 		}
 	}
 }

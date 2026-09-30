@@ -30,6 +30,10 @@ namespace WHMessageTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Room_Started, "Message.Room.Started", "Server only: the party is in and the room's clear rule started (FWHRoomMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Room_Cleared, "Message.Room.Cleared", "Server only: a room's clear condition was met (FWHRoomMessageStruct)");
 
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Stat_Report, "Message.Stat.Report", "Server only: add to a player's run stat from another team's actor (trap, mimic, parry telegraph) (FWHStatReportMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Record_ResultReady, "Message.Record.ResultReady", "Client-local: run result screen data is ready (FWHRecordResultReadyMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Record_ArchiveOpened, "Message.Record.ArchiveOpened", "Client-local: player talked to the hub record keeper; open the archive window (FWHRecordArchiveOpenedMessageStruct)");
+
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Augment_Selected, "Message.Augment.Selected", "UI -> augment component: player picked an augment node (FWHAugmentSelectedMessage)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Augment_OfferReceived, "Message.Augment.OfferReceived", "Owning client received augment candidates (FWHAugmentOfferMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Augment_ElementSelectionPrompted, "Message.Augment.ElementSelectionPrompted", "Owning client should open the element selection prompt (FWHAugmentOfferMessageStruct)");
