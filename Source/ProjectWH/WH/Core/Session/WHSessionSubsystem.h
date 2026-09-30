@@ -82,10 +82,11 @@ public:
 	void NotifySessionTerminatedByHost(const FString& Reason = TEXT("Host has terminated the session."));
 
 	/**
-	 * @brief L_Lobby 전원 레디 후 고정 데디서버로 이동. AWHLobbyPlayerController의 Client RPC가 호출.
-	 *        Steam 세션(로비 광고)을 먼저 정리한 뒤 ClientTravel 한다.
+	 * @brief L_Lobby 전원 레디 후 런 데디서버로 이동. AWHLobbyPlayerController의 Client RPC가 호출.
+	 *        Steam 세션(로비 광고)을 먼저 정리한 뒤 첫 URL로 ClientTravel 한다.
+	 *        서버가 다른 파티를 받고 있어 거절(Run.Busy)하면 다음 URL로 간다.
 	 */
-	void TravelToRunServer(const FString& RunServerAddress);
+	void TravelToRunServer(const TArray<FString>& InRunServerURLs);
 
 	/** 현재 매칭 서브플로우 상태 */
 	UFUNCTION(BlueprintPure, Category = "WH|Session")
@@ -226,14 +227,21 @@ private:
 	bool bCreatingPendingSessionAfterDestroy = false;
 	FWHCreateSessionSettingsStruct PendingCreateSettings;
 	bool bPendingCreateIsLAN = false;
-	FString PendingRunServerAddress;
+	bool bPendingRunServerTravel = false;
+
+	/** 이번 출발의 런 서버 URL 목록과 지금 시도 중인 위치 */
+	TArray<FString> RunServerURLs;
+	int32 RunServerURLIndex = 0;
 
 	void SetSessionState(EWHSessionStateType NewState);
 	void BroadcastCreateResult(bool bWasSuccessful);
 	void BroadcastFindResult(bool bWasSuccessful, const TArray<FWHLobbySessionEntryStruct>& Entries);
 	/** DestroySession이 끝났거나(성공/실패 무관) 파괴할 세션이 없을 때, 보류된 이동을 이어서 실행 */
 	void ResumePendingAfterDestroy();
-	void PerformTravelToRunServer(const FString& RunServerAddress);
+	void PerformTravelToRunServer();
+
+	/** 런 서버가 다른 파티로 바빠서 거절함 → 다음 서버로. 남은 서버가 없으면 false */
+	bool TryNextRunServer();
 
 	void PerformReturnToHub();
 	void PerformReturnToMainMenu();

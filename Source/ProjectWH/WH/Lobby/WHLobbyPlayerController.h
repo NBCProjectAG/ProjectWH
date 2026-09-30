@@ -24,9 +24,9 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_NotifySessionTerminated(const FString& Reason);
 
-	/** 전원 레디 — 이 주소의 고정 데디서버로 이동하라 (AWHLobbyGameMode가 호출) */
+	/** 전원 레디 — 런 데디서버로 이동하라. 앞 URL부터 시도한다 (AWHLobbyGameMode가 호출) */
 	UFUNCTION(Client, Reliable)
-	void Client_TravelToRunServer(const FString& RunServerAddress);
+	void Client_TravelToRunServer(const TArray<FString>& RunServerURLs);
 
 protected:
 	UFUNCTION(Server, Reliable)

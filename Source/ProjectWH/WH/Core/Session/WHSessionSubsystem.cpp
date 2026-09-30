@@ -346,11 +346,10 @@ void UWHSessionSubsystem::DestroySession()
 
 void UWHSessionSubsystem::ResumePendingAfterDestroy()
 {
-	if (!PendingRunServerAddress.IsEmpty())
+	if (bPendingRunServerTravel)
 	{
-		const FString Address = PendingRunServerAddress;
-		PendingRunServerAddress.Reset();
-		PerformTravelToRunServer(Address);
+		bPendingRunServerTravel = false;
+		PerformTravelToRunServer();
 		return;
 	}
 
@@ -364,27 +363,56 @@ void UWHSessionSubsystem::ResumePendingAfterDestroy()
 	}
 }
 
-void UWHSessionSubsystem::TravelToRunServer(const FString& RunServerAddress)
+void UWHSessionSubsystem::TravelToRunServer(const TArray<FString>& InRunServerURLs)
 {
-	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] TravelToRunServer requested: %s"), *RunServerAddress);
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] TravelToRunServer requested: %d server(s)"), InRunServerURLs.Num());
+	if (InRunServerURLs.IsEmpty())
+	{
+		return;
+	}
 	SetSessionState(EWHSessionStateType::AllReady);
+	RunServerURLs = InRunServerURLs;
+	RunServerURLIndex = 0;
 
 	// 리슨서버 로비 세션을 그대로 두면 Steam에 계속 광고돼서, 이미 떠난 방에 누가 참가를 시도하게 된다.
 	if (SessionInterface.IsValid() && SessionInterface->GetNamedSession(NAME_GameSession))
 	{
-		PendingRunServerAddress = RunServerAddress;
+		bPendingRunServerTravel = true;
 		DestroySession();
 	}
 	else
 	{
-		PerformTravelToRunServer(RunServerAddress);
+		PerformTravelToRunServer();
 	}
 }
 
-void UWHSessionSubsystem::PerformTravelToRunServer(const FString& RunServerAddress)
+void UWHSessionSubsystem::PerformTravelToRunServer()
 {
-	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] ClientTravel to run server: %s"), *RunServerAddress);
-	GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>()->ClientTravel(RunServerAddress, true);
+	const FString& URL = RunServerURLs[RunServerURLIndex];
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] ClientTravel to run server: %s"), *URL);
+	GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>()->ClientTravel(URL, true);
+}
+
+bool UWHSessionSubsystem::TryNextRunServer()
+{
+	if (RunServerURLIndex + 1 >= RunServerURLs.Num())
+	{
+		return false;
+	}
+	++RunServerURLIndex;
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] Run server busy. Trying next: %s"), *RunServerURLs[RunServerURLIndex]);
+
+	// 로딩화면(피어 게이트 포함)은 첫 시도 때 뜬 그대로 두고 이동만 다시 한다.
+	// 실패 콜백 안에서 바로 이동하면 엔진이 이어서 대기 중인 접속을 정리하므로 다음 틱에.
+	const FString URL = RunServerURLs[RunServerURLIndex];
+	GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, URL]()
+	{
+		if (APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController())
+		{
+			PC->ClientTravel(URL, ETravelType::TRAVEL_Absolute);
+		}
+	}));
+	return true;
 }
 
 void UWHSessionSubsystem::EndSession()
@@ -572,6 +600,17 @@ void UWHSessionSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDri
 
 	UE_LOG(LogTemp, Warning, TEXT("[WHSessionSubsystem] HandleNetworkFailure: Type=%d, Error='%s'"),
 		static_cast<int32>(FailureType), *ErrorString);
+
+	// 0. 런 서버가 다른 파티를 받고 있음 (AWHGameMode::PreLogin) → 다음 서버, 없으면 허브로
+	if (ErrorString.Contains(TEXT("Run.Busy")))
+	{
+		if (!TryNextRunServer())
+		{
+			NotifyJoinFailure(NSLOCTEXT("WHSession", "NoFreeRunServer", "빈 게임 서버가 없습니다. 잠시 후 다시 시도해 주세요."), ErrorString);
+			ReturnToHub();
+		}
+		return;
+	}
 
 	const bool bIsLobbyFull = ErrorString.Contains(TEXT("Lobby.Full"));
 

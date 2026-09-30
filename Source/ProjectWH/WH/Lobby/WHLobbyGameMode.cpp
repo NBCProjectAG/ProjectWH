@@ -56,30 +56,32 @@ void AWHLobbyGameMode::HandleReadyChanged()
 
 void AWHLobbyGameMode::StartRunTravel()
 {
-	if (RunServerAddress.IsEmpty())
+	if (RunServerAddresses.IsEmpty())
 	{
-		UE_LOG(LogGameMode, Error, TEXT("[WHLobbyGameMode] RunServerAddress is empty. Set it in DefaultGame.ini."));
+		UE_LOG(LogGameMode, Error, TEXT("[WHLobbyGameMode] RunServerAddresses is empty. Set it in DefaultGame.ini."));
 		return;
 	}
 
 	bRunTravelStarted = true;
 
-	// 런 서버(AWHGameMode)가 파티 인원을 알아야 "전원 로딩 완료"를 판단할 수 있다
+	// 런 서버(AWHGameMode)가 파티 인원을 알아야 "전원 로딩 완료"를 판단할 수 있다.
+	// 파티 ID로 런 서버가 이 파티만 받는다 (다른 파티는 거절 → 다음 서버).
 	int32 ReadyCount = 0;
 	int32 PartySize = 0;
 	AWHLobbyPlayerState::CountReadyPlayers(this, ReadyCount, PartySize);
-	FString BaseURL = FString::Printf(TEXT("%s?PartySize=%d"), *RunServerAddress, PartySize);
+	FString Options = FString::Printf(TEXT("?PartySize=%d?Party=%s"), PartySize, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 
 	// 방장이 시드를 입력했으면 파티 전원에게 같은 시드 (이 GameMode는 방장 머신에서 돈다)
 	const UWHSessionSubsystem* SessionSubsystem = GetGameInstance()->GetSubsystem<UWHSessionSubsystem>();
 	if (SessionSubsystem && SessionSubsystem->GetCustomRunSeed() >= 0)
 	{
-		BaseURL += FString::Printf(TEXT("?Seed=%d"), SessionSubsystem->GetCustomRunSeed());
+		Options += FString::Printf(TEXT("?Seed=%d"), SessionSubsystem->GetCustomRunSeed());
 	}
-	UE_LOG(LogGameMode, Log, TEXT("[WHLobbyGameMode] All ready. Sending party to run server %s"), *BaseURL);
+	UE_LOG(LogGameMode, Log, TEXT("[WHLobbyGameMode] All ready. Sending party to run servers %s (%s)"),
+		*FString::Join(RunServerAddresses, TEXT(", ")), *Options);
 
 	AWHLobbyPlayerController* HostPC = nullptr;
-	FString HostTravelURL;
+	TArray<FString> HostTravelURLs;
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		AWHLobbyPlayerController* LobbyPC = Cast<AWHLobbyPlayerController>(It->Get());
@@ -90,27 +92,31 @@ void AWHLobbyGameMode::StartRunTravel()
 
 		// 파티 자리 = 로비 입장 순서 (시드 난수를 플레이어별로 나누는 키)
 		const int32 Slot = GameState->PlayerArray.IndexOfByKey(LobbyPC->PlayerState);
-		const FString TravelURL = FString::Printf(TEXT("%s?Slot=%d"), *BaseURL, FMath::Max(Slot, 0));
+		TArray<FString> TravelURLs;
+		for (const FString& Address : RunServerAddresses)
+		{
+			TravelURLs.Add(FString::Printf(TEXT("%s%s?Slot=%d"), *Address, *Options, FMath::Max(Slot, 0)));
+		}
 
 		if (LobbyPC->IsLocalController())
 		{
 			HostPC = LobbyPC;
-			HostTravelURL = TravelURL;
+			HostTravelURLs = TravelURLs;
 		}
 		else
 		{
-			LobbyPC->Client_TravelToRunServer(TravelURL);
+			LobbyPC->Client_TravelToRunServer(TravelURLs);
 		}
 	}
 
 	if (HostPC)
 	{
 		TWeakObjectPtr<AWHLobbyPlayerController> WeakHostPC(HostPC);
-		GetWorldTimerManager().SetTimer(HostTravelTimerHandle, [WeakHostPC, HostTravelURL]()
+		GetWorldTimerManager().SetTimer(HostTravelTimerHandle, [WeakHostPC, HostTravelURLs]()
 		{
 			if (AWHLobbyPlayerController* PC = WeakHostPC.Get())
 			{
-				PC->Client_TravelToRunServer(HostTravelURL);
+				PC->Client_TravelToRunServer(HostTravelURLs);
 			}
 		}, FMath::Max(HostTravelDelaySeconds, KINDA_SMALL_NUMBER), false);
 	}

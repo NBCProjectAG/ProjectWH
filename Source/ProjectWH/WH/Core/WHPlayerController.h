@@ -59,6 +59,7 @@ public:
 	/**
 	 * 테스트용: Steam 로비 없이 런 서버로 바로 접속 (로비 전원 레디와 같은 경로 — 프리로드 + 파티 로딩 동기화).
 	 * 콘솔: Debug_TravelToRunServer 127.0.0.1:7777?PartySize=2
+	 * |로 여러 서버를 주면 로비처럼 앞에서부터 시도한다 (쉼표는 -ExecCmds 구분자라 못 씀): 127.0.0.1:7777?Party=A|127.0.0.1:7778?Party=A
 	 */
 	UFUNCTION(Exec, Category = "WH|Debug")
 	void Debug_TravelToRunServer(const FString& URL);

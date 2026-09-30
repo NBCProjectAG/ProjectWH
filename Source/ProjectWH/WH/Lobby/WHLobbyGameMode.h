@@ -6,7 +6,7 @@
 
 /**
  * L_Lobby(방장 리슨서버) 경량 GameMode. 팀/슬롯 없이 파티원 레디만 관리하고,
- * 전원 레디 시 고정 데디서버 주소로 전원을 ClientTravel 시킨다 (GAME_FLOW.md §3).
+ * 전원 레디 시 런 데디서버로 전원을 ClientTravel 시킨다 (GAME_FLOW.md §3).
  * 맵 WorldSettings가 아니라 UWHSessionSubsystem의 ServerTravel URL(?game=)로 지정된다.
  */
 UCLASS(Config = Game)
@@ -23,9 +23,12 @@ public:
 	void HandleReadyChanged();
 
 protected:
-	/** 고정 데디서버 주소 (IP:Port). DefaultGame.ini [/Script/ProjectWH.WHLobbyGameMode] RunServerAddress= */
+	/**
+	 * 런 데디서버 주소 목록 (IP:Port). DefaultGame.ini [/Script/ProjectWH.WHLobbyGameMode] +RunServerAddresses=
+	 * 앞에서부터 시도하고, 다른 파티가 쓰고 있는 서버는 건너뛴다.
+	 */
 	UPROPERTY(Config, EditDefaultsOnly, Category = "WH|Lobby")
-	FString RunServerAddress = TEXT("127.0.0.1:7777");
+	TArray<FString> RunServerAddresses;
 
 	/** 원격 클라이언트에 이동 RPC가 전달될 시간을 벌기 위해 호스트는 이만큼 늦게 떠난다 (호스트가 떠나면 리슨서버가 닫힘) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Lobby")

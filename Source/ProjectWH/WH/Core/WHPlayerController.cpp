@@ -1,6 +1,7 @@
 #include "WHPlayerController.h"
 #include "WHGameMode.h"
 #include "Loading/WHLoadingSubsystem.h"
+#include "Session/WHSessionSubsystem.h"
 #include "DefaultLevelSequenceInstanceData.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
@@ -245,8 +246,10 @@ void AWHPlayerController::SetShowReviveCutscene(bool bShow)
 
 void AWHPlayerController::Debug_TravelToRunServer(const FString& URL)
 {
-	if (UWHLoadingSubsystem* LoadingSubsystem = GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>())
+	TArray<FString> URLs;
+	URL.ParseIntoArray(URLs, TEXT("|"));
+	if (UWHSessionSubsystem* SessionSubsystem = GetGameInstance()->GetSubsystem<UWHSessionSubsystem>())
 	{
-		LoadingSubsystem->ClientTravel(URL, true);
+		SessionSubsystem->TravelToRunServer(URLs);
 	}
 }

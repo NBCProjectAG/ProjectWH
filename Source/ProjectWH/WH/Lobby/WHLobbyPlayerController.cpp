@@ -39,7 +39,7 @@ void AWHLobbyPlayerController::Client_NotifySessionTerminated_Implementation(con
 	}
 }
 
-void AWHLobbyPlayerController::Client_TravelToRunServer_Implementation(const FString& RunServerAddress)
+void AWHLobbyPlayerController::Client_TravelToRunServer_Implementation(const TArray<FString>& RunServerURLs)
 {
 	FWHLobbyReadyChangedMessageStruct Message;
 	Message.bReady = true;
@@ -48,6 +48,6 @@ void AWHLobbyPlayerController::Client_TravelToRunServer_Implementation(const FSt
 
 	if (UWHSessionSubsystem* SessionSubsystem = GetGameInstance()->GetSubsystem<UWHSessionSubsystem>())
 	{
-		SessionSubsystem->TravelToRunServer(RunServerAddress);
+		SessionSubsystem->TravelToRunServer(RunServerURLs);
 	}
 }
