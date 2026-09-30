@@ -19,6 +19,7 @@ namespace WHMonsterTags
 
 class UWHAbilitySystemComponent;
 class UWHCharacterAttributeSet;
+class UWHMonsterMeleeAbility;
 class UPhysicalAnimationComponent;
 
 struct FOnAttributeChangeData;
@@ -52,6 +53,12 @@ public:
 	// 실행 중 선택한 몬스터에 테스트 충격
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Monster|HitReaction")
 	void TestPhysicalHit();
+	
+	// 이 몬스터의 근접 공격 클래스
+	TSubclassOf<UWHMonsterMeleeAbility> GetMeleeAbilityClass() const
+	{
+		return MeleeAbilityClass;
+	}
 
 protected:
 	virtual void BeginPlay() override;
@@ -158,5 +165,12 @@ protected:
     void PlayPhysicalHitReaction(
         FName HitBoneName,
         const FVector& HitDirection);
+	
+	// 몬스터별 근접 공격 능력
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Combat")
+	TSubclassOf<UWHMonsterMeleeAbility> MeleeAbilityClass;
+
+	// 서버에서 공격 능력 부여
+	void GiveMonsterAbilities();
 
 };

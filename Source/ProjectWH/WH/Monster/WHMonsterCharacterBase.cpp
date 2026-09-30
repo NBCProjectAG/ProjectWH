@@ -5,6 +5,8 @@
 
 #include "WH/AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
+#include "GameplayAbilitySpec.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Controller.h"
@@ -72,6 +74,7 @@ void AWHMonsterCharacterBase::BeginPlay()
 	if (HasAuthority())
 	{
 		InitializeMonsterStats();
+		GiveMonsterAbilities(); // 공격 능력 부여
 		
 		// 서버에서 체력 변화를 감지
 		HealthChangedDelegateHandle =
@@ -478,4 +481,33 @@ void AWHMonsterCharacterBase::StopPhysicalHitReaction()
     }
 
     ActiveHitBoneName = NAME_None;
+}
+
+void AWHMonsterCharacterBase::GiveMonsterAbilities()
+{
+	// 능력 부여는 서버에서만 처리
+	if (!HasAuthority() || !AbilitySystemComponent || !MeleeAbilityClass)
+	{
+		return;
+	}
+
+	// 같은 능력의 중복 부여 방지
+	if (AbilitySystemComponent->FindAbilitySpecFromClass(MeleeAbilityClass))
+	{
+		return;
+	}
+
+	const FGameplayAbilitySpecHandle AbilityHandle =
+		AbilitySystemComponent->GiveAbility(
+			FGameplayAbilitySpec(
+				MeleeAbilityClass,
+				1,
+				INDEX_NONE,
+				this));
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[MonsterAbility] %s granted %s: %s"),
+		*GetName(),
+		*GetNameSafe(MeleeAbilityClass.Get()),
+		AbilityHandle.IsValid() ? TEXT("true") : TEXT("false"));
 }
