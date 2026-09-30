@@ -1,11 +1,13 @@
 #include "WHGameState.h"
 #include "Flow/WHRunStateManagerComponent.h"
+#include "WH/Record/WHRunRecordComponent.h"
 #include "WH/PCG/WHFloorModeData.h"
 #include "Net/UnrealNetwork.h"
 
 AWHGameState::AWHGameState()
 {
 	RunStateManagerComponent = CreateDefaultSubobject<UWHRunStateManagerComponent>(TEXT("RunStateManagerComponent"));
+	RunRecordComponent = CreateDefaultSubobject<UWHRunRecordComponent>(TEXT("RunRecordComponent"));
 }
 
 void AWHGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -80,4 +82,6 @@ void AWHGameState::AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& Mode
 	CurrentFloorMode = ModeCandidates.Num() > 0 ? ModeCandidates[ModeStream.RandRange(0, ModeCandidates.Num() - 1)].Get() : nullptr;
 
 	UE_LOG(LogTemp, Log, TEXT("[WHGameState] Floor %d (%s)"), CurrentFloor, *GetNameSafe(CurrentFloorMode));
+
+	RunRecordComponent->HandleFloorAdvanced();
 }

@@ -22,6 +22,13 @@ public:
 	/** 서버 전용. AWHLobbyPlayerController::Server_SetReady에서 호출. */
 	void SetReady(bool bInReady);
 
+	/** 방장 (리슨서버 주인). 방장은 준비 대신 "등반 시작"을 누른다 */
+	UFUNCTION(BlueprintPure, Category = "WH|Lobby")
+	bool IsHost() const { return bHost; }
+
+	/** 서버 전용. AWHLobbyGameMode::PostLogin */
+	void SetHost() { bHost = true; }
+
 	/** 현재 월드 GameState의 PlayerArray 기준 레디 인원/전체 인원 (서버·클라 공용) */
 	static void CountReadyPlayers(const UObject* WorldContextObject, int32& OutReadyCount, int32& OutTotalCount);
 
@@ -34,4 +41,7 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Ready)
 	bool bReady = false;
+
+	UPROPERTY(Replicated)
+	bool bHost = false;
 };

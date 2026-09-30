@@ -6,7 +6,16 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
+#include "GameplayTagContainer.h"
+#include "NativeGameplayTags.h"
 #include "WHMonsterCharacterBase.generated.h"
+
+namespace WHMonsterTags
+{
+	/** 몬스터 종류 태그의 부모 (Monster.Species.<이름>). 보스는 Monster.Species.Boss.<이름> */
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Species);
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Species_Boss);
+}
 
 class UWHAbilitySystemComponent;
 class UWHCharacterAttributeSet;
@@ -34,6 +43,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Monster|State")
 	bool IsDead() const { return bIsDead; }
 
+	/** 몬스터 종류 (도감/처치 수/사망 원인). DT_WHMonsters 행과 같은 태그 */
+	UFUNCTION(BlueprintPure, Category = "Monster|Species")
+	FGameplayTag GetSpeciesTag() const { return SpeciesTag; }
+
 	virtual void GetLifetimeReplicatedProps(
 		TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	
@@ -58,6 +71,10 @@ protected:
 	
 	// 서버에서 초기 스탯 적용
 	void InitializeMonsterStats();
+
+	// 몬스터 종류. 몬스터마다 Monster.Species.<이름> 태그 하나 (RECORDS.md §6.2)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Species", meta = (Categories = "Monster.Species"))
+	FGameplayTag SpeciesTag;
 
 	// 시작 체력은 최대 체력과 동일하게 설정
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Stats",

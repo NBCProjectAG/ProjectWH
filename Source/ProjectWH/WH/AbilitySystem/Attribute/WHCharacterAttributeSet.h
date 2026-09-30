@@ -80,6 +80,7 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
+	virtual bool PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data) override;
 	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
 
 protected:
@@ -121,4 +122,10 @@ protected:
 
 	UFUNCTION()
 	virtual void OnRep_Skill2Coefficient(const FGameplayAttributeData& OldSkill2Coefficient);
+
+private:
+	/** 서버: 실제로 바뀐 체력(최대치 초과/0 미만 제외)으로 대미지/회복/처치 통계 (RECORDS.md §3.1) */
+	void RecordHealthChange(const FGameplayEffectModCallbackData& Data, float HealthBefore) const;
+
+	float HealthBeforeExecute = 0.f;
 };

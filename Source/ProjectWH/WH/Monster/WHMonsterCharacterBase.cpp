@@ -22,6 +22,12 @@
 #include "BrainComponent.h"
 #include "Net/UnrealNetwork.h"
 
+namespace WHMonsterTags
+{
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Species, "Monster.Species", "Parent of monster species tags (bestiary, kill count, death cause)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Species_Boss, "Monster.Species.Boss", "Parent of boss species tags");
+}
+
 AWHMonsterCharacterBase::AWHMonsterCharacterBase()
 {
 	PrimaryActorTick.bCanEverTick = false;

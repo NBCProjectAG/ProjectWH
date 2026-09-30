@@ -14,6 +14,7 @@ class UInputAction;
 class UWHAbilitySystemComponent;
 class UWHCharacterAttributeSet;
 class UWHGameplayAbility;
+class UGameplayAbility;
 class UWHAugmentComponent;
 class UWHInteractionComponent;
 class AWHTargetActor_FieldGrid;
@@ -294,6 +295,9 @@ protected:
 
 private:
 	void InitAbilityActorInfo();
+
+	/** 서버: 어빌리티 발동 → 사용 횟수 통계 */
+	void HandleAbilityActivated(UGameplayAbility* Ability);
 
 	bool bAbilitiesGiven = false;
 	FTimerHandle QuickSlotHoldTimerHandle;

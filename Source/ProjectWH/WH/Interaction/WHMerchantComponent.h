@@ -97,4 +97,7 @@ private:
 
 	UPROPERTY(Replicated)
 	TArray<FWHMerchantPurchaseStruct> Purchases;
+
+	/** 서버: 이 상인과 상호작용한 적 있는 플레이어 (만난 비밀상인 수) */
+	TSet<TWeakObjectPtr<APlayerState>> MetPlayers;
 };

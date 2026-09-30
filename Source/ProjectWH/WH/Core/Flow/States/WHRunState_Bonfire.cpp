@@ -7,6 +7,7 @@
 #include "WH/Core/Flow/WHRunStateManagerComponent.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/AbilitySystem/Component/WHAugmentComponent.h"
+#include "WH/Record/WHRunRecordComponent.h"
 
 namespace
 {
@@ -222,6 +223,7 @@ void UWHRunState_Bonfire::ForceSelectAllPendingOffers()
 void UWHRunState_Bonfire::LeaveBonfire()
 {
 	ForceSelectAllPendingOffers();
+	GetGameState()->GetRunRecordComponent()->HandleBonfireDeparted();
 
 	const AWHGameMode* GameMode = GetWHGameMode(GetGameState());
 	const bool bLastFloor = GameMode && GetGameState()->GetCurrentFloor() >= GameMode->GetTotalFloors();

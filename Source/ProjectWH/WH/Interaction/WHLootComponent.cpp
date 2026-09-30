@@ -10,6 +10,7 @@
 #include "TimerManager.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/WHGameState.h"
+#include "WHTreasureChest.h"
 
 namespace
 {
@@ -176,6 +177,10 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 		if (WHPS)
 		{
 			WHPS->AddGold(Stream.RandRange(GoldMin, FMath::Max(GoldMin, GoldMax)));
+			if (GetOwner()->IsA<AWHTreasureChest>())
+			{
+				WHPS->AddStat(EWHStatType::ChestsOpened);
+			}
 		}
 	}
 
@@ -183,6 +188,10 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 	for (auto It = Items->CreateIterator(); It; ++It)
 	{
 		const FGridAddResult Result = Inventory->AddItem(It.Key(), It.Value());
+		if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
+		{
+			WHPS->RecordItemAcquired(It.Key(), Result.Added);
+		}
 		It.Value() = Result.Remaining;
 		if (It.Value() <= 0)
 		{
