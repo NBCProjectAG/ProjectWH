@@ -5,11 +5,20 @@
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
+#include "WH/UI/WHInGameHUDWidget.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Net/UnrealNetwork.h"
 
 AWHPlayerController::AWHPlayerController()
 {
 	bShowMouseCursor = false;
+
+	static ConstructorHelpers::FClassFinder<UWHInGameHUDWidget> HUDClass(
+		TEXT("/Game/WH/UI/InGameUI/WBP_WHInGameHUDWidget"));
+	if (HUDClass.Succeeded())
+	{
+		InGameHUDWidgetClass = HUDClass.Class;
+	}
 }
 
 void AWHPlayerController::BeginPlay()
@@ -21,6 +30,15 @@ void AWHPlayerController::BeginPlay()
 		// Default to game-only input mode
 		FInputModeGameOnly InputMode;
 		SetInputMode(InputMode);
+
+		if (!InGameHUDWidget && InGameHUDWidgetClass)
+		{
+			InGameHUDWidget = CreateWidget<UWHInGameHUDWidget>(this, InGameHUDWidgetClass);
+			if (InGameHUDWidget)
+			{
+				InGameHUDWidget->AddToViewport();
+			}
+		}
 
 		if (UWHLoadingSubsystem* LoadingSubsystem = GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>())
 		{
