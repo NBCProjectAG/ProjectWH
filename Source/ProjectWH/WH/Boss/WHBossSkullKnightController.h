@@ -11,10 +11,4 @@ class PROJECTWH_API AWHBossSkullKnightController : public AAIController
 
 protected:
 	virtual void OnPossess(APawn* InPawn) override;
-	
-/*protected:
-	void RefreshTarget();
-	virtual void OnUnPossess() override;
-
-	FTimerHandle TargetRefreshTimer;*/
 };
