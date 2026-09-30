@@ -8,6 +8,7 @@
 #include "Flow/States/WHRunState_Staging.h"
 #include "Kismet/GameplayStatics.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Engine/NetDriver.h"
 #include "TimerManager.h"
 
 AWHGameMode::AWHGameMode()
@@ -164,6 +165,53 @@ void AWHGameMode::UpdateSpectatorViewTargets()
 			PC->SetViewTargetWithBlend(FirstAlive, SpectateBlendSeconds);
 		}
 	}
+}
+
+void AWHGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+	if (!ErrorMessage.IsEmpty() || GetNetMode() != NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// 파티 ID가 없는 접속(에디터 PIE, 디버그 이동)은 빈 문자열끼리 한 파티로 본다
+	const FString Party = UGameplayStatics::ParseOption(Options, TEXT("Party"));
+	if (!ReservedParty.IsSet())
+	{
+		ReservedParty = Party;
+		GetWorldTimerManager().SetTimer(ReservationCheckHandle, this, &AWHGameMode::CheckReservation, LoadWaitTimeoutSeconds, true);
+		UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] Reserved for party '%s'"), *Party);
+		return;
+	}
+
+	if (ReservedParty.GetValue() != Party)
+	{
+		// UWHSessionSubsystem::HandleNetworkFailure가 이 문자열을 보고 다음 서버로 간다
+		ErrorMessage = TEXT("Run.Busy");
+		UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] Rejected party '%s' (busy with '%s')"), *Party, *ReservedParty.GetValue());
+	}
+}
+
+void AWHGameMode::CheckReservation()
+{
+	// 누군가 들어왔으면 이후는 Logout(마지막 퇴장 → 맵 재시작)이 예약을 푼다
+	if (GetNumPlayers() > 0)
+	{
+		GetWorldTimerManager().ClearTimer(ReservationCheckHandle);
+		return;
+	}
+
+	// 아직 맵 로딩 중인 연결이 있으면 기다린다
+	const UNetDriver* NetDriver = GetWorld()->GetNetDriver();
+	if (NetDriver && NetDriver->ClientConnections.Num() > 0)
+	{
+		return;
+	}
+
+	UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] Nobody joined. Releasing reservation for party '%s'"), *ReservedParty.Get(FString()));
+	ReservedParty.Reset();
+	GetWorldTimerManager().ClearTimer(ReservationCheckHandle);
 }
 
 void AWHGameMode::Logout(AController* Exiting)

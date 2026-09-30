@@ -11,6 +11,7 @@
 #include "WH/PCG/WHRoomComponent.h"
 #include "WH/PCG/WHRoomProgression.h"
 #include "WH/PCG/WHRoomSpotComponent.h"
+#include "WH/Record/WHRunRecordComponent.h"
 #include "Generation/DungeonGenerator.h"
 #include "Rooms/DungeonRoomBase.h"
 #include "GridInventoryPickup.h"
@@ -24,7 +25,6 @@
 
 namespace
 {
-	constexpr float SideSpacing = 150.f;
 	const TArray<TObjectPtr<UWHFloorModeData>> NoFloorModes;
 
 	float GetSequenceSeconds(const TSoftObjectPtr<ULevelSequence>& Sequence)
@@ -141,6 +141,9 @@ void UWHRunState_Floor::GenerateFloor()
 
 	// 생성(이전 층 삭제 포함)은 암전 + 캐릭터 숨김 뒤에서
 	SetPlayersInTransit(true);
+
+	// 이전 층 미니맵은 생성기가 방을 지우기 전에 (결과 화면/시드 탭)
+	GS->GetRunRecordComponent()->CaptureFloorMap(GS->GetCurrentFloor() - 1);
 
 	// 이전 층에 떨어진 아이템 (생성기가 만든 방/콘텐츠는 생성기가 치운다)
 	for (TActorIterator<AGridInventoryPickup> It(GS->GetWorld()); It; ++It)
@@ -323,8 +326,7 @@ void UWHRunState_Floor::MovePlayersToStartRoom(const ADungeonRoomBase* StartRoom
 		}
 		else
 		{
-			const float Side = ((Index + 1) / 2) * SideSpacing * (Index % 2 ? 1.f : -1.f);
-			Spot = FTransform(Center.GetRotation(), Center.TransformPosition(FVector(0.f, Side, 0.f)));
+			Spot = FTransform(Center.GetRotation(), Center.TransformPosition(FVector(0.f, UWHRoomProgression::GetSideOffset(Index), 0.f)));
 		}
 		++Index;
 

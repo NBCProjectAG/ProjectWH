@@ -26,12 +26,11 @@ namespace
 	{
 		return RoomActor ? RoomActor->FindComponentByClass<UWHRoomComponent>() : nullptr;
 	}
+}
 
-	/** 0, +1, -1, +2 ... 칸 */
-	float GetSideOffset(int32 Index)
-	{
-		return ((Index + 1) / 2) * SideSpacing * (Index % 2 ? 1.f : -1.f);
-	}
+float UWHRoomProgression::GetSideOffset(int32 Index)
+{
+	return ((Index + 1) / 2) * SideSpacing * (Index % 2 ? 1.f : -1.f);
 }
 
 void UWHRoomProgression::Start(ADungeonGenerator* Generator, const UWHFloorModeData* Mode, const UWHDungeonConfigData* Config)

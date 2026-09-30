@@ -2,9 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
+#include "GameplayTagContainer.h"
+#include "WH/Record/WHStatTypes.h"
+#include "WH/Item/Types/WHItemCategoryType.h"
 #include "WHPlayerState.generated.h"
 
 class UWHMerchantComponent;
+struct FWHPlayerRunResultStruct;
 
 /** GMR payload: Message.Gold.Changed (본인 클라이언트에서만 발행) */
 USTRUCT(BlueprintType)
@@ -66,8 +70,52 @@ public:
 	int32 GetPartySlot() const { return PartySlot; }
 	void SetPartySlot(int32 InSlot) { PartySlot = InSlot; }
 
-	/** 서버: 증강 노드가 적용될 때마다 호출 (UWHAugmentComponent). 직접 고른 것 / 시간 초과 강제 선택 / 시작 속성 구분 없이 적용 순서대로 쌓인다. */
-	void AddPickedAugment(FName NodeID);
+	/**
+	 * 서버: 증강 노드가 적용될 때마다 호출 (UWHAugmentComponent). 직접 고른 것 / 시간 초과 강제 선택 / 시작 속성 구분 없이 적용 순서대로 쌓인다.
+	 * bStartingElement = 원소 선택으로 자동 적용된 노드 (획득한 증강 수 / 가장 많이 고른 증강에서 제외)
+	 */
+	void AddPickedAugment(FName NodeID, bool bStartingElement = false);
+
+	// --- 한 판 통계 (RECORDS.md §4.1). 서버가 세고 본인에게만 복제 ---
+
+	/** 서버: 합산 통계에 더한다 */
+	void AddStat(EWHStatType Type, int64 Amount = 1);
+
+	/** 서버: 최고 기록 통계 (한 방 최대 대미지 등)를 갱신한다 */
+	void MaxStat(EWHStatType Type, int64 Value);
+
+	/** 서버: 값을 그대로 넣는다 (탐험 시간) */
+	void SetStat(EWHStatType Type, int64 Value);
+
+	/** 이번 판 통계 값. 서버와 본인 클라에서만 의미 있다 */
+	UFUNCTION(BlueprintPure, Category = "WH|Record")
+	int64 GetStat(EWHStatType Type) const;
+
+	const TArray<int64>& GetRunStats() const { return RunStats; }
+
+	/** 서버: 인벤토리에 아이템이 들어옴 (루팅/구매). 종류별 획득 수 + 획득 목록 */
+	void RecordItemAcquired(FName ItemId, int32 Count);
+
+	/** 서버: 상인과 거래 (bBought = 구매, false = 판매). 종류별 구매/판매 수 */
+	void RecordItemTraded(FName ItemId, int32 Count, bool bBought);
+
+	/** 서버: 몬스터 막타 (종류별 처치 수) */
+	void RecordMonsterKill(const FGameplayTag& Species, bool bBoss);
+
+	/** 서버: 몬스터에게 맞음 (죽으면 이 종류가 사망 원인) */
+	void SetLastDamagerSpecies(const FGameplayTag& Species) { LastDamagerSpecies = Species; }
+
+	/** 서버: 실제로 죽음 (부활 유물로 막힌 건 제외) — 사망 수 + 사망 원인 */
+	void RecordDeath();
+
+	/** 서버: 1층 첫 방에서 원소를 고름 */
+	void SetStartingElement(FName InElement);
+
+	UFUNCTION(BlueprintPure, Category = "WH|Record")
+	FName GetStartingElement() const { return StartingElement; }
+
+	/** 서버: 결과 패킷에 들어갈 이 플레이어의 한 판 결과 */
+	void FillRunResult(FWHPlayerRunResultStruct& OutResult) const;
 
 	/** 이번 런에서 적용된 증강 노드 (DT_WHAugmentNodes RowName). 결과 화면 "이번 런에 탄 테크트리" 표시용. 본인에게만 복제된다. */
 	UFUNCTION(BlueprintPure, Category = "WH|Augment")
@@ -151,4 +199,25 @@ private:
 	bool bAutoLootEnabled = false;
 
 	int32 PartySlot = 0;
+
+	/** 본인 클라: 통계가 바뀌면 기록 서브시스템에 "진행 중인 판"으로 알린다 (중간 이탈/크래시 대비, RECORDS.md §4.4) */
+	UFUNCTION()
+	void OnRep_RunStats();
+
+	/** 인덱스 = EWHStatType. PlayerState 복제 주기로 묶여서 간다 */
+	UPROPERTY(ReplicatedUsing = OnRep_RunStats)
+	TArray<int64> RunStats;
+
+	UPROPERTY(Replicated)
+	FName StartingElement;
+
+	/** 서버: 결과 패킷용 (복제 안 함) */
+	TMap<FName, int32> AcquiredItems;
+	TArray<FName> ChosenAugments;
+	TMap<FGameplayTag, int32> MonsterKills;
+	TArray<FGameplayTag> DeathCauses;
+	FGameplayTag LastDamagerSpecies;
+
+	/** 서버: 아이템 표의 Category */
+	EWHItemCategoryType FindItemCategory(FName ItemId) const;
 };

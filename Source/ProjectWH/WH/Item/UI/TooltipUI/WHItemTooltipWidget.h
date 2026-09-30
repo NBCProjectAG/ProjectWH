@@ -11,6 +11,7 @@
 class UGridInventoryComponent;
 class UImage;
 class UTextBlock;
+class UWHItemInstanceStatsComponent;
 
 UCLASS(Abstract, Blueprintable)
 class PROJECTWH_API UWHItemTooltipWidget : public UUserWidget
@@ -23,6 +24,12 @@ public:
 		FGuid InInstanceId);
 
 protected:
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> StatsText;
+	
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> ItemIcon;
 
@@ -40,4 +47,19 @@ protected:
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> QuantityText;
+	
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UGridInventoryComponent> ObservedInventory;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWHItemInstanceStatsComponent> ObservedStats;
+
+	FGuid ObservedInstanceId;
+
+	void BindStatSources();
+	void UnbindStatSources();
+
+	UFUNCTION()
+	void RefreshStatText();
 };

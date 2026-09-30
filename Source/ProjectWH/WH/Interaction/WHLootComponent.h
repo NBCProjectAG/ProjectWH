@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "WHInteractableComponent.h"
 #include "GameplayTagContainer.h"
+#include "WH/Item/Types/WHItemStatTypes.h"
 #include "WHLootComponent.generated.h"
 
 class APlayerState;
@@ -26,6 +27,17 @@ struct PROJECTWH_API FWHLootEntryStruct
 	/** 0~1. 1이면 항상 나옴 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Loot", meta = (ClampMin = "0", ClampMax = "1"))
 	float DropChance = 1.0f;
+};
+
+// 서버 전용: 같은 종류의 장비 여러 개에 대해 확정된 옵션을 보관합니다.
+// UObject 참조가 없으며, 클라이언트로 직접 복제하지 않습니다.
+struct FWHLootEquipmentCacheStruct
+{
+	// 배열 하나가 장비 한 개의 옵션입니다.
+	TArray<TArray<FWHItemStatRollStruct>> EquipmentRolls;
+
+	// 앞에서부터 지급하며, 다음에 지급할 장비의 위치를 기록합니다.
+	int32 NextIndex = 0;
 };
 
 /**
@@ -101,6 +113,18 @@ private:
 
 	/** 서버: 플레이어별 아직 안 가져간 아이템 (ItemId -> 개수) */
 	TMap<TWeakObjectPtr<APlayerState>, TMap<FName, int32>> PendingLoot;
+	
+	// 플레이어별 최초 보상 난수의 시작 시드.
+	// 옵션용 난수를 따로 만들 때 사용하며 보상 난수를 소비하지 않습니다.
+	TMap<TWeakObjectPtr<APlayerState>, int32> PendingOptionSeeds;
+
+	// 플레이어별, 아이템 종류별로 아직 지급하지 않은 장비 옵션을 보관합니다.
+	TMap<TWeakObjectPtr<APlayerState>,
+		TMap<FName, FWHLootEquipmentCacheStruct>> PendingEquipment;
+
+	// 인벤토리 변경 알림에서 같은 루팅 처리가 중첩 호출되는 것을 막습니다.
+	bool bProcessingLoot = false;
+	
 	FDelegateHandle DeadTagHandle;
 	FTimerHandle AutoLootTimerHandle;
 };

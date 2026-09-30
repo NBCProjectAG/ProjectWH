@@ -112,6 +112,14 @@ struct PROJECTWH_API FWHLobbySessionEntryStruct
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
 	FString MapName;
 
+	/** 파티원 이름 (방장이 맨 앞). 방장이 로비에서 갱신해 광고한다 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
+	TArray<FString> MemberNames;
+
+	/** 방장이 시드를 직접 입력한 판 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
+	bool bCustomSeed = false;
+
 	/** @brief 방 입장 시 JoinSession에 전달할 세션 데이터 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
 	FBlueprintSessionResult SessionResult;

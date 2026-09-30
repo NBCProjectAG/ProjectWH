@@ -15,6 +15,7 @@
 #include "WH/Item/Fragments/WHItemEquipEffectFragment.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 
 UWHItemEquipEffectComponent::UWHItemEquipEffectComponent()
 {
@@ -45,6 +46,23 @@ void UWHItemEquipEffectComponent::BeginPlay()
 	{
 		return;
 	}
+	
+	InstanceStats = PlayerController->PlayerState
+	->FindComponentByClass<UWHItemInstanceStatsComponent>();
+
+	if (InstanceStats)
+	{
+		// 인벤토리 추가 알림보다 옵션 등록이 늦으면,
+		// 등록 완료 후 장착 효과를 다시 확인합니다.
+		InstanceStats->OnItemStatsChanged.AddUniqueDynamic(
+			this,
+			&ThisClass::RefreshEquippedEffects);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("[WHItemEquip] WHItemInstanceStatsComponent missing."));
+	}
 
 	Inventory->OnInventoryChanged.AddUniqueDynamic(
 		this,
@@ -56,6 +74,15 @@ void UWHItemEquipEffectComponent::BeginPlay()
 void UWHItemEquipEffectComponent::EndPlay(
 	const EEndPlayReason::Type EndPlayReason)
 {
+	if (IsValid(InstanceStats))
+	{
+		InstanceStats->OnItemStatsChanged.RemoveDynamic(
+			this,
+			&ThisClass::RefreshEquippedEffects);
+	}
+
+	InstanceStats = nullptr;
+	
 	if (Inventory)
 	{
 		Inventory->OnInventoryChanged.RemoveDynamic(
@@ -115,11 +142,7 @@ void UWHItemEquipEffectComponent::RefreshEquippedEffects()
 		}
 
 		EquippedInstanceIds.Add(Slot.InstanceId);
-
-		if (!ActiveEffectsByInstance.Contains(Slot.InstanceId))
-		{
-			ApplyEffectsForEquippedSlot(Slot, ASC);
-		}
+		
 	}
 
 	TArray<FGuid> RemovedInstanceIds;
@@ -136,6 +159,22 @@ void UWHItemEquipEffectComponent::RefreshEquippedEffects()
 	for (const FGuid& InstanceId : RemovedInstanceIds)
 	{
 		RemoveEffectsForInstance(InstanceId);
+	}
+	
+	// 이전 장비 효과를 먼저 제거한 뒤 새 장비 효과를 적용합니다.
+	for (const FGridInventorySlot& InventorySlot : Inventory->GetSlotsView())
+	{
+		if (!InventorySlot.InstanceId.IsValid()
+			|| !IsValid(InventorySlot.Item.Get())
+			|| InventorySlot.EquippedSlot == EGridEquipmentSlot::None)
+		{
+			continue;
+		}
+
+		if (!ActiveEffectsByInstance.Contains(InventorySlot.InstanceId))
+		{
+			ApplyEffectsForEquippedSlot(InventorySlot, ASC);
+		}
 	}
 }
 
@@ -161,6 +200,83 @@ void UWHItemEquipEffectComponent::ApplyEffectsForEquippedSlot(
 		return;
 	}
 
+	// DT에 정의된 수치는 기본값 + 이 장비에 저장된 추가값으로 계산합니다.
+	TMap<FGameplayTag, float> EquipmentMagnitudes;
+
+	if (!ItemRow->EquipmentStats.IsEmpty())
+	{
+		FWHItemInstanceStatsStruct ItemStats;
+
+		if (!IsValid(InstanceStats)
+			|| !InstanceStats->TryGetItemStats(Slot.InstanceId, ItemStats))
+		{
+			// 옵션이 없는 상태로 기본 효과부터 적용하지 않습니다.
+			// 등록 완료 알림이 오면 RefreshEquippedEffects에서 다시 시도합니다.
+			UE_LOG(LogTemp, Warning,
+				TEXT("[WHItemEquip] Stats not ready. Item=%s Instance=%s"),
+				*Slot.Item->GetDefinitionId().ToString(),
+				*Slot.InstanceId.ToString());
+
+			return;
+		}
+
+		for (const FWHItemStatDefinitionStruct& Stat
+			: ItemRow->EquipmentStats)
+		{
+			if (!Stat.StatTag.IsValid()
+				|| EquipmentMagnitudes.Contains(Stat.StatTag)
+				|| !FMath::IsFinite(Stat.BaseValue))
+			{
+				UE_LOG(LogTemp, Error,
+					TEXT("[WHItemEquip] Invalid DT stat. Item=%s Tag=%s"),
+					*Slot.Item->GetDefinitionId().ToString(),
+					*Stat.StatTag.ToString());
+
+				return;
+			}
+
+			const FWHItemStatRollStruct* SavedRoll =
+				ItemStats.Rolls.FindByPredicate(
+					[&Stat](const FWHItemStatRollStruct& Roll)
+					{
+						return Roll.StatTag == Stat.StatTag;
+					});
+
+			if (!SavedRoll)
+			{
+				UE_LOG(LogTemp, Error,
+					TEXT("[WHItemEquip] Stat roll missing. Item=%s Tag=%s"),
+					*Slot.Item->GetDefinitionId().ToString(),
+					*Stat.StatTag.ToString());
+
+				return;
+			}
+
+			const float FinalMagnitude =
+				Stat.BaseValue + static_cast<float>(SavedRoll->Bonus);
+
+			if (!FMath::IsFinite(FinalMagnitude))
+			{
+				UE_LOG(LogTemp, Error,
+					TEXT("[WHItemEquip] Invalid final magnitude. Item=%s Tag=%s"),
+					*Slot.Item->GetDefinitionId().ToString(),
+					*Stat.StatTag.ToString());
+
+				return;
+			}
+
+			EquipmentMagnitudes.Add(Stat.StatTag, FinalMagnitude);
+
+			UE_LOG(LogTemp, Log,
+				TEXT("[WHItemEquipStats] Item=%s Tag=%s Base=%.1f Bonus=%d Final=%.1f"),
+				*Slot.Item->GetDefinitionId().ToString(),
+				*Stat.StatTag.ToString(),
+				Stat.BaseValue,
+				SavedRoll->Bonus,
+				FinalMagnitude);
+		}
+	}
+	
 	TArray<FActiveGameplayEffectHandle> AppliedHandles;
 
 	for (const TObjectPtr<UWHItemFragment>& Fragment : Definition->Fragments)
@@ -208,6 +324,16 @@ void UWHItemEquipEffectComponent::ApplyEffectsForEquippedSlot(
 					Magnitude.Value);
 			}
 
+			// DA 값은 기본 설정으로 사용합니다.
+			// 같은 태그가 DT에도 있으면 DT 기본값 + 인스턴스 추가값으로 덮어씁니다.
+			for (const TPair<FGameplayTag, float>& Magnitude
+				: EquipmentMagnitudes)
+			{
+				SpecHandle.Data->SetSetByCallerMagnitude(
+					Magnitude.Key,
+					Magnitude.Value);
+			}
+			
 			const FActiveGameplayEffectHandle Handle =
 				ASC->ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get());
 
