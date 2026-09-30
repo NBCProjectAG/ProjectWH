@@ -7,7 +7,9 @@
 #include "GameplayTagContainer.h"
 #include "WH/Item/Data/WHItemDefinitionDataAsset.h"
 #include "WH/Item/Types/WHItemRarityType.h"
+#include "WH/Item/Types/WHItemCategoryType.h"
 #include "WH/Item/Types/WHRelicTypes.h"
+#include "WH/Item/Types/WHItemStatTypes.h"
 #include "WHItemDefinitionRowStruct.generated.h"
 
 class UStaticMesh;
@@ -33,6 +35,10 @@ struct PROJECTWH_API FWHItemDefinitionRowStruct : public FGridItemDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Item")
 	EWHItemRarityType Rarity = EWHItemRarityType::Common;
 
+		// 유물/장비/소모품. 통계와 도감 탭 분류에 쓴다 (통합 표에선 출신 표를 알 수 없어서).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Item")
+	EWHItemCategoryType Category = EWHItemCategoryType::None;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Appearance")
 	TSoftObjectPtr<UStaticMesh> WorldDropMesh;
 
@@ -55,6 +61,12 @@ struct PROJECTWH_API FWHItemDefinitionRowStruct : public FGridItemDefinition
 		// 같은 태그가 Fragment에도 있으면 이 값을 우선.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Use")
 	TMap<FGameplayTag, float> UseEffectMagnitudeOverrides;
+	
+	// 장비별 기본 수치와 랜덤 추가값 범위.
+	// 같은 StatTag는 배열 안에서 한 번만 등록합니다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,	Category = "WH|Equipment",
+		meta = (TitleProperty = "DisplayName",EditCondition ="EquipmentType != EGridEquipmentSlot::None",EditConditionHides))
+	TArray<FWHItemStatDefinitionStruct> EquipmentStats;
 	
 		// 유물 Fragment를 사용하는 행에서만 적용되는 개별 유물 설정.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Relic")

@@ -4,6 +4,8 @@
 
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
+#include "GameFramework/Actor.h"
+
 
 #include "GridInventoryComponent.h"
 #include "GridInventoryItem.h"
@@ -12,6 +14,7 @@
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/Item/Types/WHItemRarityType.h"
 #include "WH/Item/Settings/WHItemPriceProjectSettings.h"
+#include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 
 namespace WHItemTooltip
 {
@@ -40,10 +43,16 @@ namespace WHItemTooltip
 	}
 }
 
-void UWHItemTooltipWidget::SetItem(
-	UGridInventoryComponent* InInventory,
-	FGuid InInstanceId)
+void UWHItemTooltipWidget::SetItem(	UGridInventoryComponent* InInventory,FGuid InInstanceId)
 {
+	UnbindStatSources();
+
+	ObservedInventory = InInventory;
+	ObservedInstanceId = InInstanceId;
+
+	BindStatSources();
+	RefreshStatText();
+	
 	if (!InInventory || !InInventory->ItemDefinitions)
 	{
 		return;
@@ -126,4 +135,148 @@ void UWHItemTooltipWidget::SetItem(
 	{
 		QuantityText->SetText( FText::Format(FText::FromString( TEXT("보유 수량: {0}")), FText::AsNumber(InventorySlot.Item->GetQuantity())));
 	}
+}
+
+void UWHItemTooltipWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+
+	// 툴팁의 Slate 위젯이 다시 만들어지는 경우에도 연결합니다.
+	BindStatSources();
+	RefreshStatText();
+}
+
+void UWHItemTooltipWidget::NativeDestruct()
+{
+	UnbindStatSources();
+	Super::NativeDestruct();
+}
+
+void UWHItemTooltipWidget::BindStatSources()
+{
+	if (!IsValid(ObservedInventory))
+	{
+		return;
+	}
+
+	ObservedInventory->OnInventoryChanged.AddUniqueDynamic(
+		this,
+		&ThisClass::RefreshStatText);
+
+	AActor* InventoryOwner = ObservedInventory->GetOwner();
+
+	UWHItemInstanceStatsComponent* NewStats = IsValid(InventoryOwner)
+		? InventoryOwner->FindComponentByClass<UWHItemInstanceStatsComponent>()
+		: nullptr;
+
+	if (ObservedStats != NewStats)
+	{
+		if (IsValid(ObservedStats))
+		{
+			ObservedStats->OnItemStatsChanged.RemoveDynamic(
+				this,
+				&ThisClass::RefreshStatText);
+		}
+
+		ObservedStats = NewStats;
+	}
+
+	if (IsValid(ObservedStats))
+	{
+		ObservedStats->OnItemStatsChanged.AddUniqueDynamic(
+			this,
+			&ThisClass::RefreshStatText);
+	}
+}
+
+void UWHItemTooltipWidget::UnbindStatSources()
+{
+	if (IsValid(ObservedInventory))
+	{
+		ObservedInventory->OnInventoryChanged.RemoveDynamic(
+			this,
+			&ThisClass::RefreshStatText);
+	}
+
+	if (IsValid(ObservedStats))
+	{
+		ObservedStats->OnItemStatsChanged.RemoveDynamic(
+			this,
+			&ThisClass::RefreshStatText);
+	}
+
+	ObservedStats = nullptr;
+}
+
+void UWHItemTooltipWidget::RefreshStatText()
+{
+	if (!StatsText)
+	{
+		return;
+	}
+
+	StatsText->SetText(FText::GetEmpty());
+	StatsText->SetVisibility(ESlateVisibility::Collapsed);
+
+	if (!IsValid(ObservedInventory)
+		|| !ObservedInstanceId.IsValid()
+		|| !ObservedInventory->ItemDefinitions)
+	{
+		return;
+	}
+
+	FGridInventorySlot InventorySlot;
+
+	if (!ObservedInventory->GetSlot(ObservedInstanceId, InventorySlot)
+		|| !IsValid(InventorySlot.Item.Get()))
+	{
+		return;
+	}
+
+	const FWHItemDefinitionRowStruct* ItemRow =
+		ObservedInventory->ItemDefinitions
+			->FindRow<FWHItemDefinitionRowStruct>(
+				InventorySlot.Item->GetDefinitionId(),
+				TEXT("TooltipStats"));
+
+	if (!ItemRow
+		|| ItemRow->EquipmentType == EGridEquipmentSlot::None
+		|| ItemRow->EquipmentStats.IsEmpty())
+	{
+		return;
+	}
+
+	// 옵션 컴포넌트가 나중에 확인되는 경우에도 연결을 재확인합니다.
+	BindStatSources();
+
+	if (!IsValid(ObservedStats))
+	{
+		StatsText->SetText(
+			NSLOCTEXT("WHItemTooltip", "StatsUnavailable", "옵션 정보 미확인"));
+		StatsText->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	const TArray<FWHItemStatDisplayStruct> DisplayStats =
+		ObservedStats->GetStatDisplay(ObservedInstanceId);
+
+	if (DisplayStats.IsEmpty())
+	{
+		StatsText->SetText(
+			NSLOCTEXT("WHItemTooltip", "StatsUnavailable", "옵션 정보 미확인"));
+		StatsText->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return;
+	}
+
+	TArray<FText> Lines;
+	Lines.Reserve(DisplayStats.Num());
+
+	for (const FWHItemStatDisplayStruct& Display : DisplayStats)
+	{
+		Lines.Add(Display.Text);
+	}
+
+	// 이미 완성된 각 옵션 문구를 줄바꿈으로 배치하기만 합니다.
+	StatsText->SetText(FText::Join(FText::FromString(TEXT("\n")), Lines));
+	StatsText->SetVisibility(ESlateVisibility::HitTestInvisible);
 }

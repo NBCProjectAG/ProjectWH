@@ -3,6 +3,7 @@
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Core/WHPlayerState.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
@@ -147,7 +148,14 @@ void UWHAbility_BasicAttack::PerformMeleeAttack(const FHitResult& HitResult)
 		{
 			StaggerSpec = MakeOutgoingGameplayEffectSpec(StaggerEffectClass);
 		}
-		FWHCombatStatics::TryApplyParryStagger(TargetASC, CheckTag, StaggerSpec, TargetActor);
+		if (FWHCombatStatics::TryApplyParryStagger(TargetASC, CheckTag, StaggerSpec, TargetActor) && HasAuthority(&CurrentActivationInfo))
+		{
+			const APawn* Pawn = Cast<APawn>(GetAvatarActorFromActorInfo());
+			if (AWHPlayerState* WHPS = Pawn ? Pawn->GetPlayerState<AWHPlayerState>() : nullptr)
+			{
+				WHPS->AddStat(EWHStatType::ParriesSucceeded);
+			}
+		}
 	}
 
 	// Apply melee physical damage

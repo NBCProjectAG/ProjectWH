@@ -1,11 +1,15 @@
 #include "WHPlayerController.h"
 #include "WHGameMode.h"
 #include "Loading/WHLoadingSubsystem.h"
+#include "Session/WHSessionSubsystem.h"
 #include "DefaultLevelSequenceInstanceData.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
 #include "WH/UI/WHInGameHUDWidget.h"
+#include "WH/UI/Party/WHPartyBoardWidget.h"
+#include "WH/Record/WHRecordSubsystem.h"
+#include "WH/Core/Message/WHMessageTags.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Net/UnrealNetwork.h"
 
@@ -149,6 +153,36 @@ void AWHPlayerController::Client_PlayBonfireCutscene_Implementation(EWHBonfireCu
 	}
 }
 
+void AWHPlayerController::Client_ReceiveRunResult_Implementation(const FWHRunResultStruct& Result)
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHRecord] Result received (%d players)"), Result.Party.Num());
+	if (UWHRecordSubsystem* Records = UWHRecordSubsystem::Get(this))
+	{
+		Records->HandleRunResult(Result);
+	}
+}
+
+void AWHPlayerController::Client_OpenRecordArchive_Implementation(AActor* Keeper)
+{
+	FWHRecordArchiveOpenedMessageStruct Message;
+	Message.Keeper = Keeper;
+	WHMessageTags::Broadcast(this, WHMessageTags::Record_ArchiveOpened, Message);
+}
+
+void AWHPlayerController::Client_OpenPartyBoard_Implementation(TSubclassOf<UWHPartyBoardWidget> WidgetClass)
+{
+	if (!WidgetClass || (PartyBoardWidget.IsValid() && PartyBoardWidget->IsInViewport()))
+	{
+		return;
+	}
+
+	PartyBoardWidget = CreateWidget<UWHPartyBoardWidget>(this, WidgetClass);
+	if (PartyBoardWidget.IsValid())
+	{
+		PartyBoardWidget->AddToViewport(10);
+	}
+}
+
 void AWHPlayerController::Client_PlayCutscene_Implementation(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin)
 {
 	PlayCutscene(Type, Sequence.LoadSynchronous(), Origin);
@@ -227,8 +261,10 @@ void AWHPlayerController::SetShowReviveCutscene(bool bShow)
 
 void AWHPlayerController::Debug_TravelToRunServer(const FString& URL)
 {
-	if (UWHLoadingSubsystem* LoadingSubsystem = GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>())
+	TArray<FString> URLs;
+	URL.ParseIntoArray(URLs, TEXT("|"));
+	if (UWHSessionSubsystem* SessionSubsystem = GetGameInstance()->GetSubsystem<UWHSessionSubsystem>())
 	{
-		LoadingSubsystem->ClientTravel(URL, true);
+		SessionSubsystem->TravelToRunServer(URLs);
 	}
 }

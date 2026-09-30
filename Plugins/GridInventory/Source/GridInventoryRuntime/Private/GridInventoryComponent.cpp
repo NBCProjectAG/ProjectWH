@@ -260,6 +260,9 @@ FGridAddResult UGridInventoryComponent::AddItem(FName Id, int32 Count)
         const int32 Added = FMath::Min(Def.MaxStackSize, Result.Remaining);
         FGridInventorySlot& NewSlot = CreateSlot(Id, Added, Def.MaxStackSize, Def.Size, Def.bCanRotate, P, bRotated);
         NewSlot.EquipmentType = Def.EquipmentType;
+
+        Result.CreatedInstanceIds.Add(NewSlot.InstanceId);
+
         Result.Remaining -= Added;
     }
     Result.Added = Count - Result.Remaining;

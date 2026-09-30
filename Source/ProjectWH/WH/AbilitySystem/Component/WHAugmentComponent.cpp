@@ -208,7 +208,7 @@ bool UWHAugmentComponent::TryApplyAugmentNode(FName NodeID)
 		const APawn* OwnerPawn = Cast<APawn>(GetOwner());
 		if (AWHPlayerState* WHPlayerState = OwnerPawn ? OwnerPawn->GetPlayerState<AWHPlayerState>() : nullptr)
 		{
-			WHPlayerState->AddPickedAugment(NodeID);
+			WHPlayerState->AddPickedAugment(NodeID, bApplyingStartingElement);
 		}
 	}
 	return true;
@@ -231,8 +231,16 @@ void UWHAugmentComponent::RequestSelectStartingElement(EWHElementType Element)
 void UWHAugmentComponent::Server_SelectStartingElement_Implementation(EWHElementType Element)
 {
 	const FString ElementName = GetElementName(Element);
+	bApplyingStartingElement = true;
 	TryApplyAugmentNode(*FString::Printf(TEXT("Skill1_%sAmplify_T1"), *ElementName));
 	TryApplyAugmentNode(*FString::Printf(TEXT("Skill2_%sPersistent_T1"), *ElementName));
+	bApplyingStartingElement = false;
+
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (AWHPlayerState* WHPlayerState = OwnerPawn ? OwnerPawn->GetPlayerState<AWHPlayerState>() : nullptr)
+	{
+		WHPlayerState->SetStartingElement(FName(*ElementName));
+	}
 
 	// Gates Skill1/Skill2 activation (see UWHAbility_ProjectileSkill's ActivationRequiredTags) so
 	// they can't be used before an element — and therefore their damage/behavior GEs — is chosen.
