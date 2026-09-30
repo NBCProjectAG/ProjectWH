@@ -1,152 +1,181 @@
 #include "WHBossMonsterBase.h"
 
-#include "Engine/TriggerBox.h"
-#include "GameFramework/PlayerState.h"
-#include "WH/Characters/WHCharacter.h"
+#include "Abilities/GameplayAbility.h"
+#include "AbilitySystemComponent.h"
+#include "AIController.h"
+#include "BrainComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameplayAbilitySpec.h"
+#include "Net/UnrealNetwork.h"
+#include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+
+AWHBossMonsterBase::AWHBossMonsterBase()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	bReplicates = true;
+	SetReplicateMovement(true);
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+	AIControllerClass = AAIController::StaticClass();
+	bUseControllerRotationYaw = false;
+	GetCharacterMovement()->bOrientRotationToMovement = true;
+	GetCharacterMovement()->MaxWalkSpeed = InitialMoveSpeed;
+
+	AbilitySystemComponent = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
+	AbilitySystemComponent->SetIsReplicated(true);
+	AbilitySystemComponent->SetReplicationMode(EGameplayEffectReplicationMode::Minimal);
+	AttributeSet = CreateDefaultSubobject<UWHCharacterAttributeSet>(TEXT("AttributeSet"));
+}
+
+UAbilitySystemComponent* AWHBossMonsterBase::GetAbilitySystemComponent() const
+{
+	return AbilitySystemComponent;
+}
 
 void AWHBossMonsterBase::BeginPlay()
 {
 	Super::BeginPlay();
-	if (HasAuthority())
+	AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	if (HasAuthority() == true)
 	{
-		BindTargetArea();
+		InitializeStats();
 	}
+	HealthDelegateHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+		UWHCharacterAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthChanged);
+	MaxHealthDelegateHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+		UWHCharacterAttributeSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleMaxHealthChanged);
+	MoveSpeedDelegateHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+		UWHCharacterAttributeSet::GetMoveSpeedAttribute()).AddUObject(this, &ThisClass::HandleMoveSpeedChanged);
+
+	if (bIsDead == true)
+	{
+		ApplyDeathState();
+		return;
+	}
+	if (HasAuthority() == false)
+	{
+		return;
+	}
+	for (const TSubclassOf<UGameplayAbility>& AbilityClass : StartupAbilities)
+	{
+		if (bIsDead == true) break;
+		if (AbilityClass && AbilitySystemComponent->FindAbilitySpecFromClass(AbilityClass)  == nullptr)
+		{
+			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, this));
+		}
+	}
+	if (bIsDead == false) OnBossReady();
+}
+
+void AWHBossMonsterBase::InitializeStats()
+{
+	const float Maximum = FMath::Max(1.f, InitialMaxHealth);
+	AttributeSet->InitMaxHealth(Maximum);
+	AttributeSet->InitHealth(Maximum);
+	AttributeSet->InitAttackPower(FMath::Max(0.f, InitialAttackPower));
+	AttributeSet->InitDefense(FMath::Max(0.f, InitialDefense));
+	AttributeSet->InitMoveSpeed(FMath::Max(0.f, InitialMoveSpeed));
+	GetCharacterMovement()->MaxWalkSpeed = AttributeSet->GetMoveSpeed();
+}
+
+void AWHBossMonsterBase::HandleHealthChanged(const FOnAttributeChangeData& Data)
+{
+	// 공유된 AttributeSet의 플레이어 전용 사망 캐스팅이 이 액터를 처리하지 않음.
+	if (HasAuthority() == true
+		&& Data.NewValue <= 0.f
+		&& bIsDead == false)
+	{
+		HandleDeath();
+	}
+	OnHealthChanged.Broadcast(GetHealth(), GetMaxHealth());
+}
+
+void AWHBossMonsterBase::HandleMaxHealthChanged(const FOnAttributeChangeData& Data)
+{
+	OnHealthChanged.Broadcast(GetHealth(), GetMaxHealth());
+}
+
+void AWHBossMonsterBase::HandleMoveSpeedChanged(const FOnAttributeChangeData& Data)
+{
+	// 서버에서 이동속도 바꿈
+	if (bIsDead == false)
+	{
+		GetCharacterMovement()->MaxWalkSpeed = FMath::Max(0.f, Data.NewValue);
+	}
+}
+
+void AWHBossMonsterBase::HandleDeath()
+{
+	if (HasAuthority() == false || bIsDead == true) return;
+	
+	bIsDead = true;
+	
+	const FGameplayTag DeadTag = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"), false);
+	if (DeadTag.IsValid())
+	{
+		AbilitySystemComponent->AddLooseGameplayTag(DeadTag, 1, EGameplayTagReplicationState::TagAndCountToAll);
+	}
+	
+	if (AAIController* AI = Cast<AAIController>(GetController()))
+	{
+		if (UBrainComponent* Brain = AI->GetBrainComponent()) Brain->StopLogic(TEXT("Boss died"));
+		AI->StopMovement();
+		AI->ClearFocus(EAIFocusPriority::Gameplay);
+	}
+	
+	AbilitySystemComponent->CancelAllAbilities();
+	AbilitySystemComponent->ClearAllAbilities();
+	ApplyDeathState();
+	ForceNetUpdate();
+}
+
+void AWHBossMonsterBase::OnRep_IsDead()
+{
+	if (bIsDead == true) ApplyDeathState();
+}
+
+void AWHBossMonsterBase::ApplyDeathState()
+{
+	if (bDeathStateApplied == true) return;
+	
+	bDeathStateApplied = true;
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	OnDeath();
 }
 
 void AWHBossMonsterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	UnbindTargetArea();
+	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+		UWHCharacterAttributeSet::GetHealthAttribute()).Remove(HealthDelegateHandle);
+	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+		UWHCharacterAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthDelegateHandle);
+	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+		UWHCharacterAttributeSet::GetMoveSpeedAttribute()).Remove(MoveSpeedDelegateHandle);
+	if (HasAuthority()) AbilitySystemComponent->CancelAllAbilities();
 	Super::EndPlay(EndPlayReason);
 }
 
-void AWHBossMonsterBase::SetTargetArea(ATriggerBox* InTargetArea)
+void AWHBossMonsterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-	if (!HasAuthority() || TargetArea == InTargetArea)
-	{
-		return;
-	}
-	TargetArea = InTargetArea;
-	BindTargetArea();
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AWHBossMonsterBase, bIsDead);
 }
 
-void AWHBossMonsterBase::UnbindTargetArea()
+float AWHBossMonsterBase::GetHealth() const
 {
-	if (ATriggerBox* Area = BoundTargetArea.Get())
-	{
-		Area->OnActorBeginOverlap.RemoveDynamic(this, &AWHBossMonsterBase::HandleAreaBeginOverlap);
-		Area->OnActorEndOverlap.RemoveDynamic(this, &AWHBossMonsterBase::HandleAreaEndOverlap);
-	}
-	BoundTargetArea.Reset();
+	return AttributeSet ? AttributeSet->GetHealth() : 0.f;
 }
 
-void AWHBossMonsterBase::BindTargetArea()
+float AWHBossMonsterBase::GetMaxHealth() const
 {
-	if (BoundTargetArea.Get() == TargetArea.Get())
-	{
-		return;
-	}
-	UnbindTargetArea();
-	PlayersInEntryOrder.Reset();
-	bRandomTargetSelectionRequested = false;
-	if (IsValid(TargetArea))
-	{
-		BoundTargetArea = TargetArea;
-		TargetArea->OnActorBeginOverlap.AddUniqueDynamic(this, &AWHBossMonsterBase::HandleAreaBeginOverlap);
-		TargetArea->OnActorEndOverlap.AddUniqueDynamic(this, &AWHBossMonsterBase::HandleAreaEndOverlap);
-
-		// 연결 시점에 이미 겹친 액터도 이후 입장자보다 먼저 등록.
-		TArray<AActor*> ExistingPlayers;
-		TargetArea->GetOverlappingActors(ExistingPlayers, AWHCharacter::StaticClass());
-		// 이미 영역 안에 있어 입장 순서를 모르는 플레이어들은 무작위로 섞는다.
-		for (int32 Index = ExistingPlayers.Num() - 1; Index > 0; --Index)
-		{
-			const int32 RandomIndex = FMath::RandRange(0, Index);
-			ExistingPlayers.Swap(Index, RandomIndex);
-		}
-		for (AActor* Actor : ExistingPlayers)
-		{
-			PlayersInEntryOrder.AddUnique(CastChecked<AWHCharacter>(Actor));
-		}
-	}
+	return AttributeSet ? AttributeSet->GetMaxHealth() : 0.f;
 }
 
-void AWHBossMonsterBase::HandleAreaBeginOverlap(AActor* OverlappedActor, AActor* OtherActor)
+float AWHBossMonsterBase::GetHealthPercent() const
 {
-	if (HasAuthority() && OverlappedActor == TargetArea)
-	{
-		if (AWHCharacter* Player = Cast<AWHCharacter>(OtherActor))
-		{
-			PlayersInEntryOrder.AddUnique(Player);
-		}
-	}
-}
-
-void AWHBossMonsterBase::HandleAreaEndOverlap(AActor* OverlappedActor, AActor* OtherActor)
-{
-	if (HasAuthority() && OverlappedActor == TargetArea)
-	{
-		if (AWHCharacter* Player = Cast<AWHCharacter>(OtherActor))
-		{
-			PlayersInEntryOrder.Remove(Player);
-		}
-	}
-}
-
-void AWHBossMonsterBase::GetTargetCandidates(TArray<AWHCharacter*>& OutCandidates)
-{
-	OutCandidates.Reset();
-	if (!HasAuthority())
-	{
-		return;
-	}
-	BindTargetArea();
-	if (!IsValid(TargetArea))
-	{
-		return;
-	}
-
-	TArray<AActor*> OverlappingPlayers;
-	TargetArea->GetOverlappingActors(OverlappingPlayers, AWHCharacter::StaticClass());
-	PlayersInEntryOrder.RemoveAll([&](const TWeakObjectPtr<AWHCharacter>& Player)
-	{
-		return !Player.IsValid() || !OverlappingPlayers.Contains(Player.Get());
-	});
+	const float Maximum = GetMaxHealth();
 	
-	// 입장 기록에 없는 플레이어들을 보충할 때는 무작위 순서를 사용
-	for (int32 Index = OverlappingPlayers.Num() - 1; Index > 0; --Index)
-	{
-		const int32 RandomIndex = FMath::RandRange(0, Index);
-		OverlappingPlayers.Swap(Index, RandomIndex);
-	}
-	for (AActor* Actor : OverlappingPlayers)
-	{
-		PlayersInEntryOrder.AddUnique(CastChecked<AWHCharacter>(Actor));
-	}
-
-	for (const TWeakObjectPtr<AWHCharacter>& Entry : PlayersInEntryOrder)
-	{
-		AWHCharacter* Player = Entry.Get();
-		const APlayerState* State = IsValid(Player) ? Player->GetPlayerState() : nullptr;
-		if (IsValid(Player) && Player->IsPlayerControlled() && !Player->IsDead()
-			&& IsValid(State) && !State->IsInactive() && !State->IsOnlyASpectator())
-		{
-			OutCandidates.Add(Player);
-		}
-	}
+	return Maximum > 0.f ? FMath::Clamp(GetHealth() / Maximum, 0.f, 1.f) : 0.f;
 }
-
-void AWHBossMonsterBase::RequestRandomTargetSelection()
-{
-	if (HasAuthority() && !IsDead())
-	{
-		bRandomTargetSelectionRequested = true;
-	}
-}
-
-bool AWHBossMonsterBase::ConsumeRandomTargetSelectionRequest()
-{
-	const bool bRequested = bRandomTargetSelectionRequested;
-	bRandomTargetSelectionRequested = false;
-	return bRequested;
-}
-
