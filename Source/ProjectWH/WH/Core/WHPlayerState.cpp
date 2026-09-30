@@ -5,9 +5,13 @@
 #include "Net/UnrealNetwork.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Interaction/WHMerchantComponent.h"
+#include "WH/Item/Types/WHItemDefinitionRowStruct.h"
+#include "WH/Record/WHRecordTypes.h"
+#include "WH/Record/WHRecordSubsystem.h"
 
 AWHPlayerState::AWHPlayerState()
 {
+	RunStats.SetNumZeroed(WHStats::Num);
 }
 
 void AWHPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -17,6 +21,8 @@ void AWHPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME_CONDITION(AWHPlayerState, PickedAugmentHistory, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AWHPlayerState, bAutoLootEnabled, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AWHPlayerState, Gold, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AWHPlayerState, RunStats, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AWHPlayerState, StartingElement, COND_OwnerOnly);
 }
 
 void AWHPlayerState::Server_SetAutoLootEnabled_Implementation(bool bEnabled)
@@ -24,11 +30,153 @@ void AWHPlayerState::Server_SetAutoLootEnabled_Implementation(bool bEnabled)
 	bAutoLootEnabled = bEnabled;
 }
 
-void AWHPlayerState::AddPickedAugment(FName NodeID)
+void AWHPlayerState::AddPickedAugment(FName NodeID, bool bStartingElement)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	PickedAugmentHistory.Add(NodeID);
+	if (!bStartingElement)
+	{
+		ChosenAugments.Add(NodeID);
+		AddStat(EWHStatType::AugmentsAcquired);
+	}
+}
+
+void AWHPlayerState::AddStat(EWHStatType Type, int64 Amount)
+{
+	if (HasAuthority() && Amount != 0 && RunStats.IsValidIndex(static_cast<int32>(Type)))
+	{
+		RunStats[static_cast<int32>(Type)] += Amount;
+	}
+}
+
+void AWHPlayerState::MaxStat(EWHStatType Type, int64 Value)
+{
+	if (HasAuthority() && RunStats.IsValidIndex(static_cast<int32>(Type)))
+	{
+		int64& Current = RunStats[static_cast<int32>(Type)];
+		Current = FMath::Max(Current, Value);
+	}
+}
+
+void AWHPlayerState::SetStat(EWHStatType Type, int64 Value)
+{
+	if (HasAuthority() && RunStats.IsValidIndex(static_cast<int32>(Type)))
+	{
+		RunStats[static_cast<int32>(Type)] = Value;
+	}
+}
+
+int64 AWHPlayerState::GetStat(EWHStatType Type) const
+{
+	return RunStats.IsValidIndex(static_cast<int32>(Type)) ? RunStats[static_cast<int32>(Type)] : 0;
+}
+
+EWHItemCategoryType AWHPlayerState::FindItemCategory(FName ItemId) const
+{
+	const UGridInventoryComponent* Inventory = FindComponentByClass<UGridInventoryComponent>();
+	const UDataTable* Table = Inventory ? Inventory->ItemDefinitions.Get() : nullptr;
+	if (!Table || !Table->GetRowStruct() || !Table->GetRowStruct()->IsChildOf(FWHItemDefinitionRowStruct::StaticStruct()))
+	{
+		return EWHItemCategoryType::None;
+	}
+	const FWHItemDefinitionRowStruct* Row = Table->FindRow<FWHItemDefinitionRowStruct>(ItemId, TEXT("WHRecord"), false);
+	return Row ? Row->Category : EWHItemCategoryType::None;
+}
+
+void AWHPlayerState::RecordItemAcquired(FName ItemId, int32 Count)
+{
+	if (!HasAuthority() || Count <= 0)
+	{
+		return;
+	}
+	AcquiredItems.FindOrAdd(ItemId) += Count;
+
+	switch (FindItemCategory(ItemId))
+	{
+	case EWHItemCategoryType::Relic:      AddStat(EWHStatType::RelicsAcquired, Count); break;
+	case EWHItemCategoryType::Equipment:  AddStat(EWHStatType::EquipmentAcquired, Count); break;
+	case EWHItemCategoryType::Consumable: AddStat(EWHStatType::ConsumablesAcquired, Count); break;
+	default: break;
+	}
+}
+
+void AWHPlayerState::RecordItemTraded(FName ItemId, int32 Count, bool bBought)
+{
+	if (!HasAuthority() || Count <= 0)
+	{
+		return;
+	}
+	switch (FindItemCategory(ItemId))
+	{
+	case EWHItemCategoryType::Relic:      AddStat(bBought ? EWHStatType::RelicsBought : EWHStatType::RelicsSold, Count); break;
+	case EWHItemCategoryType::Equipment:  AddStat(bBought ? EWHStatType::EquipmentBought : EWHStatType::EquipmentSold, Count); break;
+	case EWHItemCategoryType::Consumable: AddStat(bBought ? EWHStatType::ConsumablesBought : EWHStatType::ConsumablesSold, Count); break;
+	default: break;
+	}
+}
+
+void AWHPlayerState::RecordMonsterKill(const FGameplayTag& Species, bool bBoss)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	AddStat(EWHStatType::MonstersKilled);
+	if (bBoss)
+	{
+		AddStat(EWHStatType::BossesKilled);
+	}
+	if (Species.IsValid())
+	{
+		MonsterKills.FindOrAdd(Species) += 1;
+	}
+}
+
+void AWHPlayerState::RecordDeath()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	AddStat(EWHStatType::Deaths);
+	DeathCauses.Add(LastDamagerSpecies);
+}
+
+void AWHPlayerState::SetStartingElement(FName InElement)
 {
 	if (HasAuthority())
 	{
-		PickedAugmentHistory.Add(NodeID);
+		StartingElement = InElement;
+	}
+}
+
+void AWHPlayerState::FillRunResult(FWHPlayerRunResultStruct& OutResult) const
+{
+	OutResult.PlayerName = GetPlayerName();
+	OutResult.PartySlot = PartySlot;
+	OutResult.Element = StartingElement;
+	OutResult.Stats = RunStats;
+	for (const TPair<FName, int32>& Item : AcquiredItems)
+	{
+		OutResult.AcquiredItems.Add({ Item.Key, Item.Value });
+	}
+	OutResult.ChosenAugments = ChosenAugments;
+	OutResult.AppliedAugments = PickedAugmentHistory;
+	for (const TPair<FGameplayTag, int32>& Kill : MonsterKills)
+	{
+		OutResult.MonsterKills.Add({ Kill.Key, Kill.Value });
+	}
+	OutResult.DeathCauses = DeathCauses;
+}
+
+void AWHPlayerState::OnRep_RunStats()
+{
+	if (UWHRecordSubsystem* Records = UWHRecordSubsystem::Get(this))
+	{
+		Records->UpdateRunInProgress(this);
 	}
 }
 
@@ -39,6 +187,7 @@ void AWHPlayerState::AddGold(int32 Amount)
 		return;
 	}
 	Gold += Amount;
+	AddStat(EWHStatType::GoldEarned, Amount);
 	BroadcastGoldChanged();
 }
 

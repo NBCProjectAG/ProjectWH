@@ -3,6 +3,7 @@
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Core/WHPlayerState.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "Engine/World.h"
 #include "Engine/OverlapResult.h"
@@ -144,6 +145,15 @@ bool UWHAbility_Dodge::CheckPerfectDodgeWindow() const
 void UWHAbility_Dodge::ApplyPerfectDodgeReward()
 {
 	UE_LOG(LogTemp, Verbose, TEXT("[UWHAbility_Dodge] Perfect dodge triggered"));
+
+	if (HasAuthority(&CurrentActivationInfo))
+	{
+		const APawn* Pawn = Cast<APawn>(GetAvatarActorFromActorInfo());
+		if (AWHPlayerState* WHPS = Pawn ? Pawn->GetPlayerState<AWHPlayerState>() : nullptr)
+		{
+			WHPS->AddStat(EWHStatType::PerfectDodges);
+		}
+	}
 
 	// Apply random stat boost buff if server
 	if (HasAuthority(&CurrentActivationInfo) && PerfectDodgeBuffClass)

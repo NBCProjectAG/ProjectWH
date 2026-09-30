@@ -137,6 +137,9 @@ private:
 	TSet<FName> AppliedNodeIDs;
 	TSet<FGameplayTag> LockedExclusiveGroups;
 
+	// 원소 선택으로 자동 적용 중 — 기록에서 "고른 증강"으로 세지 않는다
+	bool bApplyingStartingElement = false;
+
 	// Exact NodeIDs from the most recent ServerRollAugmentChoices call. Server_TryApplyAugmentNode
 	// only accepts a pick from this set — closes off picking un-offered nodes from the client.
 	TSet<FName> PendingOfferNodeIDs;

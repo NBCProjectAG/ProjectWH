@@ -52,6 +52,13 @@ void UWHMerchantComponent::Interact(APawn* Instigator)
 {
 	if (AWHPlayerState* PS = Instigator ? Instigator->GetPlayerState<AWHPlayerState>() : nullptr)
 	{
+		// 만난 비밀상인 수: 이 상인과 처음 상호작용할 때 1회
+		bool bAlreadyMet = false;
+		MetPlayers.Add(PS, &bAlreadyMet);
+		if (!bAlreadyMet)
+		{
+			PS->AddStat(EWHStatType::MerchantsMet);
+		}
 		PS->Client_OpenMerchant(this);
 	}
 }
@@ -126,6 +133,8 @@ bool UWHMerchantComponent::Buy(AWHPlayerState* Buyer, int32 OfferIndex)
 		return false;
 	}
 	Buyer->SpendGold(Offer.Price);
+	Buyer->RecordItemAcquired(Offer.ItemId, 1);
+	Buyer->RecordItemTraded(Offer.ItemId, 1, true);
 
 	FWHMerchantPurchaseStruct* Purchase = Purchases.FindByPredicate([&](const FWHMerchantPurchaseStruct& P)
 	{
@@ -157,11 +166,13 @@ bool UWHMerchantComponent::Sell(AWHPlayerState* Seller, const FGuid& ItemInstanc
 		return false;
 	}
 
-	const int32 Price = GetSellPrice(Seller, Slot.Item->GetDefinitionId());
+	const FName ItemId = Slot.Item->GetDefinitionId();
+	const int32 Price = GetSellPrice(Seller, ItemId);
 	if (Price <= 0 || Inventory->RemoveItem(ItemInstanceId, Count) != EGridInventoryResult::Success)
 	{
 		return false;
 	}
 	Seller->AddGold(Price * Count);
+	Seller->RecordItemTraded(ItemId, Count, false);
 	return true;
 }

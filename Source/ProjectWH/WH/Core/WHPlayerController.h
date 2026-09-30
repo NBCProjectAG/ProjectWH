@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "WH/Interaction/WHBonfire.h"
+#include "WH/Record/WHRecordTypes.h"
 #include "WHPlayerController.generated.h"
 
 class ALevelSequenceActor;
@@ -68,6 +69,14 @@ public:
 	 */
 	UFUNCTION(Client, Reliable)
 	void Client_PlayBonfireCutscene(EWHBonfireCutsceneType Type, AWHBonfire* Bonfire);
+
+	/** 판 종료 결과 패킷 (UWHRunRecordComponent). 로컬 기록 서브시스템이 받아 저장하고 결과 화면 데이터를 만든다 */
+	UFUNCTION(Client, Reliable)
+	void Client_ReceiveRunResult(const FWHRunResultStruct& Result);
+
+	/** 허브 기록 보관소 NPC와 상호작용 → 이 화면에 기록 보관소 창 (Message.Record.ArchiveOpened) */
+	UFUNCTION(Client, Reliable)
+	void Client_OpenRecordArchive(AActor* Keeper);
 
 	/** 층 전환 포탈 컷신 (UWHRunState_Floor가 호출). Origin 위치/회전을 원점으로 재생. */
 	UFUNCTION(Client, Reliable)

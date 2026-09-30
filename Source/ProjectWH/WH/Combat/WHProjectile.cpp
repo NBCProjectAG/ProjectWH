@@ -6,6 +6,7 @@
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Core/WHPlayerState.h"
 #include "WHCombatStatics.h"
 #include "WHPersistentField.h"
 #include "EngineUtils.h"
@@ -153,7 +154,13 @@ void AWHProjectile::OnHit(
 			{
 				StaggerSpec = TargetASC->MakeOutgoingSpec(StaggerEffectClass, 1.0f, TargetASC->MakeEffectContext());
 			}
-			FWHCombatStatics::TryApplyParryStagger(TargetASC, CheckTag, StaggerSpec, OtherActor);
+			if (FWHCombatStatics::TryApplyParryStagger(TargetASC, CheckTag, StaggerSpec, OtherActor))
+			{
+				if (AWHPlayerState* WHPS = GetInstigator() ? GetInstigator()->GetPlayerState<AWHPlayerState>() : nullptr)
+				{
+					WHPS->AddStat(EWHStatType::ParriesSucceeded);
+				}
+			}
 
 			// Persistent-tree skills (e.g. Skill2) deliver damage via a spawned AoE field instead of
 			// hitting this one target directly — the field handles its own repeated damage ticks.
