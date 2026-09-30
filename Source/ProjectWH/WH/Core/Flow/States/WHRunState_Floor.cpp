@@ -24,7 +24,6 @@
 
 namespace
 {
-	constexpr float SideSpacing = 150.f;
 	const TArray<TObjectPtr<UWHFloorModeData>> NoFloorModes;
 
 	float GetSequenceSeconds(const TSoftObjectPtr<ULevelSequence>& Sequence)
@@ -323,8 +322,7 @@ void UWHRunState_Floor::MovePlayersToStartRoom(const ADungeonRoomBase* StartRoom
 		}
 		else
 		{
-			const float Side = ((Index + 1) / 2) * SideSpacing * (Index % 2 ? 1.f : -1.f);
-			Spot = FTransform(Center.GetRotation(), Center.TransformPosition(FVector(0.f, Side, 0.f)));
+			Spot = FTransform(Center.GetRotation(), Center.TransformPosition(FVector(0.f, UWHRoomProgression::GetSideOffset(Index), 0.f)));
 		}
 		++Index;
 
