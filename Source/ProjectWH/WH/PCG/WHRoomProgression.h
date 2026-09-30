@@ -28,6 +28,9 @@ public:
 	void Start(ADungeonGenerator* Generator, const UWHFloorModeData* Mode, const UWHDungeonConfigData* Config);
 	void Stop();
 
+	/** 플레이어를 가운데 기준 좌우로 번갈아 세울 때 Index번째의 옆 거리 (0, +1, -1, +2 ... 칸). 층 시작 배치도 같이 쓴다 */
+	static float GetSideOffset(int32 Index);
+
 	/** 방 이동 카운트다운이 끝나는 서버 시각. 없으면 -1 (payload로 HUD에 표시) */
 	float GetAdvanceEndTimeSeconds() const { return AdvanceEndTimeSeconds; }
 
