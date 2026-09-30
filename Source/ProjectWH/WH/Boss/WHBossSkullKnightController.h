@@ -1,14 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AIController.h"
+#include "WH/Boss/WHBossBaseController.h"
 #include "WHBossSkullKnightController.generated.h"
 
 UCLASS()
-class PROJECTWH_API AWHBossSkullKnightController : public AAIController
+class PROJECTWH_API AWHBossSkullKnightController : public AWHBossBaseController
 {
 	GENERATED_BODY()
-
-protected:
-	virtual void OnPossess(APawn* InPawn) override;
+	
 };
