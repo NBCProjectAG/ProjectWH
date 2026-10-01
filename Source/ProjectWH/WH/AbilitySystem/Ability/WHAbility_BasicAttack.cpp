@@ -1,11 +1,12 @@
 #include "WHAbility_BasicAttack.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
+#include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Combat/WHCombatStatics.h"
-#include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
@@ -23,10 +24,13 @@ UWHAbility_BasicAttack::UWHAbility_BasicAttack()
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"), false));
 	SetAssetTags(Tags);
-	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
+	// .Locked also counts as State.Attacking (body turning, movement lock) but keeps Dodge from cancelling it
+	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking.Locked"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
+
+	bBlockActivationWhileFalling = true;
 }
 
 void UWHAbility_BasicAttack::ActivateAbility(
@@ -44,52 +48,87 @@ void UWHAbility_BasicAttack::ActivateAbility(
 		return;
 	}
 
-	// Turn character to face camera aim direction (홱 돌기)
-	if (AWHCharacter* Character = GetWHCharacterFromActorInfo())
+	// The body turns toward the camera on its own while State.Attacking is owned (AWHCharacter),
+	// so the melee/ranged decision and the hit itself use the aim direction, not the body's facing.
+	FHitResult MeleeHit;
+	bIsMeleeAttack = CheckMeleeTarget(MeleeHit);
+	bAttackPerformed = false;
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("BasicAttack::ActivateAbility: bIsMelee=%d"), bIsMeleeAttack);
+
+	UAnimMontage* MontageToPlay = bIsMeleeAttack ? MeleeMontage : RangedMontage;
+	if (!MontageToPlay)
 	{
-		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
-		{
-			FVector CamLoc;
-			FRotator CamRot;
-			PC->GetPlayerViewPoint(CamLoc, CamRot);
-			Character->SetActorRotation(FRotator(0.0f, CamRot.Yaw, 0.0f));
-		}
+		// No montage configured yet: stand in for its windup so the body still turns before the attack
+		UAbilityTask_WaitDelay* WindupTask = UAbilityTask_WaitDelay::WaitDelay(this, NoMontageWindupSeconds);
+		WindupTask->OnFinish.AddDynamic(this, &UWHAbility_BasicAttack::OnNoMontageWindupFinished);
+		WindupTask->ReadyForActivation();
+		return;
 	}
 
-	// Determine if target is in melee range or ranged
+	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+		this,
+		TEXT("BasicAttackMontageTask"),
+		MontageToPlay
+	);
+	MontageTask->OnCompleted.AddDynamic(this, &UWHAbility_BasicAttack::OnMontageCompleted);
+	MontageTask->OnInterrupted.AddDynamic(this, &UWHAbility_BasicAttack::OnMontageInterrupted);
+	MontageTask->OnCancelled.AddDynamic(this, &UWHAbility_BasicAttack::OnMontageInterrupted);
+	MontageTask->ReadyForActivation();
+
+	// The attack lands on the montage's notify frame, after the windup in which the body finishes turning
+	const FGameplayTag AttackEventTag = FGameplayTag::RequestGameplayTag(
+		bIsMeleeAttack ? TEXT("Event.Ability.MeleeHit") : TEXT("Event.Ability.LaunchProjectile"), false);
+	UAbilityTask_WaitGameplayEvent* WaitAttackTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, AttackEventTag);
+	WaitAttackTask->EventReceived.AddDynamic(this, &UWHAbility_BasicAttack::OnAttackEvent);
+	WaitAttackTask->ReadyForActivation();
+}
+
+void UWHAbility_BasicAttack::OnAttackEvent(FGameplayEventData Payload)
+{
+	PerformAttack();
+}
+
+void UWHAbility_BasicAttack::OnNoMontageWindupFinished()
+{
+	PerformAttack();
+	// Not replicated: the server starts a little later, and a replicated end from the client would
+	// cut the server's own windup short before it spawns the projectile. Each side ends itself.
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, false, false);
+}
+
+void UWHAbility_BasicAttack::PerformAttack()
+{
+	if (bAttackPerformed)
+	{
+		return;
+	}
+	bAttackPerformed = true;
+
+	if (!bIsMeleeAttack)
+	{
+		PerformRangedAttack();
+		return;
+	}
+
+	// The target may have moved during the windup; a miss here is a whiff
 	FHitResult MeleeHit;
-	const bool bIsMelee = CheckMeleeTarget(MeleeHit);
-
-	UE_LOG(LogProjectWHGAS, Log, TEXT("BasicAttack::ActivateAbility: bIsMelee=%d"), bIsMelee);
-
-	if (bIsMelee)
+	if (CheckMeleeTarget(MeleeHit))
 	{
 		PerformMeleeAttack(MeleeHit);
 	}
-	else
+}
+
+void UWHAbility_BasicAttack::OnMontageCompleted()
+{
+	if (!bAttackPerformed)
 	{
-		PerformRangedAttack();
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("BasicAttack: montage %s finished without an attack notify (%s) — add a WHAnimNotify_SendGameplayEvent to it"),
+			*GetNameSafe(bIsMeleeAttack ? MeleeMontage.Get() : RangedMontage.Get()),
+			bIsMeleeAttack ? TEXT("Event.Ability.MeleeHit") : TEXT("Event.Ability.LaunchProjectile"));
 	}
 
-	// Play montage if assigned
-	UAnimMontage* MontageToPlay = bIsMelee ? MeleeMontage : RangedMontage;
-	if (MontageToPlay)
-	{
-		UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-			this,
-			TEXT("BasicAttackMontageTask"),
-			MontageToPlay
-		);
-		MontageTask->OnCompleted.AddDynamic(this, &UWHAbility_BasicAttack::OnMontageCompleted);
-		MontageTask->OnInterrupted.AddDynamic(this, &UWHAbility_BasicAttack::OnMontageInterrupted);
-		MontageTask->OnCancelled.AddDynamic(this, &UWHAbility_BasicAttack::OnMontageInterrupted);
-		MontageTask->ReadyForActivation();
-	}
-	else
-	{
-		// If no montage is configured yet, complete ability immediately so next attack can fire
-		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
-	}
+	Super::OnMontageCompleted();
 }
 
 bool UWHAbility_BasicAttack::CheckMeleeTarget(FHitResult& OutHitResult) const
@@ -106,8 +145,12 @@ bool UWHAbility_BasicAttack::CheckMeleeTarget(FHitResult& OutHitResult) const
 		return false;
 	}
 
+	FVector AimLocation;
+	FRotator AimRotation;
+	GetAimViewPoint(AimLocation, AimRotation);
+
 	const FVector Start = Character->GetActorLocation();
-	const FVector Forward = Character->GetActorForwardVector();
+	const FVector Forward = FRotator(0.0f, AimRotation.Yaw, 0.0f).Vector();
 	const FVector End = Start + (Forward * MeleeRange);
 
 	FCollisionQueryParams QueryParams;

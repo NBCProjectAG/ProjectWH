@@ -33,6 +33,7 @@ public:
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void OnRep_PlayerState() override;
 	virtual void PawnClientRestart() override;
+	virtual void PostInitializeComponents() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	USpringArmComponent* GetCameraBoom() const { return CameraBoom; }
@@ -176,6 +177,13 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Death")
 	void OnDeathPrevented();
 
+	/** 공격 중(State.Attacking) 몸이 카메라 방향으로 도는 속도 (도/초). 180도 회전 시간이 공격 준비 동작보다 짧아야 한다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Attack", meta = (ClampMin = "1.0"))
+	float AttackRotationRate = 1200.0f;
+
+	/** 공격 중엔 점프 불가 */
+	virtual bool CanJumpInternal_Implementation() const override;
+
 	/** Camera boom positioning the camera behind the character */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Camera")
 	TObjectPtr<USpringArmComponent> CameraBoom;
@@ -298,6 +306,14 @@ private:
 
 	/** 서버: 어빌리티 발동 → 사용 횟수 통계 */
 	void HandleAbilityActivated(UGameplayAbility* Ability);
+
+	bool IsAttacking() const;
+
+	/** State.Attacking이 붙으면 몸을 카메라 방향으로 돌리는 모드로, 떨어지면 원래(이동 방향 바라보기)로 되돌린다 */
+	void OnAttackingTagChanged(const FGameplayTag Tag, int32 NewCount);
+
+	/** 공격 모드 진입 전 RotationRate (되돌릴 때 사용) */
+	FRotator SavedRotationRate;
 
 	bool bAbilitiesGiven = false;
 	FTimerHandle QuickSlotHoldTimerHandle;

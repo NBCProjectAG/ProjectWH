@@ -25,9 +25,11 @@ UWHAbility_Dodge::UWHAbility_Dodge()
 	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
 	// Auto-granted/removed by the engine for the exact duration the ability is active (start of ActivateAbility to EndAbility)
 	ActivationOwnedTags.AddTag(InvulnerableTag);
-	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
+	// Only Skill1's long cast can be cut by a dodge; BasicAttack and Skill2 targeting own State.Attacking.Locked
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking.Locked"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
+	CancelAbilitiesWithTag.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill1"), false));
 }
 
 void UWHAbility_Dodge::ActivateAbility(

@@ -32,7 +32,7 @@ public:
 protected:
 	/**
 	 * Spawns this skill's projectile(s) (fan spread + augment actor override applied). Called
-	 * immediately if there's no CastMontage, otherwise deferred until the Event.Ability.LaunchProjectile
+	 * after NoMontageWindupSeconds if there's no CastMontage, otherwise deferred until the Event.Ability.LaunchProjectile
 	 * gameplay event fires (see WHAnimNotify_SendGameplayEvent) so a cast animation's windup VFX
 	 * (e.g. a magic circle) can play before the projectile actually launches.
 	 */
@@ -40,6 +40,9 @@ protected:
 
 	UFUNCTION()
 	void OnLaunchProjectileEvent(FGameplayEventData Payload);
+
+	UFUNCTION()
+	void OnNoMontageWindupFinished();
 
 	/** Projectile class thrown by this skill */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")

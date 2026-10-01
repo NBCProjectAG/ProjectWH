@@ -28,10 +28,33 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WH|Ability")
 	UWHAbilitySystemComponent* GetWHAbilitySystemComponentFromActorInfo() const;
 
+	virtual bool CanActivateAbility(
+		const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayTagContainer* SourceTags = nullptr,
+		const FGameplayTagContainer* TargetTags = nullptr,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
 protected:
+	/** true면 공중(점프/낙하 중)에선 발동하지 않는다 */
+	bool bBlockActivationWhileFalling = false;
+
 	/**
-	 * Rotates the avatar to face the camera aim direction, raycasts from the camera to screen center,
-	 * and computes a spawn transform for a thrown projectile in front of the (newly-faced) avatar.
+	 * 몽타주가 아직 없을 때 발동~발사 사이 시간. 이 동안 몸이 카메라 쪽으로 돈다 (0이면 몸이 돌기 전에 끝난다).
+	 * 몽타주가 있으면 노티파이 시점을 쓰고 이 값은 무시된다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Ability", meta = (ClampMin = "0.0"))
+	float NoMontageWindupSeconds = 0.3f;
+
+	/**
+	 * Camera viewpoint (screen center) used for aiming. Falls back to the avatar's own location/rotation
+	 * when there is no player controller. The avatar's body may still be turning toward it.
+	 */
+	void GetAimViewPoint(FVector& OutLocation, FRotator& OutRotation) const;
+
+	/**
+	 * Raycasts from the camera to screen center and computes a spawn transform for a thrown projectile
+	 * in front of the avatar along the aim direction (not the body's facing, which may still be turning).
 	 * Returns false if there is no valid avatar/world (caller should abort the throw in that case).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "WH|Ability")

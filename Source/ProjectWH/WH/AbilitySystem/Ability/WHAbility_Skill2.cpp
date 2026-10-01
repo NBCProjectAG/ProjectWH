@@ -16,6 +16,9 @@ UWHAbility_Skill2::UWHAbility_Skill2()
 	Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill2"), false));
 	SetAssetTags(Tags);
 	AugmentTreeTag = FGameplayTag::RequestGameplayTag(TEXT("Skill2.Tree.Persistent"), false);
+
+	// Dodge can't cancel targeting — confirm (click) first, the ability ends right there, then dodge
+	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking.Locked"), false));
 }
 
 void UWHAbility_Skill2::ActivateAbility(

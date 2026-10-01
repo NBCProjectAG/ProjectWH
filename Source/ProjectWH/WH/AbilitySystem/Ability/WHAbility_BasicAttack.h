@@ -62,8 +62,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Parry")
 	FGameplayTag ParryTelegraphTag;
 
-	/** Checks if an enemy exists within melee range in front of the character */
+	/** Checks if an enemy exists within melee range along the camera aim direction */
 	virtual bool CheckMeleeTarget(FHitResult& OutHitResult) const;
+
+	/** Fires the ranged bolt or applies the melee hit (re-checked at this moment). Runs once per activation. */
+	void PerformAttack();
+
+	/** Event.Ability.LaunchProjectile / Event.Ability.MeleeHit from the montage's notify */
+	UFUNCTION()
+	void OnAttackEvent(FGameplayEventData Payload);
+
+	UFUNCTION()
+	void OnNoMontageWindupFinished();
+
+	virtual void OnMontageCompleted() override;
 
 	/** Executes melee physical strike and evaluates parry */
 	virtual void PerformMeleeAttack(const FHitResult& HitResult);
@@ -73,4 +85,10 @@ protected:
 
 	/** Applies damage GE to the target with appropriate combat tags */
 	virtual void ApplyDamageToTarget(AActor* TargetActor, const FGameplayTag& DamageTypeTag);
+
+private:
+	/** Melee or ranged, decided at activation */
+	bool bIsMeleeAttack = false;
+
+	bool bAttackPerformed = false;
 };

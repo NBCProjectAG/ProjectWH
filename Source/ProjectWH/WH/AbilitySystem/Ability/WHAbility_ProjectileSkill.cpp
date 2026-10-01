@@ -1,6 +1,7 @@
 #include "WHAbility_ProjectileSkill.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
+#include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Combat/WHProjectile.h"
 #include "WH/AbilitySystem/Component/WHAugmentComponent.h"
@@ -25,6 +26,8 @@ UWHAbility_ProjectileSkill::UWHAbility_ProjectileSkill()
 	// Skill1/Skill2 need an element (and its Skill1/Skill2 augment GEs) picked first; basic attack
 	// doesn't depend on an element so it isn't gated by this.
 	ActivationRequiredTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Element.Selected"), false));
+
+	bBlockActivationWhileFalling = true;
 }
 
 void UWHAbility_ProjectileSkill::ActivateAbility(
@@ -66,16 +69,25 @@ void UWHAbility_ProjectileSkill::ActivateAbility(
 	}
 	else
 	{
-		// No cast montage assigned (e.g. still in early testing) — launch immediately, same as
-		// before the montage/notify timing was added.
-		SpawnSkillProjectiles();
-		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+		// No cast montage assigned (e.g. still in early testing) — stand in for its windup so the
+		// body still turns toward the aim before launching.
+		UAbilityTask_WaitDelay* WindupTask = UAbilityTask_WaitDelay::WaitDelay(this, NoMontageWindupSeconds);
+		WindupTask->OnFinish.AddDynamic(this, &UWHAbility_ProjectileSkill::OnNoMontageWindupFinished);
+		WindupTask->ReadyForActivation();
 	}
 }
 
 void UWHAbility_ProjectileSkill::OnLaunchProjectileEvent(FGameplayEventData Payload)
 {
 	SpawnSkillProjectiles();
+}
+
+void UWHAbility_ProjectileSkill::OnNoMontageWindupFinished()
+{
+	SpawnSkillProjectiles();
+	// Not replicated: the server starts a little later, and a replicated end from the client would
+	// cut the server's own windup short before it spawns the projectile. Each side ends itself.
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, false, false);
 }
 
 void UWHAbility_ProjectileSkill::SpawnSkillProjectiles()

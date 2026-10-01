@@ -157,6 +157,59 @@ void AWHCharacter::PawnClientRestart()
 	}
 }
 
+void AWHCharacter::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	// InitAbilityActorInfo는 여러 번 불리므로 등록은 한 번만 불리는 여기서 한다.
+	// 하위 태그(State.Attacking.Locked)가 붙어도 State.Attacking 이벤트가 같이 온다.
+	if (AbilitySystemComponent)
+	{
+		AbilitySystemComponent->RegisterGameplayTagEvent(
+			FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false), EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &AWHCharacter::OnAttackingTagChanged);
+	}
+}
+
+bool AWHCharacter::IsAttacking() const
+{
+	const FGameplayTag AttackingTag = FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false);
+	return AbilitySystemComponent && AttackingTag.IsValid() && AbilitySystemComponent->HasMatchingGameplayTag(AttackingTag);
+}
+
+void AWHCharacter::OnAttackingTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	// 회전은 본인 클라이언트와 서버가 각자 계산하고, 다른 플레이어에겐 결과 회전이 복제된다
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp || GetLocalRole() == ROLE_SimulatedProxy)
+	{
+		return;
+	}
+
+	if (NewCount > 0)
+	{
+		// 방향은 마우스(카메라)로만 정한다. 몸이 다 돌기 전에 공격이 나가지 않도록 회전은 공격 준비 동작 안에 끝난다
+		SavedRotationRate = MoveComp->RotationRate;
+		MoveComp->bOrientRotationToMovement = false;
+		MoveComp->bUseControllerDesiredRotation = true;
+		MoveComp->RotationRate = FRotator(0.0f, AttackRotationRate, 0.0f);
+
+		// 공중 공격은 막혀 있으므로 남은 속도는 지면 이동뿐이다
+		MoveComp->StopMovementImmediately();
+	}
+	else
+	{
+		MoveComp->bOrientRotationToMovement = true;
+		MoveComp->bUseControllerDesiredRotation = false;
+		MoveComp->RotationRate = SavedRotationRate;
+	}
+}
+
+bool AWHCharacter::CanJumpInternal_Implementation() const
+{
+	return !IsAttacking() && Super::CanJumpInternal_Implementation();
+}
+
 void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
@@ -245,6 +298,12 @@ void AWHCharacter::Input_Move(const FInputActionValue& Value)
 	if (ActiveFieldTargetActor)
 	{
 		ActiveFieldTargetActor->MoveCenter(MovementVector, GetWorld()->GetDeltaSeconds());
+		return;
+	}
+
+	// 공격 중엔 제자리에 선다
+	if (IsAttacking())
+	{
 		return;
 	}
 

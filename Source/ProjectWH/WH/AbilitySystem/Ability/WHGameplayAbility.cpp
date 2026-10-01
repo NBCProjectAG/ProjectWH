@@ -5,6 +5,7 @@
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Combat/WHProjectile.h"
 #include "Components/SphereComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
@@ -41,6 +42,46 @@ UWHAbilitySystemComponent* UWHGameplayAbility::GetWHAbilitySystemComponentFromAc
 	return CurrentActorInfo ? Cast<UWHAbilitySystemComponent>(CurrentActorInfo->AbilitySystemComponent.Get()) : nullptr;
 }
 
+bool UWHGameplayAbility::CanActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayTagContainer* SourceTags,
+	const FGameplayTagContainer* TargetTags,
+	FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (bBlockActivationWhileFalling && ActorInfo)
+	{
+		const UCharacterMovementComponent* MoveComp = Cast<UCharacterMovementComponent>(ActorInfo->MovementComponent.Get());
+		if (MoveComp && MoveComp->IsFalling())
+		{
+			return false;
+		}
+	}
+
+	return Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags);
+}
+
+void UWHGameplayAbility::GetAimViewPoint(FVector& OutLocation, FRotator& OutRotation) const
+{
+	AWHCharacter* Character = GetWHCharacterFromActorInfo();
+	if (!Character)
+	{
+		OutLocation = FVector::ZeroVector;
+		OutRotation = FRotator::ZeroRotator;
+		return;
+	}
+
+	if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+	{
+		PC->GetPlayerViewPoint(OutLocation, OutRotation);
+	}
+	else
+	{
+		OutLocation = Character->GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
+		OutRotation = Character->GetActorRotation();
+	}
+}
+
 bool UWHGameplayAbility::ComputeProjectileSpawnTransform(
 	FVector& OutSpawnLocation,
 	FRotator& OutSpawnRotation,
@@ -63,20 +104,9 @@ bool UWHGameplayAbility::ComputeProjectileSpawnTransform(
 	// 1. Get camera viewpoint (screen center)
 	FVector CameraLocation;
 	FRotator CameraRotation;
-	if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
-	{
-		PC->GetPlayerViewPoint(CameraLocation, CameraRotation);
-	}
-	else
-	{
-		CameraLocation = Character->GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
-		CameraRotation = Character->GetActorRotation();
-	}
+	GetAimViewPoint(CameraLocation, CameraRotation);
 
-	// 2. Ensure character is facing camera aim direction (홱 돌기)
-	Character->SetActorRotation(FRotator(0.0f, CameraRotation.Yaw, 0.0f));
-
-	// 3. Find screen center target point via raycast
+	// 2. Find screen center target point via raycast
 	const FVector TraceEnd = CameraLocation + (CameraRotation.Vector() * TraceDistance);
 	FHitResult CameraHit;
 	FCollisionQueryParams TraceParams;
@@ -86,10 +116,11 @@ bool UWHGameplayAbility::ComputeProjectileSpawnTransform(
 	const bool bHit = World->LineTraceSingleByChannel(CameraHit, CameraLocation, TraceEnd, ECC_Visibility, TraceParams);
 	const FVector TargetPoint = bHit ? CameraHit.ImpactPoint : TraceEnd;
 
-	// 4. Calculate spawn location in front of the newly-oriented character
-	OutSpawnLocation = Character->GetActorLocation() + (Character->GetActorForwardVector() * ForwardOffset) + FVector(0.0f, 0.0f, UpOffset);
+	// 3. Calculate spawn location in front of the character along the aim direction
+	const FVector AimForward = FRotator(0.0f, CameraRotation.Yaw, 0.0f).Vector();
+	OutSpawnLocation = Character->GetActorLocation() + (AimForward * ForwardOffset) + FVector(0.0f, 0.0f, UpOffset);
 
-	// 5. Aim vector toward screen center target point
+	// 4. Aim vector toward screen center target point
 	FVector AimDir = (TargetPoint - OutSpawnLocation).GetSafeNormal();
 	if (FVector::DotProduct(AimDir, CameraRotation.Vector()) < 0.0f)
 	{
