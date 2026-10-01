@@ -2,6 +2,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 
 void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
@@ -45,4 +46,89 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	bToFall = bInAir && !bJumped;
 	bStartDone = FallTime > JumpStartDuration;
 	bLandInterrupt = LandTimer > LandDuration;
+
+	UpdateFootIK(DeltaSeconds, Character);
+}
+
+void UWHAnimInstance::UpdateFootIK(float DeltaSeconds, const ACharacter* Character)
+{
+	// 보이는 쪽만 바꾸는 보정이라 서버에서는 계산하지 않는다
+	if (GetWorld()->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// 회피/스킬 몽타주는 발 위치가 모션에 정해져 있어 IK를 끈다
+	const bool bEnable = bOnGround && !IsAnyMontagePlaying();
+	FootIKAlpha = FMath::FInterpTo(FootIKAlpha, bEnable ? 1.f : 0.f, DeltaSeconds, FootIKAlphaInterpSpeed);
+
+	float LeftTarget = 0.f;
+	float RightTarget = 0.f;
+	FRotator LeftSlopeTarget = FRotator::ZeroRotator;
+	FRotator RightSlopeTarget = FRotator::ZeroRotator;
+	if (bEnable)
+	{
+		TraceFoot(Character, LeftFootBone, LeftToeBone, LeftTarget, LeftSlopeTarget);
+		TraceFoot(Character, RightFootBone, RightToeBone, RightTarget, RightSlopeTarget);
+	}
+
+	LeftFootOffset = FMath::FInterpTo(LeftFootOffset, LeftTarget, DeltaSeconds, FootIKInterpSpeed);
+	RightFootOffset = FMath::FInterpTo(RightFootOffset, RightTarget, DeltaSeconds, FootIKInterpSpeed);
+	LeftFootSlope = FMath::RInterpTo(LeftFootSlope, LeftSlopeTarget, DeltaSeconds, FootIKInterpSpeed);
+	RightFootSlope = FMath::RInterpTo(RightFootSlope, RightSlopeTarget, DeltaSeconds, FootIKInterpSpeed);
+
+	// 캡슐은 높은 쪽 지면에 서 있으므로 낮은 쪽 발이 닿도록 골반을 내린다. 계단을 오를 때 쭈그려 보이지 않게 하강폭은 제한
+	const float PelvisTarget = FMath::Max(FMath::Min3(LeftFootOffset, RightFootOffset, 0.f), -MaxPelvisDrop);
+	PelvisOffset = FMath::FInterpTo(PelvisOffset, PelvisTarget, DeltaSeconds, PelvisInterpSpeed);
+	LeftFootIKOffset = LeftFootOffset - PelvisOffset;
+	RightFootIKOffset = RightFootOffset - PelvisOffset;
+}
+
+bool UWHAnimInstance::TraceFoot(const ACharacter* Character, FName FootBone, FName ToeBone, float& OutOffset, FRotator& OutSlope) const
+{
+	const USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	if (!Mesh)
+	{
+		return false;
+	}
+
+	// 메시 루트가 평지 높이. 발목의 수평 위치에서 위아래로 쏜다
+	const float GroundZ = Mesh->GetComponentLocation().Z;
+	FHitResult Hit;
+	if (!TraceGround(Character, Mesh->GetSocketLocation(FootBone), GroundZ, Hit))
+	{
+		return false;
+	}
+
+	OutOffset = Hit.ImpactPoint.Z - GroundZ;
+	FVector GroundNormal = Hit.ImpactNormal;
+
+	// 발목 지면의 기울기로 예측한 높이보다 발끝 지면이 확실히 높으면 계단 모서리. 발끝이 박히지 않게 그 높이에 맞춘다
+	FHitResult ToeHit;
+	const FVector Toe = Mesh->GetSocketLocation(ToeBone);
+	if (TraceGround(Character, Toe, GroundZ, ToeHit) && Hit.ImpactNormal.Z > KINDA_SMALL_NUMBER)
+	{
+		const FVector Delta = Toe - Hit.ImpactPoint;
+		const float PredictedToeZ = Hit.ImpactPoint.Z - (Hit.ImpactNormal.X * Delta.X + Hit.ImpactNormal.Y * Delta.Y) / Hit.ImpactNormal.Z;
+		if (ToeHit.ImpactPoint.Z > PredictedToeZ + 2.f)
+		{
+			OutOffset = ToeHit.ImpactPoint.Z - GroundZ;
+			GroundNormal = ToeHit.ImpactNormal;
+		}
+	}
+
+	const FVector LocalNormal = Mesh->GetComponentTransform().InverseTransformVectorNoScale(GroundNormal);
+	if (FMath::RadiansToDegrees(FMath::Acos(LocalNormal.Z)) <= MaxFootSlopeAngle)
+	{
+		OutSlope = FQuat::FindBetweenNormals(FVector::UpVector, LocalNormal).Rotator();
+	}
+	return true;
+}
+
+bool UWHAnimInstance::TraceGround(const ACharacter* Character, const FVector& Location, float GroundZ, FHitResult& OutHit) const
+{
+	const FVector Start(Location.X, Location.Y, GroundZ + FootTraceUp);
+	const FVector End(Location.X, Location.Y, GroundZ - FootTraceDown);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(WHFootIK), false, Character);
+	return GetWorld()->LineTraceSingleByChannel(OutHit, Start, End, ECC_Visibility, Params) && !OutHit.bStartPenetrating;
 }
