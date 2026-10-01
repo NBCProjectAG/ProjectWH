@@ -7,6 +7,8 @@
 #include "WH/Combat/WHCombatStatics.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerState.h"
 #include "CollisionQueryParams.h"
 #include "ProjectWH.h"
 
@@ -111,6 +113,19 @@ bool UWHAbility_BasicAttack::CheckMeleeTarget(FHitResult& OutHitResult) const
 	FCollisionQueryParams QueryParams;
 	QueryParams.AddIgnoredActor(Character);
 	QueryParams.bTraceComplex = false;
+
+	// Allies are ignored (not just skipped) so one standing in front doesn't block the sweep from the enemy behind
+	if (const AGameStateBase* GameState = World->GetGameState())
+	{
+		for (const APlayerState* PS : GameState->PlayerArray)
+		{
+			const AWHCharacter* Ally = PS ? PS->GetPawn<AWHCharacter>() : nullptr;
+			if (Ally && Ally->GetTeamTag().IsValid() && Ally->GetTeamTag().MatchesTagExact(Character->GetTeamTag()))
+			{
+				QueryParams.AddIgnoredActor(Ally);
+			}
+		}
+	}
 
 	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(MeleeRadius);
 
