@@ -51,8 +51,16 @@ void UWHAbility_Dodge::ActivateAbility(
 		ApplyPerfectDodgeReward();
 	}
 
+	// Standing still: play the idle dodge montage (root motion moves the character)
+	UAnimMontage* MontageToPlay = DodgeMontage;
+	const bool bStandingStill = Character && IdleDodgeMontage && Character->GetVelocity().Size2D() < IdleSpeedThreshold;
+	if (bStandingStill)
+	{
+		MontageToPlay = IdleDodgeMontage;
+	}
+
 	// Apply dodge roll launch impulse
-	if (Character)
+	if (Character && !bStandingStill)
 	{
 		FVector DodgeDir = Character->GetVelocity().GetSafeNormal2D();
 		if (DodgeDir.IsNearlyZero())
@@ -62,12 +70,12 @@ void UWHAbility_Dodge::ActivateAbility(
 		Character->LaunchCharacter(DodgeDir * DodgeImpulse, true, false);
 	}
 
-	if (DodgeMontage)
+	if (MontageToPlay)
 	{
 		UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
 			this,
 			TEXT("DodgeMontageTask"),
-			DodgeMontage
+			MontageToPlay
 		);
 		MontageTask->OnCompleted.AddDynamic(this, &UWHAbility_Dodge::OnMontageCompleted);
 		MontageTask->OnInterrupted.AddDynamic(this, &UWHAbility_Dodge::OnMontageInterrupted);

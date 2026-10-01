@@ -11,6 +11,7 @@
 class UGridInventoryComponent;
 class UImage;
 class UTextBlock;
+class URichTextBlock;
 class UWHItemInstanceStatsComponent;
 
 UCLASS(Abstract, Blueprintable)
@@ -28,7 +29,7 @@ protected:
 	virtual void NativeDestruct() override;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> StatsText;
+	TObjectPtr<URichTextBlock> StatsText;
 	
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> ItemIcon;
