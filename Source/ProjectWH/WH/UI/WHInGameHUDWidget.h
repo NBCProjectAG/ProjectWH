@@ -1,35 +1,32 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "TimerManager.h"
 #include "WHInGameHUDWidget.generated.h"
-
 
 class UProgressBar;
 class UImage;
-class UTextBlock;
-class UAbilitySystemComponent;
-struct FOnAttributeChangeData;
+class UMaterialInstanceDynamic;
+class UWHHUDPresenter;
 
-/**
- * 
- */
-
-
+/** View: owns widgets/materials and renders values prepared by the presenter. */
 UCLASS()
 class PROJECTWH_API UWHInGameHUDWidget : public UUserWidget
 {
     GENERATED_BODY()
 
 public:
+    void SetHealthPercent(float Percent);
+
+    UFUNCTION(BlueprintCallable, Category = "HUD")
+    void UpdateSkillCooldown(int32 SkillIndex, float Percent);
+
+    // Compatibility adapters for existing Blueprint calls; no calculation here.
     UFUNCTION(BlueprintCallable, Category = "HUD")
     void UpdateHealth(float Current, float Max);
 
     UFUNCTION(BlueprintCallable, Category = "HUD")
-    void UpdateSkillCooldown(int32 SkillIndex, float Percent);
+    void StartSkillCooldown(int32 SkillIndex, float Duration);
 
 protected:
     virtual void NativeConstruct() override;
@@ -38,15 +35,6 @@ protected:
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UProgressBar> HealthPointBar;
 
-    UPROPERTY(meta = (BindWidgetOptional))
-    TObjectPtr<UTextBlock> TimerText;
-
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UImage> UserSkill1;
-
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UImage> UserSkill2;
-
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UImage> UserSkill1_CoolDownMask;
 
@@ -54,28 +42,13 @@ protected:
     TObjectPtr<UImage> UserSkill2_CoolDownMask;
 
 private:
-    UFUNCTION()
-    void HandlePossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
+    // Retained when the same widget is removed/re-added, preserving display deadlines.
+    UPROPERTY(Transient)
+    TObjectPtr<UWHHUDPresenter> Presenter;
 
-    void UnbindHealth();
-    void RefreshHealth();
-    void RefreshCooldowns();
-    void RefreshTimedDisplays();
-    void RefreshTimerText();
-    void HandleHealthChanged(const FOnAttributeChangeData& Data);
-
-    FTimerHandle CooldownRefreshTimer;
-    double CountdownEndTimeSeconds = -1.0;
-    int32 LastDisplayedSeconds = INDEX_NONE;
-
-    TWeakObjectPtr<APlayerController> BoundController;
-    TWeakObjectPtr<UAbilitySystemComponent> HealthAbilitySystem;
-    FDelegateHandle HealthChangedHandle;
-    FDelegateHandle MaxHealthChangedHandle;
-
-    UPROPERTY()
+    UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> SkillCooldownMID_0;
 
-    UPROPERTY()
+    UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> SkillCooldownMID_1;
 };
