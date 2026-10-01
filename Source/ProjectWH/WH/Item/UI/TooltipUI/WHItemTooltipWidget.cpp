@@ -5,7 +5,7 @@
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/Actor.h"
-
+#include "Components/RichTextBlock.h"
 
 #include "GridInventoryComponent.h"
 #include "GridInventoryItem.h"
@@ -15,6 +15,7 @@
 #include "WH/Item/Types/WHItemRarityType.h"
 #include "WH/Item/Settings/WHItemPriceProjectSettings.h"
 #include "WH/Item/Components/WHItemInstanceStatsComponent.h"
+#include "WH/Item/Types/WHItemRarityStyle.h"
 
 namespace WHItemTooltip
 {
@@ -51,7 +52,6 @@ void UWHItemTooltipWidget::SetItem(	UGridInventoryComponent* InInventory,FGuid I
 	ObservedInstanceId = InInstanceId;
 
 	BindStatSources();
-	RefreshStatText();
 	
 	if (!InInventory || !InInventory->ItemDefinitions)
 	{
@@ -125,9 +125,7 @@ void UWHItemTooltipWidget::SetItem(	UGridInventoryComponent* InInventory,FGuid I
 
 		SellPriceText->SetText(
 			CalculatedSellPrice > 0
-			? FText::Format(
-				FText::FromString(TEXT("판매가: {0}")),
-				FText::AsNumber(CalculatedSellPrice))
+			? FText::Format(FText::FromString(TEXT("판매가: {0}")), FText::AsNumber(CalculatedSellPrice))
 			: FText::FromString(TEXT("판매 불가")));
 	}
 
@@ -135,6 +133,8 @@ void UWHItemTooltipWidget::SetItem(	UGridInventoryComponent* InInventory,FGuid I
 	{
 		QuantityText->SetText( FText::Format(FText::FromString( TEXT("보유 수량: {0}")), FText::AsNumber(InventorySlot.Item->GetQuantity())));
 	}
+
+	RefreshStatText();
 }
 
 void UWHItemTooltipWidget::NativeConstruct()
@@ -239,14 +239,27 @@ void UWHItemTooltipWidget::RefreshStatText()
 				InventorySlot.Item->GetDefinitionId(),
 				TEXT("TooltipStats"));
 
-	if (!ItemRow
-		|| ItemRow->EquipmentType == EGridEquipmentSlot::None
+	if (!ItemRow)
+	{
+		return;
+	}
+
+		// 소비 아이템과 옵션 없는 장비도 기본 희귀도 이름색을 사용.
+		// 옵션 정보가 준비되지 않은 경우에도 이 색이 유지됨.
+	if (ItemNameText)
+	{
+		ItemNameText->SetColorAndOpacity(
+			FSlateColor(
+				WHItemRarityStyle::GetBaseColor(ItemRow->Rarity)));
+	}
+
+	if (ItemRow->EquipmentType == EGridEquipmentSlot::None
 		|| ItemRow->EquipmentStats.IsEmpty())
 	{
 		return;
 	}
 
-	// 옵션 컴포넌트가 나중에 확인되는 경우에도 연결을 재확인합니다.
+		// 옵션 컴포넌트가 나중에 확인되는 경우에도 연결을 재확인.
 	BindStatSources();
 
 	if (!IsValid(ObservedStats))
@@ -268,15 +281,80 @@ void UWHItemTooltipWidget::RefreshStatText()
 		return;
 	}
 
+	// 이름색은 모든 옵션이 준비됐을 때만 변경합니다.
+	int64 TotalBonus = 0;
+	bool bAllStatsReady = true;
+
+	for (const FWHItemStatDisplayStruct& Display : DisplayStats)
+	{
+		if (!Display.bReady)
+		{
+			bAllStatsReady = false;
+			break;
+		}
+
+		TotalBonus += static_cast<int64>(Display.Bonus);
+	}
+
+	if (ItemNameText)
+	{
+		ItemNameText->SetColorAndOpacity(
+			FSlateColor(
+				WHItemRarityStyle::GetNameColor(
+					ItemRow->Rarity,
+					bAllStatsReady ? TotalBonus : 0)));
+	}
+
+	// 표시 이름에 특수문자가 있어도 RichText 태그로 해석되지 않도록 합니다.
+	const auto EscapeRichText = [](const FString& Text) -> FString
+	{
+		FString Escaped = Text;
+		Escaped.ReplaceInline(TEXT("&"), TEXT("&amp;"));
+		Escaped.ReplaceInline(TEXT("\""), TEXT("&quot;"));
+		Escaped.ReplaceInline(TEXT("<"), TEXT("&lt;"));
+		Escaped.ReplaceInline(TEXT(">"), TEXT("&gt;"));
+		return Escaped;
+	};
+
 	TArray<FText> Lines;
 	Lines.Reserve(DisplayStats.Num());
 
 	for (const FWHItemStatDisplayStruct& Display : DisplayStats)
 	{
-		Lines.Add(Display.Text);
+		// 추가값 0과 미확인 문구는 기본 글자색으로 표시합니다.
+		if (!Display.bReady || Display.Bonus == 0)
+		{
+			Lines.Add(
+				FText::FromString(
+					EscapeRichText(Display.Text.ToString())));
+			continue;
+		}
+
+		const FText SafeDisplayName = FText::FromString(
+			EscapeRichText(Display.DisplayName.ToString()));
+
+		const FText Format = Display.Bonus > 0
+			? NSLOCTEXT(
+				"WHItemTooltip",
+				"PositiveBonusRichText",
+				"{0} {1}(<StatBonusPositive>+{2}</>)")
+			: NSLOCTEXT(
+				"WHItemTooltip",
+				"NegativeBonusRichText",
+				"{0} {1}(<StatBonusNegative>{2}</>)");
+
+		Lines.Add(
+			FText::Format(
+				Format,
+				SafeDisplayName,
+				FText::AsNumber(Display.BaseValue),
+				FText::AsNumber(Display.Bonus)));
 	}
 
-	// 이미 완성된 각 옵션 문구를 줄바꿈으로 배치하기만 합니다.
-	StatsText->SetText(FText::Join(FText::FromString(TEXT("\n")), Lines));
+	StatsText->SetText(
+		FText::Join(
+			FText::FromString(TEXT("\n")),
+			Lines));
+
 	StatsText->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
