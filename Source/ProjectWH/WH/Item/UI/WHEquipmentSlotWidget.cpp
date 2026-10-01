@@ -15,34 +15,9 @@
 #include "WH/Item/UI/TooltipUI/WHItemTooltipWidget.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/Item/Types/WHItemRarityType.h"
+#include "WH/Item/Types/WHItemRarityStyle.h"
 
 
-namespace WHEquipmentRarity
-{
-	FLinearColor GetBorderColor(EWHItemRarityType Rarity)
-	{
-		switch (Rarity)
-		{
-		case EWHItemRarityType::Common:
-			return FLinearColor(0.55f, 0.55f, 0.55f, 1.0f);
-
-		case EWHItemRarityType::Uncommon:
-			return FLinearColor(0.20f, 0.80f, 0.25f, 1.0f);
-
-		case EWHItemRarityType::Rare:
-			return FLinearColor(0.15f, 0.45f, 1.00f, 1.0f);
-
-		case EWHItemRarityType::Epic:
-			return FLinearColor(0.65f, 0.25f, 0.95f, 1.0f);
-
-		case EWHItemRarityType::Legendary:
-			return FLinearColor(1.00f, 0.65f, 0.10f, 1.0f);
-
-		default:
-			return FLinearColor::Transparent;
-		}
-	}
-}
 
 void UWHEquipmentSlotWidget::SetItem(
 	UGridInventoryComponent* InInventory,
@@ -84,7 +59,7 @@ void UWHEquipmentSlotWidget::RefreshRarityBorder()
 	if (ItemRow)
 	{
 		RarityBorder->SetBrushColor(
-			WHEquipmentRarity::GetBorderColor(ItemRow->Rarity));
+			WHItemRarityStyle::GetBaseColor(ItemRow->Rarity));
 	}
 }
 

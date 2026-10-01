@@ -143,6 +143,110 @@ void UWHLootComponent::Interact(APawn* Instigator)
 	Loot(Instigator, false);
 }
 
+bool UWHLootComponent::TryResolveLootProfile(
+	FWHLootTableRowStruct& OutProfile) const
+{
+	OutProfile = FWHLootTableRowStruct();
+
+	if (!LootProfile.DataTable && LootProfile.RowName.IsNone())
+	{
+			// 기존 상자 등: 테이블을 지정하지 않았으면 기존 설정을 사용.
+		OutProfile.Entries = LootTable;
+
+		for (FWHLootEntryStruct& Entry : OutProfile.Entries)
+		{
+			Entry.MaxCount = FMath::Max(
+				Entry.MinCount,
+				Entry.MaxCount);
+		}
+
+		OutProfile.GoldMin = GoldMin;
+		OutProfile.GoldMax = FMath::Max(GoldMin, GoldMax);
+
+			// 아래의 새 DT 검증은 기존 설정에 적용하지 않음.
+		return true;
+	}
+	else
+	{
+		const UDataTable* ProfileTable = LootProfile.DataTable;
+
+		if (!ProfileTable
+			|| LootProfile.RowName.IsNone()
+			|| !ProfileTable->GetRowStruct()
+			|| !ProfileTable->GetRowStruct()->IsChildOf(
+				FWHLootTableRowStruct::StaticStruct()))
+		{
+			UE_LOG(LogTemp, Error,
+				TEXT("[WHLootTable] Invalid profile selection. Owner=%s Row=%s"),
+				*GetNameSafe(GetOwner()),
+				*LootProfile.RowName.ToString());
+			return false;
+		}
+
+		const FWHLootTableRowStruct* ProfileRow =
+			ProfileTable->FindRow<FWHLootTableRowStruct>(
+				LootProfile.RowName,
+				TEXT("ResolveLootProfile"),
+				false);
+
+		if (!ProfileRow)
+		{
+			UE_LOG(LogTemp, Error,
+				TEXT("[WHLootTable] Row missing. Table=%s Row=%s"),
+				*GetNameSafe(ProfileTable),
+				*LootProfile.RowName.ToString());
+			return false;
+		}
+
+			// 이번 보상 생성에 사용할 설정을 복사.
+		OutProfile = *ProfileRow;
+	}
+
+	if (OutProfile.GoldMin < 0
+		|| OutProfile.GoldMax < OutProfile.GoldMin)
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("[WHLootTable] Invalid gold range. Owner=%s Min=%d Max=%d"),
+			*GetNameSafe(GetOwner()),
+			OutProfile.GoldMin,
+			OutProfile.GoldMax);
+		return false;
+	}
+
+	TMap<FName, int64> MaxCountsByItem;
+
+	for (const FWHLootEntryStruct& Entry : OutProfile.Entries)
+	{
+		if (Entry.ItemId.IsNone()
+			|| Entry.MinCount < 1
+			|| Entry.MaxCount < Entry.MinCount
+			|| !FMath::IsFinite(Entry.DropChance)
+			|| Entry.DropChance < 0.0f
+			|| Entry.DropChance > 1.0f)
+		{
+			UE_LOG(LogTemp, Error,
+				TEXT("[WHLootTable] Invalid entry. Owner=%s Item=%s"),
+				*GetNameSafe(GetOwner()),
+				*Entry.ItemId.ToString());
+			return false;
+		}
+
+			// 같은 ID가 여러 항목에 있어도 누적 수량이 넘치지 않도록 검사.
+		int64& MaxTotal = MaxCountsByItem.FindOrAdd(Entry.ItemId);
+		MaxTotal += static_cast<int64>(Entry.MaxCount);
+
+		if (MaxTotal > static_cast<int64>(MAX_int32))
+		{
+			UE_LOG(LogTemp, Error,
+				TEXT("[WHLootTable] Item count overflow. Item=%s"),
+				*Entry.ItemId.ToString());
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 {
 	if (!GetOwner()
@@ -180,6 +284,32 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 	TMap<FName, int32>* Items = PendingLoot.Find(PS);
 	if (!Items)
 	{
+		FWHLootTableRowStruct ResolvedProfile;
+
+		if (!TryResolveLootProfile(ResolvedProfile))
+		{
+			return;
+		}
+
+			// 아이템 정의가 없는 보상을 생성하지 않음.
+		if (LootProfile.DataTable)
+		{
+			for (const FWHLootEntryStruct& Entry : ResolvedProfile.Entries)
+			{
+				if (!ItemTable->FindRow<FWHItemDefinitionRowStruct>(
+					Entry.ItemId,
+					TEXT("ValidateLootItem"),
+					false))
+				{
+					UE_LOG(LogTemp, Error,
+						TEXT("[WHLootTable] Item definition missing. Owner=%s Item=%s"),
+						*GetNameSafe(GetOwner()),
+						*Entry.ItemId.ToString());
+					return;
+				}
+			}
+		}
+
 		Items = &PendingLoot.Add(PS);
 
 		// 시드 콘텐츠면 (이 상자 순번, 파티 자리)로 고정된 난수 — 누가 먼저 열든 각자 몫은 같다
@@ -190,22 +320,51 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 			: FRandomStream(FMath::Rand());
 		PendingOptionSeeds.Add(PS, Stream.GetInitialSeed());
 
-		for (const FWHLootEntryStruct& Entry : LootTable)
+		const bool bUseDataTable = LootProfile.DataTable != nullptr;
+
+		for (const FWHLootEntryStruct& Entry : ResolvedProfile.Entries)
 		{
-			if (!Entry.ItemId.IsNone() && Stream.FRand() <= Entry.DropChance)
+			// 기존 설정의 빈 ID는 난수를 소비하지 않고 건너뜁니다.
+			if (Entry.ItemId.IsNone())
 			{
-				Items->FindOrAdd(Entry.ItemId) += Stream.RandRange(Entry.MinCount, FMath::Max(Entry.MinCount, Entry.MaxCount));
+				continue;
+			}
+
+			const float ChanceRoll = Stream.FRand();
+
+			// 새 DT는 확률 0에서 지급하지 않습니다.
+			// 기존 직접 설정은 이전 비교 방식을 유지합니다.
+			const bool bSelected = bUseDataTable
+				? ChanceRoll < Entry.DropChance
+				: ChanceRoll <= Entry.DropChance;
+
+			if (bSelected)
+			{
+				Items->FindOrAdd(Entry.ItemId) +=
+					Stream.RandRange(Entry.MinCount, Entry.MaxCount);
 			}
 		}
 
 		// 골드는 인벤토리 칸을 안 쓰니 굴리자마자 바로 준다
 		if (WHPS)
 		{
-			WHPS->AddGold(Stream.RandRange(GoldMin, FMath::Max(GoldMin, GoldMax)));
+			const int32 RolledGold = Stream.RandRange(
+				ResolvedProfile.GoldMin,
+				ResolvedProfile.GoldMax);
+
+			WHPS->AddGold(RolledGold);
+
 			if (GetOwner()->IsA<AWHTreasureChest>())
 			{
 				WHPS->AddStat(EWHStatType::ChestsOpened);
 			}
+
+			UE_LOG(LogTemp, Log,
+				TEXT("[WHLootTable] Generated Owner=%s Profile=%s ItemKinds=%d Gold=%d"),
+				*GetNameSafe(GetOwner()),
+				*LootProfile.RowName.ToString(),
+				Items->Num(),
+				RolledGold);
 		}
 	}
 

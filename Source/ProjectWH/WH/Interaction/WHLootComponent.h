@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "WHInteractableComponent.h"
 #include "GameplayTagContainer.h"
+#include "Engine/DataTable.h"
 #include "WH/Item/Types/WHItemStatTypes.h"
 #include "WHLootComponent.generated.h"
 
@@ -27,6 +28,28 @@ struct PROJECTWH_API FWHLootEntryStruct
 	/** 0~1. 1이면 항상 나옴 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Loot", meta = (ClampMin = "0", ClampMax = "1"))
 	float DropChance = 1.0f;
+};
+
+// DataTable 한 행: 몬스터 종류별 보상 목록과 골드 범위.
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHLootTableRowStruct : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+		Category = "WH|Loot",
+		meta = (TitleProperty = "ItemId"))
+	TArray<FWHLootEntryStruct> Entries;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+		Category = "WH|Loot",
+		meta = (ClampMin = "0"))
+	int32 GoldMin = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+		Category = "WH|Loot",
+		meta = (ClampMin = "0"))
+	int32 GoldMax = 0;
 };
 
 // 서버 전용: 같은 종류의 장비 여러 개에 대해 확정된 옵션을 보관합니다.
@@ -69,6 +92,13 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	// 지정하면 이 DataTable 행의 보상 목록과 골드 범위를 사용합니다.
+	// 미지정이면 기존 LootTable / GoldMin / GoldMax를 사용합니다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+		Category = "WH|Loot",
+		meta = (RowType = "WHLootTableRowStruct"))
+	FDataTableRowHandle LootProfile;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Loot")
 	TArray<FWHLootEntryStruct> LootTable;
@@ -125,6 +155,8 @@ private:
 	// 인벤토리 변경 알림에서 같은 루팅 처리가 중첩 호출되는 것을 막습니다.
 	bool bProcessingLoot = false;
 	
+	bool TryResolveLootProfile(FWHLootTableRowStruct& OutProfile) const;
+
 	FDelegateHandle DeadTagHandle;
 	FTimerHandle AutoLootTimerHandle;
 };
