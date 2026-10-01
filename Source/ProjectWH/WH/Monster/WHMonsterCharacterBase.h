@@ -59,6 +59,12 @@ public:
 	{
 		return MeleeAbilityClass;
 	}
+	
+	// AIController가 사용할 거리
+	float GetCloseTargetKeepDistance() const
+	{
+		return CloseTargetKeepDistance;
+	}
 
 protected:
 	virtual void BeginPlay() override;
@@ -172,5 +178,10 @@ protected:
 
 	// 서버에서 공격 능력 부여
 	void GiveMonsterAbilities();
+	
+	// 몬스터별 근접 추적 유지 거리
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|AI",
+		meta = (ClampMin = "0.0"))
+	float CloseTargetKeepDistance = 300.f;
 
 };

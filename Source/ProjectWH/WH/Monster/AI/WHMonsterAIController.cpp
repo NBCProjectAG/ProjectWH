@@ -12,6 +12,9 @@
 #include "Perception/AISense_Hearing.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BlackboardComponent.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
+#include "AITypes.h"
 
 namespace WHMonsterBB
 {
@@ -79,6 +82,14 @@ AWHMonsterAIController::AWHMonsterAIController()
 void AWHMonsterAIController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
+	
+	// 이전 제어에서 사용한 타이머 정리
+	GetWorldTimerManager().ClearTimer(TargetRefreshTimerHandle);
+	
+	// 이전 타깃의 위치 기억 정리
+	LastKnownTarget.Reset();
+	LastKnownTargetLocation = FVector::ZeroVector;
+	bHasLastKnownTargetLocation = false;
 
 	UE_LOG(LogTemp, Log, TEXT("[MonsterAI] Possessed: %s"),
 		*GetNameSafe(InPawn));
@@ -120,6 +131,14 @@ void AWHMonsterAIController::OnPossess(APawn* InPawn)
 			BB->SetValueAsBool(
 				WHMonsterBB::HasInvestigateLocation,
 				bHasHeardLocation);
+			
+			// 시야 밖에서 유지한 타깃도 계속 거리와 가림 확인
+			GetWorldTimerManager().SetTimer(
+				TargetRefreshTimerHandle,
+				this,
+				&AWHMonsterAIController::RefreshVisibleTarget,
+				0.1f,
+				true);
 		}
 	}
 
@@ -132,6 +151,13 @@ void AWHMonsterAIController::OnUnPossess()
 	// 부모 함수 호출 전에 기존 몬스터 확인
 	UE_LOG(LogTemp, Log, TEXT("[MonsterAI] UnPossessed: %s"),
 		*GetNameSafe(GetPawn()));
+	
+	GetWorldTimerManager().ClearTimer(TargetRefreshTimerHandle);
+	
+	// 이전 타깃의 위치 기억 정리
+	LastKnownTarget.Reset();
+	LastKnownTargetLocation = FVector::ZeroVector;
+	bHasLastKnownTargetLocation = false;
 
 	Super::OnUnPossess();
 }
@@ -246,6 +272,13 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 
 	if (!BB || !Monster || Monster->IsDead())
 	{
+		// 사망하거나 제어 대상이 없으면 갱신 중단
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(
+				TargetRefreshTimerHandle);
+		}
+
 		return;
 	}
 
@@ -256,6 +289,16 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 
 	AActor* CurrentTarget =
 		Cast<AActor>(BB->GetValueAsObject(WHMonsterBB::TargetActor));
+	
+	// 가까이에서 유지 중인 타깃 위치 기록
+	if (CanKeepCloseTarget(CurrentTarget))
+	{
+		LastKnownTarget = CurrentTarget;
+		LastKnownTargetLocation = CurrentTarget->GetActorLocation();
+		bHasLastKnownTargetLocation = true;
+
+		return;
+	}
 
 	APawn* SelectedTarget = nullptr;
 	double ClosestDistanceSquared = TNumericLimits<double>::Max();
@@ -290,12 +333,41 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 
 	if (SelectedTarget)
 	{
+		// 보이는 타깃의 마지막 위치 기록
+		LastKnownTarget = SelectedTarget;
+		LastKnownTargetLocation = SelectedTarget->GetActorLocation();
+		bHasLastKnownTargetLocation = true;
+
 		BB->SetValueAsObject(
 			WHMonsterBB::TargetActor, SelectedTarget);
 	}
 	else
 	{
-		// 보이는 플레이어가 없으면 타깃 해제
+		// 놓친 타깃의 저장된 위치로 조사
+		if (IsValid(CurrentTarget)
+			&& bHasLastKnownTargetLocation
+			&& LastKnownTarget.Get() == CurrentTarget)
+		{
+			BB->SetValueAsVector(
+				WHMonsterBB::InvestigateLocation,
+				LastKnownTargetLocation);
+
+			BB->SetValueAsBool(
+				WHMonsterBB::HasInvestigateLocation,
+				true);
+
+			UE_LOG(LogTemp, Log,
+				TEXT("[MonsterAI] %s investigate last target location: %s"),
+				*GetNameSafe(GetPawn()),
+				*LastKnownTargetLocation.ToString());
+		}
+
+		// 같은 위치로 조사를 반복하지 않도록 기억 소모
+		LastKnownTarget.Reset();
+		LastKnownTargetLocation = FVector::ZeroVector;
+		bHasLastKnownTargetLocation = false;
+
+		// 조사 위치를 준비한 뒤 추격 종료
 		BB->ClearValue(WHMonsterBB::TargetActor);
 	}
 }
@@ -314,4 +386,53 @@ void AWHMonsterAIController::FinishInvestigation()
 
 		BB->ClearValue(WHMonsterBB::InvestigateLocation);
 	}
+}
+
+bool AWHMonsterAIController::CanKeepCloseTarget(
+	AActor* TargetActor) const
+{
+	const AWHMonsterCharacterBase* Monster =
+		Cast<AWHMonsterCharacterBase>(GetPawn());
+
+	const APawn* TargetPawn = Cast<APawn>(TargetActor);
+
+	if (!IsValid(Monster) || Monster->IsDead()
+		|| !IsValid(TargetPawn)
+		|| !TargetPawn->IsPlayerControlled())
+	{
+		return false;
+	}
+
+	// 조종 중인 몬스터의 설정 사용
+	const float KeepDistance =
+		Monster->GetCloseTargetKeepDistance();
+
+	if (KeepDistance <= 0.f)
+	{
+		return false;
+	}
+
+	const double DistanceSquared = FVector::DistSquared(
+		Monster->GetActorLocation(),
+		TargetPawn->GetActorLocation());
+
+	if (DistanceSquared > FMath::Square(KeepDistance))
+	{
+		return false;
+	}
+
+	// 가까워도 벽에 가려지면 유지하지 않음
+	return LineOfSightTo(TargetPawn);
+}
+
+void AWHMonsterAIController::EndPlay(
+	const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(
+			TargetRefreshTimerHandle);
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
