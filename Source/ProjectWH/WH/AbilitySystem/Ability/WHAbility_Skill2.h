@@ -39,6 +39,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")
 	TSubclassOf<AWHPersistentField> FieldClass;
 
+	/** Windup (magic circle) before each spawned field starts damaging. Overrides the field's own ActivationDelay. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill", meta = (ClampMin = "0.0"))
+	float FieldActivationDelay = 0.5f;
+
 	UFUNCTION()
 	void OnFieldTargetDataReady(const FGameplayAbilityTargetDataHandle& Data);
 

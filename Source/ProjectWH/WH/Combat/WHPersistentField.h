@@ -25,12 +25,20 @@ public:
 	void SetDamageEffectClass(TSubclassOf<UGameplayEffect> InDamageEffectClass) { DamageEffectClass = InDamageEffectClass; }
 	void SetSourceAbilityTags(const FGameplayTagContainer& InTags) { SourceAbilityTags = InTags; }
 
+	/** Must be called before BeginPlay (spawn deferred) */
+	void SetActivationDelay(float InDelay) { ActivationDelay = FMath::Max(0.0f, InDelay); }
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
 protected:
 	virtual void BeginPlay() override;
 
 	bool IsFriendlyTarget(const AActor* TargetActor) const;
 
 	void TickDamage();
+
+	/** Windup over: swaps the windup VFX for the main VFX and starts damaging */
+	void ActivateField();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Field")
 	TObjectPtr<USphereComponent> CollisionComponent;
@@ -39,11 +47,22 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Field")
 	TObjectPtr<UNiagaraComponent> VFXComponent;
 
+	/** Shown only during ActivationDelay (e.g. a magic circle being drawn). Asset picked per subclass BP, same as VFXComponent. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Field")
+	TObjectPtr<UNiagaraComponent> WindupVFXComponent;
+
+	/**
+	 * Seconds between spawning and the field going live (main VFX + damage). 0 = live on spawn, first
+	 * damage after TickInterval. Above 0, the first damage lands the moment the windup ends.
+	 */
+	UPROPERTY(EditDefaultsOnly, Replicated, Category = "WH|Field", meta = (ClampMin = "0.0"))
+	float ActivationDelay = 0.0f;
+
 	/** How often (seconds) the field damages everyone currently inside it. */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Field")
 	float TickInterval = 1.0f;
 
-	/** How long the field stays active before disappearing. */
+	/** How long the field stays active (after ActivationDelay) before disappearing. */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Field")
 	float FieldDuration = 5.0f;
 
@@ -52,4 +71,5 @@ protected:
 
 private:
 	FTimerHandle TickTimerHandle;
+	FTimerHandle ActivationTimerHandle;
 };

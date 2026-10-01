@@ -141,15 +141,14 @@ void UWHAbility_Skill2::SpawnFieldsFromTargetData(const FGameplayAbilityTargetDa
 	UWorld* World = GetWorld();
 	for (const FVector& Location : GridLocations)
 	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.Owner = Character;
-		SpawnParams.Instigator = Character;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-
-		if (AWHPersistentField* Field = World->SpawnActor<AWHPersistentField>(SpawnClass, Location, FRotator::ZeroRotator, SpawnParams))
+		// Deferred so the windup delay is in place before the field's BeginPlay reads it
+		if (AWHPersistentField* Field = World->SpawnActorDeferred<AWHPersistentField>(
+			SpawnClass, FTransform(Location), Character, Character, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 		{
 			Field->SetDamageEffectClass(DamageEffectClass);
 			Field->SetSourceAbilityTags(GetAssetTags());
+			Field->SetActivationDelay(FieldActivationDelay);
+			Field->FinishSpawning(FTransform(Location));
 			UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::SpawnFieldsFromTargetData: spawned %s at %s"), *Field->GetName(), *Location.ToString());
 		}
 		else
