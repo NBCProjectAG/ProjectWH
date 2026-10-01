@@ -9,6 +9,17 @@
 
 class APlayerState;
 
+/** GMR payload: Message.Loot.AllLooted (서버 + 전 클라이언트, OnRep에서 발행) */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHLootAllLootedMessageStruct
+{
+	GENERATED_BODY()
+
+	/** 다 털린 시체/상자 액터 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Loot")
+	TObjectPtr<AActor> LootOwner = nullptr;
+};
+
 /** 드롭 테이블 한 줄 */
 USTRUCT(BlueprintType)
 struct PROJECTWH_API FWHLootEntryStruct
@@ -69,7 +80,9 @@ struct FWHLootEquipmentCacheStruct
  *  - 개인 루팅: 플레이어마다 드롭 판정을 따로 굴려 각자 한 번씩 받는다.
  *  - F(상호작용): 자기 몫을 전부 인벤토리로. 가득 차서 안 들어간 건 시체에 남아 다시 F로 가져갈 수 있다.
  *  - 자동 루팅: AWHPlayerState의 옵션을 켠 플레이어가 AutoLootRadius 안에 오면 서버가 대신 루팅.
- * 다 털려도 시체는 그대로 둔다 (제거는 몬스터 쪽 판단). 이 플레이어에게 더 줄 게 없으면 대상에서 빠질 뿐이다.
+ * 이 플레이어에게 더 줄 게 없으면 대상에서 빠질 뿐이다.
+ * 접속해서 살아 있는 전원이 다 가져가면 GMR Message.Loot.AllLooted를 낸다 (서버 + 전 클라이언트).
+ * 시체 제거는 하지 않는다 — 주인(몬스터)이 이걸 받아서 판단.
  */
 UCLASS(ClassGroup = (WH), meta = (BlueprintSpawnableComponent))
 class PROJECTWH_API UWHLootComponent : public UWHInteractableComponent
@@ -88,6 +101,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "WH|Loot")
 	bool IsLootable() const { return bLootable; }
+
+	UFUNCTION(BlueprintPure, Category = "WH|Loot")
+	bool IsAllLooted() const { return bAllLooted; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -129,6 +145,19 @@ private:
 	void HandleOwnerDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void BecomeLootable();
 	void TickAutoLoot();
+
+	/** 서버: 지금 접속해서 살아 있는 전원이 FinishedLooters에 있는지 (죽은 사람은 기다리지 않음) */
+	bool AreAllPlayersFinished() const;
+
+	/** 서버: 전원 완료를 한 번만 확정하고 알린다 */
+	void MarkAllLooted();
+
+	UFUNCTION()
+	void OnRep_AllLooted();
+
+	/** 접속 중인 전원이 다 가져갔는지 (클라에서 OnRep으로 알림을 내려고 복제) */
+	UPROPERTY(ReplicatedUsing = OnRep_AllLooted)
+	bool bAllLooted = false;
 
 	/** 주인이 죽어서 루팅 가능한지 (클라 안내 표시용으로 복제) */
 	UPROPERTY(Replicated)
