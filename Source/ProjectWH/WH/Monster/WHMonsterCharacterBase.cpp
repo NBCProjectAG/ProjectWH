@@ -262,11 +262,15 @@ void AWHMonsterCharacterBase::OnRep_IsDead()
 		MonsterMesh->SetCollisionResponseToChannel(
 			ECC_Pawn, ECR_Ignore);
 
-		// 메시를 물리 시뮬레이션으로 전환
+		// 사망 후 Idle 등 애니메이션 진행 중단
+		MonsterMesh->bPauseAnims = true;
+
+		// 고정 설정된 바디도 사망 시 물리로 전환
+		MonsterMesh->SetAllBodiesSimulatePhysics(true);
 		MonsterMesh->SetSimulatePhysics(true);
-		// 사망 시 전신 물리 포즈 사용
+
+		// 전신에 물리 포즈 적용
 		MonsterMesh->SetAllBodiesPhysicsBlendWeight(1.f);
-		
 		MonsterMesh->WakeAllRigidBodies();
 	}
 
