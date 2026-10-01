@@ -10,8 +10,11 @@
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "AIController.h"
+#include "BehaviorTree/BlackboardComponent.h"
 #include "GameplayEffect.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
@@ -134,8 +137,131 @@ void UWHMonsterMeleeAbility::ActivateAbility(
     HitTask->EventReceived.AddDynamic(
         this, &UWHMonsterMeleeAbility::OnMeleeHitEvent);
 
+    UCharacterMovementComponent* Movement =
+    Monster->GetCharacterMovement();
+
+    if (!Movement)
+    {
+        EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+        return;
+    }
+
+    // 기존 회전 설정 저장
+    RotationLockedMonster = Monster;
+    bSavedUseControllerRotationYaw =
+        Monster->bUseControllerRotationYaw;
+    bSavedUseControllerDesiredRotation =
+        Movement->bUseControllerDesiredRotation;
+    bSavedOrientRotationToMovement =
+        Movement->bOrientRotationToMovement;
+
+    bRotationLocked = true;
+
+    // 공격 중 몸 방향 고정
+    Monster->bUseControllerRotationYaw = false;
+    Movement->bUseControllerDesiredRotation = false;
+    Movement->bOrientRotationToMovement = false;
+    
+    // 공격 시작 방향과 대상 저장
+    AttackStartYaw = Monster->GetActorRotation().Yaw;
+    AttackTurnTarget.Reset();
+
+    if (AAIController* AIController =
+        Cast<AAIController>(Monster->GetController()))
+    {
+        if (UBlackboardComponent* Blackboard =
+            AIController->GetBlackboardComponent())
+        {
+            AttackTurnTarget = Cast<AActor>(
+                Blackboard->GetValueAsObject(TEXT("TargetActor")));
+        }
+    }
+
+    UWorld* World = Monster->GetWorld();
+    if (!World)
+    {
+        EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+        return;
+    }
+
+    LastAttackTurnTime = World->GetTimeSeconds();
+
+    // 공격 중에만 회전 갱신
+    if (AttackTurnTarget.IsValid()
+        && AttackTurnMaxAngle > 0.f
+        && AttackTurnSpeed > 0.f)
+    {
+        World->GetTimerManager().SetTimer(
+            AttackTurnTimerHandle,
+            this,
+            &UWHMonsterMeleeAbility::UpdateAttackRotation,
+            0.016f,
+            true);
+    }
+
     HitTask->ReadyForActivation();
     MontageTask->ReadyForActivation();
+}
+
+void UWHMonsterMeleeAbility::EndAbility(
+    const FGameplayAbilitySpecHandle Handle,
+    const FGameplayAbilityActorInfo* ActorInfo,
+    const FGameplayAbilityActivationInfo ActivationInfo,
+    bool bReplicateEndAbility,
+    bool bWasCancelled)
+{
+    if (!IsEndAbilityValid(Handle, ActorInfo))
+    {
+        return;
+    }
+
+    // 종료가 보류되면 복원도 함께 보류
+    if (ScopeLockCount > 0)
+    {
+        Super::EndAbility(
+            Handle, ActorInfo, ActivationInfo,
+            bReplicateEndAbility, bWasCancelled);
+        return;
+    }
+    
+    // 공격 종료 시 회전 갱신 중지
+    if (UWorld* World = GetWorld())
+    {
+        World->GetTimerManager().ClearTimer(
+            AttackTurnTimerHandle);
+    }
+
+    AttackTurnTarget.Reset();
+    LastAttackTurnTime = 0.0;
+
+    if (bRotationLocked)
+    {
+        bRotationLocked = false;
+
+        // 공격 전 회전 설정 복원
+        if (AWHMonsterCharacterBase* Monster =
+            RotationLockedMonster.Get())
+        {
+            Monster->bUseControllerRotationYaw =
+                bSavedUseControllerRotationYaw;
+
+            if (UCharacterMovementComponent* Movement =
+                Monster->GetCharacterMovement())
+            {
+                Movement->bUseControllerDesiredRotation =
+                    bSavedUseControllerDesiredRotation;
+
+                Movement->bOrientRotationToMovement =
+                    bSavedOrientRotationToMovement;
+            }
+        }
+
+        RotationLockedMonster.Reset();
+    }
+
+    Super::EndAbility(
+        Handle, ActorInfo, ActivationInfo,
+        bReplicateEndAbility, bWasCancelled);
 }
 
 void UWHMonsterMeleeAbility::OnAttackCompleted()
@@ -284,4 +410,74 @@ void UWHMonsterMeleeAbility::OnMeleeHitEvent(
             *GetNameSafe(Monster),
             *GetNameSafe(TargetPawn));
     }
+}
+
+void UWHMonsterMeleeAbility::UpdateAttackRotation()
+{
+    AWHMonsterCharacterBase* Monster =
+        RotationLockedMonster.Get();
+    AActor* Target = AttackTurnTarget.Get();
+    UWorld* World = GetWorld();
+
+    if (!World)
+    {
+        return;
+    }
+
+    if (!IsActive() || !bRotationLocked
+        || !IsValid(Monster) || !IsValid(Target)
+        || !Monster->HasAuthority() || Monster->IsDead())
+    {
+        World->GetTimerManager().ClearTimer(
+            AttackTurnTimerHandle);
+        return;
+    }
+
+    // 실제 경과 시간으로 회전량 계산
+    const double CurrentTime = World->GetTimeSeconds();
+    const float DeltaTime = static_cast<float>(
+        FMath::Max(0.0, CurrentTime - LastAttackTurnTime));
+    LastAttackTurnTime = CurrentTime;
+
+    FVector ToTarget =
+        Target->GetActorLocation() - Monster->GetActorLocation();
+    ToTarget.Z = 0.f;
+
+    if (ToTarget.IsNearlyZero())
+    {
+        return;
+    }
+
+    const float MaxAngle =
+        FMath::Clamp(AttackTurnMaxAngle, 0.f, 180.f);
+
+    const float TargetYaw = ToTarget.Rotation().Yaw;
+
+    // 시작 방향을 기준으로 목표 각도 제한
+    const float DesiredOffset = FMath::Clamp(
+        FMath::FindDeltaAngleDegrees(AttackStartYaw, TargetYaw),
+        -MaxAngle,
+        MaxAngle);
+
+    FRotator Rotation = Monster->GetActorRotation();
+
+    const float CurrentOffset = FMath::Clamp(
+        FMath::FindDeltaAngleDegrees(
+            AttackStartYaw, static_cast<float>(Rotation.Yaw)),
+        -MaxAngle,
+        MaxAngle);
+
+    // 회전 속도만큼만 목표 방향으로 이동
+    const float MaxStep =
+        FMath::Max(0.f, AttackTurnSpeed) * DeltaTime;
+
+    const float NewOffset = CurrentOffset + FMath::Clamp(
+        DesiredOffset - CurrentOffset,
+        -MaxStep,
+        MaxStep);
+
+    Rotation.Yaw = FRotator::NormalizeAxis(
+        AttackStartYaw + NewOffset);
+
+    Monster->SetActorRotation(Rotation);
 }

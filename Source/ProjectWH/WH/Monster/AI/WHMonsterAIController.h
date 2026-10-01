@@ -33,8 +33,7 @@ protected:
 	
 	// 대상의 감지 상태가 바뀌면 호출
 	UFUNCTION()
-	void HandleTargetPerceptionUpdated(
-		AActor* Actor, FAIStimulus Stimulus);
+	void HandleTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);
 
 	// 시야·청각 등의 감지 담당
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Monster|AI")
@@ -56,11 +55,29 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Monster|AI")
 	bool bHasHeardLocation = false;
 	
+	// 마지막 위치를 기억한 타깃
+	TWeakObjectPtr<AActor> LastKnownTarget;
+
+	// 추적 가능한 동안 확인한 마지막 위치
+	FVector LastKnownTargetLocation = FVector::ZeroVector;
+
+	// 저장된 타깃 위치가 있는지
+	bool bHasLastKnownTargetLocation = false;
+	
 	// 이 몬스터가 실행할 행동 트리
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|AI")
 	TObjectPtr<UBehaviorTree> MonsterBehaviorTree;
 	
 	// 현재 보이는 플레이어 중 타깃 선택
 	void RefreshVisibleTarget();
+		
+	// 근접 타깃의 거리와 가림 여부 확인
+	bool CanKeepCloseTarget(AActor* TargetActor) const;
+
+	// 근접 유지 중에도 타깃 상태를 주기적으로 확인
+	FTimerHandle TargetRefreshTimerHandle;
+	
+	// 종료 시 타깃 갱신 타이머 정리
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	
 };
