@@ -13,6 +13,7 @@ class UImage;
 class UTextBlock;
 class URichTextBlock;
 class UWHItemInstanceStatsComponent;
+struct FWHRelicEntry;
 
 UCLASS(Abstract, Blueprintable)
 class PROJECTWH_API UWHItemTooltipWidget : public UUserWidget
@@ -23,6 +24,11 @@ public:
 	void SetItem(
 		UGridInventoryComponent* InInventory,
 		FGuid InInstanceId);
+	
+	bool SetRelic(
+	UGridInventoryComponent* InInventory,
+	const FWHRelicEntry& InEntry,
+	bool bInEquipped);
 
 protected:
 	virtual void NativeConstruct() override;
