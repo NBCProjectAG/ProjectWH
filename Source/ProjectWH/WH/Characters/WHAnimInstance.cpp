@@ -47,6 +47,9 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	bStartDone = FallTime > JumpStartDuration;
 	bLandInterrupt = LandTimer > LandDuration;
 
+	// 착지 모션은 선 자세 기준 가산이라 달리기 자세에 그대로 더하면 이미 접힌 무릎이 180도 가까이 꺾인다
+	LandAdditiveAlpha = 1.f - FMath::Clamp(Speed, 0.f, 1.f);
+
 	UpdateFootIK(DeltaSeconds, Character);
 }
 

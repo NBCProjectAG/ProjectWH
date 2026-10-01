@@ -64,6 +64,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
 	float LandVariant = 0.f;
 
+	/** 착지 상태 가산(Land 모션) 알파. 서 있으면 1, 달리기 속도면 0 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
+	float LandAdditiveAlpha = 1.f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
 	float JumpStartDuration = 0.3f;
 
