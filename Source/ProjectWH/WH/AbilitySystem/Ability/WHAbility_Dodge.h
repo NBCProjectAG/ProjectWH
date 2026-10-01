@@ -41,6 +41,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
 	TObjectPtr<UAnimMontage> DodgeMontage;
 
+	/** Montage used when dodging while standing still (e.g. back roll). Falls back to DodgeMontage if unset */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
+	TObjectPtr<UAnimMontage> IdleDodgeMontage;
+
+	/** Horizontal speed (cm/s) below which the character counts as standing still */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
+	float IdleSpeedThreshold = 10.0f;
+
 	/** Forward impulse applied during dodge */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
 	float DodgeImpulse = 1200.0f;
