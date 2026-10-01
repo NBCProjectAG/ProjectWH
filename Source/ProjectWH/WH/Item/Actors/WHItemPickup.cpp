@@ -13,13 +13,10 @@
 
 #include "WH/Item/Components/WHRelicComponent.h"
 #include "WH/Item/Data/WHItemDefinitionDataAsset.h"
-#include "WH/Item/Fragments/WHItemRelicEffectFragment.h"
+#include "WH/Item/Fragments/Relic/WHItemRelicEffectFragment.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 
-int32 AWHItemPickup::ReceiveItems_Implementation(
-	APawn* Pawn,
-	FName InDefinitionId,
-	int32 RequestedCount)
+int32 AWHItemPickup::ReceiveItems_Implementation(APawn* Pawn, FName InDefinitionId, int32 RequestedCount)
 {
 	if (!HasAuthority()
 		|| !bCanCollect
@@ -35,9 +32,7 @@ int32 AWHItemPickup::ReceiveItems_Implementation(
 	APlayerState* PlayerState = Pawn->GetPlayerState();
 
 	UGridInventoryComponent* Inventory =
-		IsValid(PlayerState)
-			? PlayerState->FindComponentByClass<UGridInventoryComponent>()
-			: nullptr;
+		IsValid(PlayerState)? PlayerState->FindComponentByClass<UGridInventoryComponent>()	: nullptr;
 
 	if (!Inventory || !Inventory->ItemDefinitions)
 	{
@@ -45,9 +40,7 @@ int32 AWHItemPickup::ReceiveItems_Implementation(
 	}
 
 	const FWHItemDefinitionRowStruct* ItemRow =
-		Inventory->ItemDefinitions->FindRow<FWHItemDefinitionRowStruct>(
-			InDefinitionId,
-			TEXT("PickupReceiveItems"));
+		Inventory->ItemDefinitions->FindRow<FWHItemDefinitionRowStruct>(InDefinitionId,	TEXT("PickupReceiveItems"));
 
 	if (!ItemRow)
 	{
@@ -55,16 +48,11 @@ int32 AWHItemPickup::ReceiveItems_Implementation(
 	}
 
 	// 프로젝트 아이템은 유효한 DA를 확인한 뒤 수집한다.
-	const UWHItemDefinitionDataAsset* Definition =
-		ItemRow->ItemDefinition.LoadSynchronous();
+	const UWHItemDefinitionDataAsset* Definition =	ItemRow->ItemDefinition.LoadSynchronous();
 
 	if (!Definition)
 	{
-		UE_LOG(
-			LogTemp,
-			Warning,
-			TEXT("[WHPickup] Item=%s Definition load failed."),
-			*InDefinitionId.ToString());
+		UE_LOG(	LogTemp,Warning,TEXT("[WHPickup] Item=%s Definition load failed."),	*InDefinitionId.ToString());
 
 		return 0;
 	}
@@ -85,10 +73,7 @@ int32 AWHItemPickup::ReceiveItems_Implementation(
 		// 소비 아이템 등 일반 아이템은 기존 획득 방식 유지.
 		if (ItemRow->EquipmentType == EGridEquipmentSlot::None)
 		{
-			return Super::ReceiveItems_Implementation(
-				Pawn,
-				InDefinitionId,
-				RequestedCount);
+			return Super::ReceiveItems_Implementation(	Pawn,InDefinitionId,RequestedCount);
 		}
 
 		UWHItemInstanceStatsComponent* InstanceStats =
@@ -211,16 +196,35 @@ int32 AWHItemPickup::ReceiveItems_Implementation(
 		return 0;
 	}
 
+	if (bRelicStatePrepared)
+	{
+		// 드롭한 유물은 한 개 단위로 기존 상태를 복원합니다.
+		if (Count != 1	|| RequestedCount != 1	|| PreparedRelic.DefinitionId != InDefinitionId)
+		{
+			UE_LOG(	LogTemp,Warning,TEXT("[WHRelicDrop] Pickup state mismatch. Item=%s"),*InDefinitionId.ToString());
+
+			return 0;
+		}
+
+		const FWHRelicEntry RelicData = PreparedRelic;
+
+		if (!RelicComponent->AddRelicWithState(RelicData))
+		{
+			// 획득 실패 시 픽업과 보관된 상태를 유지합니다.
+			return 0;
+		}
+
+		PreparedRelic = FWHRelicEntry();
+		bRelicStatePrepared = false;
+
+		// 부모 TryCollect가 수량을 차감하고 픽업을 제거합니다.
+		return 1;
+	}
+	
 	const int32 AddedCount =
 		RelicComponent->AddRelic(InDefinitionId, RequestedCount);
 
-	UE_LOG(
-		LogTemp,
-		Log,
-		TEXT("[WHPickup] Relic=%s Added=%d Requested=%d"),
-		*InDefinitionId.ToString(),
-		AddedCount,
-		RequestedCount);
+	UE_LOG(	LogTemp,Log,TEXT("[WHPickup] Relic=%s Added=%d Requested=%d"),	*InDefinitionId.ToString(),	AddedCount,	RequestedCount);
 
 	return AddedCount;
 }
@@ -263,12 +267,40 @@ bool AWHItemPickup::InitializeDroppedItem(
 	Count = InCount;
 
 	PreparedEquipment.Reset();
+	PreparedRelic = FWHRelicEntry();
+	bRelicStatePrepared = false;
 	bEquipmentStatsPrepared = EquipmentStats != nullptr;
 
 	if (EquipmentStats)
 	{
 		PreparedEquipment.Add(*EquipmentStats);
 	}
+
+	return true;
+}
+
+bool AWHItemPickup::InitializeDroppedRelic(
+	const FWHRelicEntry& InEntry)
+{
+	if (!InEntry.InstanceId.IsValid()
+		|| InEntry.DefinitionId.IsNone()
+		|| InEntry.RemainingActivations < INDEX_NONE
+		|| InEntry.RemainingActivations == 0)
+	{
+		return false;
+	}
+
+	if (!InitializeDroppedItem(
+		InEntry.DefinitionId,
+		1,
+		nullptr))
+	{
+		return false;
+	}
+
+	PreparedRelic = InEntry;
+	PreparedRelic.EquippedSlotIndex = INDEX_NONE;
+	bRelicStatePrepared = true;
 
 	return true;
 }

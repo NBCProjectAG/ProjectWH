@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "WHItemFragment.h"
+#include "../WHItemFragment.h"
 #include "WH/Item/Types/WHItemEffectSpecStruct.h"
 #include "WHItemRelicEffectFragment.generated.h"
 

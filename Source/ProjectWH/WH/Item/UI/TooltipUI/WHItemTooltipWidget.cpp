@@ -6,6 +6,8 @@
 #include "Components/TextBlock.h"
 #include "GameFramework/Actor.h"
 #include "Components/RichTextBlock.h"
+#include "Engine/DataTable.h"
+#include "Engine/Texture2D.h"
 
 #include "GridInventoryComponent.h"
 #include "GridInventoryItem.h"
@@ -16,6 +18,7 @@
 #include "WH/Item/Settings/WHItemPriceProjectSettings.h"
 #include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 #include "WH/Item/Types/WHItemRarityStyle.h"
+#include "WH/Item/Components/WHRelicComponent.h"
 
 namespace WHItemTooltip
 {
@@ -357,4 +360,121 @@ void UWHItemTooltipWidget::RefreshStatText()
 			Lines));
 
 	StatsText->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+bool UWHItemTooltipWidget::SetRelic(
+	UGridInventoryComponent* InInventory,
+	const FWHRelicEntry& InEntry,
+	bool bInEquipped)
+{
+	UnbindStatSources();
+
+	ObservedInventory = nullptr;
+	ObservedInstanceId = FGuid();
+
+	if (StatsText)
+	{
+		StatsText->SetText(FText::GetEmpty());
+		StatsText->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	if (!IsValid(InInventory)
+		|| !InInventory->ItemDefinitions
+		|| InEntry.DefinitionId.IsNone())
+	{
+		return false;
+	}
+
+	const FWHItemDefinitionRowStruct* ItemRow =
+		InInventory->ItemDefinitions
+			->FindRow<FWHItemDefinitionRowStruct>(
+				InEntry.DefinitionId,
+				TEXT("RelicTooltip"),
+				false);
+
+	if (!ItemRow)
+	{
+		return false;
+	}
+
+	FGridItemDefinition Definition;
+
+	const bool bResolved = InInventory->ResolveDefinition(
+		InEntry.DefinitionId,
+		Definition);
+
+	if (ItemIcon)
+	{
+		UTexture2D* IconTexture = bResolved
+			? Definition.Icon.LoadSynchronous()
+			: nullptr;
+
+		ItemIcon->SetBrushFromTexture(IconTexture);
+
+		ItemIcon->SetVisibility(
+			IconTexture
+			? ESlateVisibility::HitTestInvisible
+			: ESlateVisibility::Collapsed);
+	}
+
+	if (ItemNameText)
+	{
+		ItemNameText->SetText(
+			bResolved
+			? Definition.DisplayName
+			: FText::FromName(InEntry.DefinitionId));
+
+		ItemNameText->SetColorAndOpacity(
+			FSlateColor(
+				WHItemRarityStyle::GetBaseColor(ItemRow->Rarity)));
+	}
+
+	if (RarityText)
+	{
+		RarityText->SetText(
+			WHItemTooltip::GetRarityText(ItemRow->Rarity));
+	}
+
+	if (DescriptionText)
+	{
+		DescriptionText->SetText(ItemRow->Description);
+	}
+
+	if (SellPriceText)
+	{
+		const UWHItemPriceProjectSettings* PriceSettings =
+			GetDefault<UWHItemPriceProjectSettings>();
+
+		const UWHItemPriceRulesDataAsset* PriceRules =
+			PriceSettings
+			? PriceSettings->GetItemPriceRules()
+			: nullptr;
+
+		const int32 Price = PriceRules
+			? PriceRules->CalculateSellPrice(*ItemRow)
+			: 0;
+
+		SellPriceText->SetText(
+			Price > 0
+			? FText::Format(
+				FText::FromString(TEXT("판매가: {0}")),
+				FText::AsNumber(Price))
+			: FText::FromString(TEXT("판매 불가")));
+	}
+
+	if (QuantityText)
+	{
+		const FText StateText = FText::FromString(
+			bInEquipped ? TEXT("착용 중") : TEXT("보관 중"));
+
+		QuantityText->SetText(
+			InEntry.RemainingActivations >= 0
+			? FText::Format(
+				FText::FromString(TEXT("{0} / 남은 발동: {1}")),
+				StateText,
+				FText::AsNumber(InEntry.RemainingActivations))
+			: StateText);
+	}
+
+	return true;
 }
