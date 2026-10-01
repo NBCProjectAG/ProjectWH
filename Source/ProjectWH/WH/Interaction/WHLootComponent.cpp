@@ -10,6 +10,7 @@
 #include "TimerManager.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/WHGameState.h"
+#include "WH/Core/Message/WHMessageTags.h"
 #include "Engine/DataTable.h"
 #include "Misc/Crc.h"
 #include "Templates/UnrealTemplate.h"
@@ -47,6 +48,7 @@ void UWHLootComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 
 	DOREPLIFETIME(UWHLootComponent, bLootable);
 	DOREPLIFETIME(UWHLootComponent, FinishedLooters);
+	DOREPLIFETIME(UWHLootComponent, bAllLooted);
 }
 
 void UWHLootComponent::BeginPlay()
@@ -125,10 +127,7 @@ void UWHLootComponent::BecomeLootable()
 	bLootable = true;
 	GetOwner()->ForceNetUpdate();
 
-	if (AutoLootRadius <= 0.0f)
-	{
-		return;
-	}
+	// 자동 루팅을 안 해도(AutoLootRadius 0) 돌린다: 덜 가져간 사람이 나가거나 죽어서 전원 완료가 되는 경우를 여기서 잡는다
 	GetWorld()->GetTimerManager().SetTimer(AutoLootTimerHandle, this, &UWHLootComponent::TickAutoLoot, AutoLootCheckInterval, true);
 }
 
@@ -633,13 +632,16 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 		
 		FinishedLooters.Add(PS);
 		GetOwner()->ForceNetUpdate();
+
+		if (AreAllPlayersFinished())
+		{
+			MarkAllLooted();
+		}
 	}
 }
 
 void UWHLootComponent::TickAutoLoot()
 {
-	bool bAllFinished = true;
-
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		const APlayerController* PC = It->Get();
@@ -649,18 +651,68 @@ void UWHLootComponent::TickAutoLoot()
 		{
 			continue;
 		}
-		bAllFinished = false;
 
 		const float Dist = FVector::Dist(Pawn->GetActorLocation(), GetOwner()->GetActorLocation()) - GetOwner()->GetSimpleCollisionRadius();
-		if (PS->IsAutoLootEnabled() && !IsActorDead(Pawn) && Dist <= AutoLootRadius)
+		if (AutoLootRadius > 0.0f && PS->IsAutoLootEnabled() && !IsActorDead(Pawn) && Dist <= AutoLootRadius)
 		{
 			Loot(Pawn, true);
 		}
 	}
 
-	// 지금 접속한 전원이 다 가져갔으면 더 볼 필요 없다
-	if (bAllFinished)
+	// 지금 접속해서 살아 있는 전원이 다 가져갔으면 더 볼 필요 없다 (덜 가져간 사람이 나가거나 죽어서 끝난 경우도 여기서 잡힌다)
+	if (AreAllPlayersFinished())
 	{
 		GetWorld()->GetTimerManager().ClearTimer(AutoLootTimerHandle);
+		MarkAllLooted();
 	}
+}
+
+bool UWHLootComponent::AreAllPlayersFinished() const
+{
+	bool bAnyPlayer = false;
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* PC = It->Get();
+		const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+		const AWHPlayerState* PS = PC ? PC->GetPlayerState<AWHPlayerState>() : nullptr;
+		// 죽은 플레이어는 기다리지 않는다 (부활해도 이미 끝난 시체는 못 가져감)
+		if (!Pawn || !PS || IsActorDead(Pawn))
+		{
+			continue;
+		}
+		if (!FinishedLooters.Contains(PS))
+		{
+			return false;
+		}
+		bAnyPlayer = true;
+	}
+
+	return bAnyPlayer;
+}
+
+void UWHLootComponent::MarkAllLooted()
+{
+	if (bAllLooted)
+	{
+		return;
+	}
+	bAllLooted = true;
+	GetOwner()->ForceNetUpdate();
+
+	// OnRep은 서버에서 안 불리므로 직접 호출 (몬스터 bIsDead와 같은 방식)
+	OnRep_AllLooted();
+}
+
+void UWHLootComponent::OnRep_AllLooted()
+{
+	if (!bAllLooted)
+	{
+		return;
+	}
+
+	// GMR은 머신 로컬이라 OnRep(클라)과 MarkAllLooted(서버) 양쪽에서 발행된다
+	FWHLootAllLootedMessageStruct Message;
+	Message.LootOwner = GetOwner();
+	WHMessageTags::Broadcast(this, WHMessageTags::Loot_AllLooted, Message);
 }
