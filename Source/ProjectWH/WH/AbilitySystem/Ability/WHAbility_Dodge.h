@@ -49,6 +49,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
 	float IdleSpeedThreshold = 10.0f;
 
+	/** Time (s) into the moving dodge montage after which held movement input exits into locomotion */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
+	float RunExitStartTime = 0.75f;
+
+	/** Blend-out time (s) used when exiting the dodge into locomotion */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
+	float RunExitBlendTime = 0.25f;
+
 	/** Forward impulse applied during dodge */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
 	float DodgeImpulse = 1200.0f;
@@ -74,4 +82,9 @@ protected:
 
 	/** Triggered when perfect dodge conditions are met */
 	virtual void ApplyPerfectDodgeReward();
+
+	/** Locally controlled only: ends the dodge early into locomotion while movement input is held */
+	void CheckRunExit();
+
+	FTimerHandle RunExitTimerHandle;
 };
