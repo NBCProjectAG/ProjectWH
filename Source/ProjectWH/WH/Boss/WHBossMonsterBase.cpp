@@ -1,15 +1,27 @@
 #include "WHBossMonsterBase.h"
 
 #include "AbilitySystemComponent.h"
+#include "GameplayAbilitySpec.h"
+
 #include "GameFramework/CharacterMovementComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "WH/Boss/Ability/WHGA_BossCharge.h"
 
 AWHBossMonsterBase::AWHBossMonsterBase()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	
+	// 서버의 보스 이동을 클라이언트에 복제
+	bReplicates = true;
+	SetReplicateMovement(true);
+	
 	AbilitySystemComponent = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
+	AbilitySystemComponent->SetIsReplicated(true);
+	AbilitySystemComponent->SetReplicationMode(EGameplayEffectReplicationMode::Minimal);
+	
 	AttributeSet = CreateDefaultSubobject<UWHCharacterAttributeSet>(TEXT("AttributeSet"));
+	
+	BossChargeAbilityClass = UWHGA_BossCharge::StaticClass();
 }
 
 UAbilitySystemComponent* AWHBossMonsterBase::GetAbilitySystemComponent() const
@@ -21,12 +33,12 @@ void AWHBossMonsterBase::BeginPlay()
 {
 	Super::BeginPlay();
 	
-	if (IsValid(AbilitySystemComponent) == false)
+	/*if (IsValid(AbilitySystemComponent) == false)
 	{
 		return;
 	}
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
-	InitializeBossStats();
+	InitializeBossStats();*/
 }
 
 void AWHBossMonsterBase::PossessedBy(AController* NewController)
@@ -39,6 +51,26 @@ void AWHBossMonsterBase::PossessedBy(AController* NewController)
 	}
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
 	InitializeBossStats();
+	GiveBossAbilities();
+}
+
+void AWHBossMonsterBase::GiveBossAbilities()
+{
+	if (HasAuthority() == false) return;
+	if (IsValid(AbilitySystemComponent) == false) return;
+	if (IsValid(BossChargeAbilityClass) == false) return;
+
+	// 재빙의 시 중복 부여 방지
+	if (AbilitySystemComponent->FindAbilitySpecFromClass(BossChargeAbilityClass))
+	{
+		return;
+	}
+
+	AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(
+			BossChargeAbilityClass,
+			1,
+			INDEX_NONE,
+			this));
 }
 
 void AWHBossMonsterBase::InitializeBossStats()

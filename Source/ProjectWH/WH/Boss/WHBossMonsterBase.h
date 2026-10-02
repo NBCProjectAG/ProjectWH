@@ -9,6 +9,7 @@ class UBehaviorTree;
 class AWHBossArena;
 class UWHCharacterAttributeSet;
 class UGameplayEffect;
+class UWHGA_BossCharge;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FWHBossHealthChanged, float, Health, float, MaxHealth);
 
@@ -38,6 +39,10 @@ protected:
 	TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss|GAS")
 	TObjectPtr<UWHCharacterAttributeSet> AttributeSet;
+	UPROPERTY(EditDefaultsOnly, Category = "Boss|GAS")
+	TSubclassOf<UWHGA_BossCharge> BossChargeAbilityClass;
+
+	void GiveBossAbilities();
 	
 	/**  Stats  **/
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss|Stats", meta = (ClampMin = "1.0"))
