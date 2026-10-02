@@ -5,7 +5,9 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
+#include "WH/AbilitySystem/Component/WHAugmentComponent.h"
 #include "WH/AbilitySystem/Component/WHAugmentTypes.h"
+#include "WH/Characters/WHCharacter.h"
 #include "WH/Core/Message/WHMessageTags.h"
 
 void UWHAugmentPresenter::Initialize(UWHAugmentSelectionWidget* InView,
@@ -22,12 +24,14 @@ void UWHAugmentPresenter::Initialize(UWHAugmentSelectionWidget* InView,
     {
         OfferListener = UGameplayMessageSubsystem::Get(InController).RegisterListener(
             WHMessageTags::Augment_OfferReceived, this, &ThisClass::HandleOffer);
-    }
+        ElementListener = UGameplayMessageSubsystem::Get(InController).RegisterListener(
+            WHMessageTags::Augment_ElementSelectionPrompted, this, &ThisClass::HandleElementPrompt);    }
 }
 
 void UWHAugmentPresenter::Shutdown()
 {
     OfferListener.Unregister();
+    ElementListener.Unregister();
     if (UWorld* World = BoundWorld.Get()) World->GetTimerManager().ClearTimer(ExpirationTimer);
     if (APlayerController* PC = Controller.Get())
     {
@@ -50,15 +54,74 @@ void UWHAugmentPresenter::ClearOffer()
 {
     if (UWorld* World = BoundWorld.Get()) World->GetTimerManager().ClearTimer(ExpirationTimer);
     EndServerTime = -1.f;
+    CardNodeIDs.Reset();
+    CardElements.Reset();
+    bElementMode = false;
     if (UWHAugmentSelectionWidget* Widget = View.Get()) Widget->ResetCards();
+}
+
+bool UWHAugmentPresenter::IsForLocalPawn(const FWHAugmentOfferMessageStruct& Message) const
+{
+    const APlayerController* PC = Controller.Get();
+    return PC && PC->IsLocalController() && View.IsValid() &&
+        IsValid(Message.Owner.Get()) && Message.Owner.Get() == PC->GetPawn();
+}
+
+void UWHAugmentPresenter::HandleElementPrompt(FGameplayTag Channel, const FWHAugmentOfferMessageStruct& Message)
+{
+    if (!IsForLocalPawn(Message)) return;
+
+    ClearOffer();
+    bElementMode = true;
+    const UDataTable* Table = DisplayTable.Get();
+    const EWHElementType Elements[] = { EWHElementType::Fire, EWHElementType::Ice, EWHElementType::Lightning };
+    const FText ElementNames[] = {
+        NSLOCTEXT("WHAugment", "ElementFire", "화염"),
+        NSLOCTEXT("WHAugment", "ElementIce", "얼음"),
+        NSLOCTEXT("WHAugment", "ElementLightning", "번개") };
+    for (const EWHElementType Element : Elements)
+    {
+        // Card text comes from the two T1 rows this element auto-applies (see Server_SelectStartingElement).
+        const FString ElementName = StaticEnum<EWHElementType>()->GetNameStringByValue(static_cast<int64>(Element));
+        const FWHAugmentNodeRow* Skill1Row = Table ? Table->FindRow<FWHAugmentNodeRow>(
+            *FString::Printf(TEXT("Skill1_%sAmplify_T1"), *ElementName), TEXT("Augment UI"), false) : nullptr;
+        const FWHAugmentNodeRow* Skill2Row = Table ? Table->FindRow<FWHAugmentNodeRow>(
+            *FString::Printf(TEXT("Skill2_%sPersistent_T1"), *ElementName), TEXT("Augment UI"), false) : nullptr;
+        const FText Description = FText::Format(INVTEXT("{0}\n{1}"),
+            Skill1Row ? Skill1Row->DisplayName : FText::GetEmpty(), Skill2Row ? Skill2Row->DisplayName : FText::GetEmpty());
+
+        View->ShowCard(CardElements.Num(), ElementNames[CardElements.Num()], Description);
+        CardElements.Add(Element);
+    }
+}
+
+void UWHAugmentPresenter::HandleCardClicked(int32 CardIndex)
+{
+    APlayerController* PC = Controller.Get();
+    if (!PC) return;
+
+    if (bElementMode)
+    {
+        const AWHCharacter* Character = Cast<AWHCharacter>(PC->GetPawn());
+        UWHAugmentComponent* AugmentComponent = Character ? Character->GetAugmentComponent() : nullptr;
+        if (!AugmentComponent || !CardElements.IsValidIndex(CardIndex)) return;
+        AugmentComponent->RequestSelectStartingElement(CardElements[CardIndex]);
+    }
+    else
+    {
+        if (!CardNodeIDs.IsValidIndex(CardIndex)) return;
+        // UWHAugmentComponent listens on this channel and relays the pick to the server.
+        FWHAugmentSelectedMessage Message;
+        Message.NodeID = CardNodeIDs[CardIndex];
+        WHMessageTags::Broadcast(PC, WHMessageTags::Augment_Selected, Message);
+    }
+    ClearOffer();
 }
 
 void UWHAugmentPresenter::HandleOffer(FGameplayTag Channel, const FWHAugmentOfferMessageStruct& Message)
 {
-    APlayerController* PC = Controller.Get();
+    if (!IsForLocalPawn(Message)) return;
     UWHAugmentSelectionWidget* Widget = View.Get();
-    if (!PC || !PC->IsLocalController() || !Widget ||
-        !IsValid(Message.Owner.Get()) || Message.Owner.Get() != PC->GetPawn()) return;
 
     ClearOffer();
     UDataTable* Table = DisplayTable.Get();
@@ -80,6 +143,7 @@ void UWHAugmentPresenter::HandleOffer(FGameplayTag Channel, const FWHAugmentOffe
         }
         Widget->ShowCard(CardIndex++, Row->DisplayName.IsEmpty() ? FText::FromName(NodeID) : Row->DisplayName,
             Row->Description);
+        CardNodeIDs.Add(NodeID);
     }
 
     EndServerTime = Message.SelectEndTimeSeconds;

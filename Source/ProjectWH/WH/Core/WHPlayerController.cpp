@@ -11,6 +11,7 @@
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
 #include "WH/UI/InGame/WHInGameHUDWidget.h"
+#include "WH/UI/InGame/WHRunResultWidget.h"
 #include "WH/UI/Party/WHPartyBoardWidget.h"
 #include "WH/Record/WHRecordSubsystem.h"
 #include "WH/Core/Message/WHMessageTags.h"
@@ -26,6 +27,13 @@ AWHPlayerController::AWHPlayerController()
 	if (HUDClass.Succeeded())
 	{
 		InGameHUDWidgetClass = HUDClass.Class;
+	}
+
+	static ConstructorHelpers::FClassFinder<UWHRunResultWidget> RunResultClass(
+		TEXT("/Game/WH/UI/InGameUI/WBP_WHRunResult"));
+	if (RunResultClass.Succeeded())
+	{
+		RunResultWidgetClass = RunResultClass.Class;
 	}
 }
 
@@ -166,6 +174,16 @@ void AWHPlayerController::Client_ReceiveRunResult_Implementation(const FWHRunRes
 	if (UWHRecordSubsystem* Records = UWHRecordSubsystem::Get(this))
 	{
 		Records->HandleRunResult(Result);
+	}
+
+	if (RunResultWidgetClass && !RunResultWidget)
+	{
+		RunResultWidget = CreateWidget<UWHRunResultWidget>(this, RunResultWidgetClass);
+		if (RunResultWidget)
+		{
+			RunResultWidget->AddToViewport(30);
+			RunResultWidget->SetOutcome(Result.Outcome);
+		}
 	}
 }
 

@@ -11,6 +11,7 @@ class ALevelSequenceActor;
 class ULevelSequencePlayer;
 class UWHInGameHUDWidget;
 class UWHPartyBoardWidget;
+class UWHRunResultWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnMapVisibilityChangedDelegate, bool, bVisible);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnBonfireCutsceneDelegate, EWHBonfireCutsceneType, Type);
@@ -128,6 +129,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|UI")
 	TSubclassOf<UWHInGameHUDWidget> InGameHUDWidgetClass;
 
+	/** 런 종료 화면 (결과 + 허브로) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|UI")
+	TSubclassOf<UWHRunResultWidget> RunResultWidgetClass;
+
 private:
     // Local presentation of replicated/predicted GAS cooldown state.
     void RefreshHUDGameplayState();
@@ -138,6 +143,9 @@ private:
 
 	/** 열려 있는 파티 창 (중복 방지) */
 	TWeakObjectPtr<UWHPartyBoardWidget> PartyBoardWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWHRunResultWidget> RunResultWidget;
 
 	void PlayCutscene(EWHBonfireCutsceneType Type, ULevelSequence* Sequence, const FTransform& Origin);
 
