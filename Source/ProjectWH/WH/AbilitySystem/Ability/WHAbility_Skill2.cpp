@@ -34,12 +34,8 @@ void UWHAbility_Skill2::ActivateAbility(
 	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::ActivateAbility: ENTER (TargetActorClass=%s, FieldClass=%s)"),
 		*GetNameSafe(TargetActorClass.Get()), *GetNameSafe(FieldClass.Get()));
 
-	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
-	{
-		UE_LOG(LogProjectWHGAS, Warning, TEXT("Skill2::ActivateAbility: CommitAbility FAILED (cost/cooldown blocked)"));
-		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
-		return;
-	}
+	// Cost/cooldown are committed on confirm (OnFieldTargetDataReady), not here, so the cooldown (and its
+	// HUD mask) starts when the spot is locked in. CanActivateAbility already checked both before we got here.
 
 	UWorld* World = GetWorld();
 	if (!World || !TargetActorClass)
@@ -78,6 +74,13 @@ void UWHAbility_Skill2::OnFieldTargetDataReady(const FGameplayAbilityTargetDataH
 {
 	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::OnFieldTargetDataReady: ENTER (HasAuthority=%d, TargetDataCount=%d)"),
 		HasAuthority(&CurrentActivationInfo), Data.Num());
+
+	if (!CommitAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo))
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("Skill2::OnFieldTargetDataReady: CommitAbility FAILED (cost/cooldown blocked)"));
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+		return;
+	}
 
 	if (HasAuthority(&CurrentActivationInfo))
 	{
