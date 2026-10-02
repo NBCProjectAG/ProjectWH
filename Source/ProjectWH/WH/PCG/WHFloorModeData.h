@@ -66,7 +66,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Content")
 	TObjectPtr<UDungeonContentSet> TrapSet;
 
-	/** 콘텐츠 구역 하나에 무언가 나올 확률 (몬스터/보물/함정) */
+	/** 보물/함정 구역 하나에 무언가 나올 확률. 몬스터 구역은 Min/Max Spawn Count 사용 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Content", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float LocalContentSpawnChance = 0.5f;
 

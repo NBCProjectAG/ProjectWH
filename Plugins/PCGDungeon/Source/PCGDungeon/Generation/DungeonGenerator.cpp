@@ -622,16 +622,22 @@ void ADungeonGenerator::DespawnContentActor_Implementation(AActor* ContentActor)
 
 bool ADungeonGenerator::FindSpawnPointInZone(const UDungeonContentZoneComponent* Zone, FVector& OutPoint) const
 {
-	const FVector Extent = Zone->GetScaledBoxExtent();
+	const FVector Extent = Zone->GetUnscaledBoxExtent();
 	const FTransform& ZoneTransform = Zone->GetComponentTransform();
 
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(DungeonContentSpawn), false);
 	const FCollisionShape Clearance = FCollisionShape::MakeSphere(ContentClearanceRadius);
 
-	// A room's floor is its local Z=0 (see the room authoring guide). A hit well above that is the top
-	// of a prop/pillar, not floor.
+	// By default only the room's Z=0 floor is valid. Explicitly raised zones can use a platform
+	// inside (or just below) their vertical bounds without accepting the lower room floor.
 	constexpr float MaxFloorHeightOffset = 30.f;
 	const float RoomFloorZ = Zone->GetOwner()->GetActorLocation().Z;
+	const float MinFloorZ = Zone->bAllowElevatedFloor
+		? Zone->Bounds.Origin.Z - Zone->Bounds.BoxExtent.Z - MaxFloorHeightOffset
+		: RoomFloorZ - MaxFloorHeightOffset;
+	const float MaxFloorZ = Zone->bAllowElevatedFloor
+		? Zone->Bounds.Origin.Z + Zone->Bounds.BoxExtent.Z + MaxFloorHeightOffset
+		: RoomFloorZ + MaxFloorHeightOffset;
 
 	// Only X/Y are random: the point is dropped onto whatever floor is below it, so a tall zone can't
 	// float content in mid-air or bury it. Anything that blocks pawns at that spot (walls, props,
@@ -640,11 +646,12 @@ bool ADungeonGenerator::FindSpawnPointInZone(const UDungeonContentZoneComponent*
 	{
 		const FVector Local(RandomStream.FRandRange(-Extent.X, Extent.X), RandomStream.FRandRange(-Extent.Y, Extent.Y), 0.f);
 		const FVector Top = ZoneTransform.TransformPosition(Local + FVector(0.f, 0.f, Extent.Z));
-		const FVector Bottom = ZoneTransform.TransformPosition(Local - FVector(0.f, 0.f, Extent.Z + ContentFloorSearchDepth));
+		const FVector Bottom = ZoneTransform.TransformPosition(Local - FVector(0.f, 0.f, Extent.Z))
+			- FVector(0.f, 0.f, ContentFloorSearchDepth);
 
 		FHitResult FloorHit;
 		if (!GetWorld()->LineTraceSingleByChannel(FloorHit, Top, Bottom, ECC_Visibility, QueryParams)
-			|| FMath::Abs(FloorHit.ImpactPoint.Z - RoomFloorZ) > MaxFloorHeightOffset)
+			|| FloorHit.ImpactPoint.Z < MinFloorZ || FloorHit.ImpactPoint.Z > MaxFloorZ)
 		{
 			continue;
 		}
@@ -703,11 +710,42 @@ void ADungeonGenerator::PopulateRoomContentForCategory(ADungeonRoomBase* Room, E
 {
 	if (!ContentSet || ContentSet->Entries.Num() == 0)
 	{
+		if (Category == EDungeonContentCategoryType::Monster && Room->GetContentZones(Category).ContainsByPredicate([](const UDungeonContentZoneComponent* Zone)
+		{
+			return Zone->MaxSpawnCount > 0;
+		}))
+		{
+			UE_LOG(LogDungeonGeneration, Warning, TEXT("Monster zones on %s cannot spawn: MonsterSet is missing or empty"), *GetNameSafe(Room));
+		}
 		return;
 	}
 
 	for (UDungeonContentZoneComponent* Zone : Room->GetContentZones(Category))
 	{
+		if (Category == EDungeonContentCategoryType::Monster)
+		{
+			const int32 MinCount = FMath::Max(0, Zone->MinSpawnCount);
+			const int32 MaxCount = FMath::Max(MinCount, Zone->MaxSpawnCount);
+			const int32 TargetCount = RandomStream.RandRange(MinCount, MaxCount);
+			int32 SpawnedCount = 0;
+			// Give a failed placement another chance at a different point before accepting a shortfall.
+			const int32 MaxSpawnAttempts = TargetCount + FMath::Max(1, MaxContentPlacementAttempts);
+			for (int32 Attempt = 0; Attempt < MaxSpawnAttempts && SpawnedCount < TargetCount; ++Attempt)
+			{
+				const TSubclassOf<AActor> ContentClass = ContentSet->PickRandomContentClass(RandomStream);
+				if (ContentClass && SpawnContentInZone(Zone, Category, ContentClass))
+				{
+					++SpawnedCount;
+				}
+			}
+			if (SpawnedCount < TargetCount)
+			{
+				UE_LOG(LogDungeonGeneration, Warning, TEXT("Monster zone %s on %s spawned %d/%d target monsters (minimum %d); check its floor, free space, and MonsterSet"),
+					*Zone->GetName(), *GetNameSafe(Room), SpawnedCount, TargetCount, MinCount);
+			}
+			continue;
+		}
+
 		if (RandomStream.FRand() > Layout.LocalContentSpawnChance)
 		{
 			continue;

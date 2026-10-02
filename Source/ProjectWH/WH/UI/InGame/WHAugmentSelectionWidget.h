@@ -10,7 +10,7 @@ class USizeBox;
 class UDataTable;
 class UWHAugmentPresenter;
 
-/** View: renders the three offered cards. Selection is not enabled in this display milestone. */
+/** View: renders the three offered cards (augment offer or starting element) and forwards clicks to the presenter. */
 UCLASS()
 class PROJECTWH_API UWHAugmentSelectionWidget : public UUserWidget
 {
@@ -22,6 +22,7 @@ public:
     void ShowCard(int32 Index, const FText& Name, const FText& Description);
 
 protected:
+    virtual void NativeOnInitialized() override;
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
 
@@ -55,6 +56,19 @@ protected:
     TObjectPtr<UTextBlock> AugmentDescription_2;
 
 private:
+    UFUNCTION()
+    void HandleSelect0();
+    UFUNCTION()
+    void HandleSelect1();
+    UFUNCTION()
+    void HandleSelect2();
+
+    void CaptureInput();
+    void ReleaseInput();
+
     UPROPERTY(Transient)
     TObjectPtr<UWHAugmentPresenter> Presenter;
+
+    // Only restore game input if this widget was the one that showed the cursor.
+    bool bOwnsInputMode = false;
 };

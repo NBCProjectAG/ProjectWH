@@ -21,4 +21,15 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
 	EDungeonContentCategoryType Category = EDungeonContentCategoryType::Monster;
+
+	// Use the height of this box to accept a raised platform instead of requiring the room's Z=0 floor.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Placement")
+	bool bAllowElevatedFloor = false;
+
+	// Roll a count in this range when the room is placed. Zero allows an empty zone.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Monster", meta = (ClampMin = "0", EditCondition = "Category == EDungeonContentCategoryType::Monster", EditConditionHides))
+	int32 MinSpawnCount = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Monster", meta = (ClampMin = "0", EditCondition = "Category == EDungeonContentCategoryType::Monster", EditConditionHides))
+	int32 MaxSpawnCount = 1;
 };
