@@ -77,6 +77,30 @@ void UWHQuickSlotMenuEntryWidget::NativeDestruct()
 
 void UWHQuickSlotMenuEntryWidget::RefreshEntry()
 {
+    APlayerController* OwningPC = GetOwningPlayer();
+
+    UGridInventoryComponent* ResolvedInventory =
+        OwningPC && OwningPC->PlayerState
+        ? OwningPC->PlayerState->FindComponentByClass<UGridInventoryComponent>()
+        : nullptr;
+
+    if (InventoryComponent != ResolvedInventory)
+    {
+        if (InventoryComponent)
+        {
+            InventoryComponent->OnInventoryChanged.RemoveDynamic(
+                this, &ThisClass::RefreshEntry);
+        }
+
+        InventoryComponent = ResolvedInventory;
+    }
+
+    if (InventoryComponent)
+    {
+        InventoryComponent->OnInventoryChanged.AddUniqueDynamic(
+            this, &ThisClass::RefreshEntry);
+    }
+    
     if (SlotNumberText)
     {
         SlotNumberText->SetText(FText::AsNumber(EntryIndex + 1));

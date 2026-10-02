@@ -195,42 +195,69 @@ bool UWHQuickSlotRegisterSlotWidget::NativeOnDrop(const FGeometry& Geometry, con
 {
 	UGridInventoryDrag* Drag = Cast<UGridInventoryDrag>(Operation);
 
-	if (!Drag || !QuickSlots)
+	if (!Drag)
 	{
 		return Super::NativeOnDrop(Geometry, Event, Operation);
 	}
 
+	UE_LOG(LogTemp, Log, TEXT("[WHQuickSlot] Drop entered. Index=%d"), RegistrationIndex);
+
 	APlayerController* PC = GetOwningPlayer();
 
-	UGridInventoryComponent* Inventory =
-		PC && PC->PlayerState
-		? PC->PlayerState->FindComponentByClass<UGridInventoryComponent>()
-		: nullptr;
+	UWHQuickSlotComponent* CurrentQuickSlots =
+		PC ? PC->FindComponentByClass<UWHQuickSlotComponent>() : nullptr;
 
-	// 자기 인벤토리에서 가져온 아이템만 등록한다.
-	if (!InventoryComponent || Drag->Inventory != InventoryComponent)
+	UGridInventoryComponent* CurrentInventory =
+		PC && PC->PlayerState ? PC->PlayerState->FindComponentByClass<UGridInventoryComponent>() : nullptr;
+
+	if (!PC || !PC->IsLocalController()
+		|| !CurrentQuickSlots || !CurrentInventory)
 	{
-		return false;
+		UE_LOG(LogTemp, Warning, TEXT("[WHQuickSlot] Drop rejected: owner or components not ready."));
+		return true;
 	}
+
+	if (Drag->Inventory != CurrentInventory)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHQuickSlot] Drop rejected: different inventory."));
+		return true;
+	}
+
+	// 생성 시점에 준비되지 않았던 참조를 드롭 시점에 갱신합니다.
+	if (QuickSlots != CurrentQuickSlots)
+	{
+		if (QuickSlots)
+		{
+			QuickSlots->OnQuickSlotChanged.RemoveDynamic(this, &ThisClass::RefreshSlot);
+		}
+
+		QuickSlots = CurrentQuickSlots;
+		QuickSlots->OnQuickSlotChanged.AddUniqueDynamic(this, &ThisClass::RefreshSlot);
+	}
+
+	InventoryComponent = CurrentInventory;
 
 	FGridInventorySlot InventoryEntry;
 
-	if (!Inventory->GetSlot(Drag->InstanceId, InventoryEntry)
+	if (!CurrentInventory->GetSlot(Drag->InstanceId, InventoryEntry)
 		|| !InventoryEntry.Item)
 	{
-		return false;
+		UE_LOG(LogTemp, Warning, TEXT("[WHQuickSlot] Drop rejected: item not found."));
+		return true;
 	}
 
-	const bool bRegistered = QuickSlots->RegisterItem(
-		RegistrationIndex,
-		InventoryEntry.Item->GetDefinitionId());
+	const FName ItemId = InventoryEntry.Item->GetDefinitionId();
+	const bool bRegistered = QuickSlots->RegisterItem(RegistrationIndex, ItemId);
 
 	UE_LOG(LogTemp, Log,
-		TEXT("[WHQuickSlot] Register Index=%d Success=%s"),
+		TEXT("[WHQuickSlot] Register Index=%d Item=%s Success=%s"),
 		RegistrationIndex,
+		*ItemId.ToString(),
 		bRegistered ? TEXT("true") : TEXT("false"));
 
-	// 이 등록 칸에 떨어뜨린 동작을 여기서 끝낸다.
+	RefreshSlot();
+
+	// 등록 실패도 여기서 처리하여 바닥 버리기로 이어지지 않게 합니다.
 	return true;
 }
 
@@ -238,8 +265,7 @@ FReply UWHQuickSlotRegisterSlotWidget::NativeOnMouseButtonDown(
 	const FGeometry& Geometry,
 	const FPointerEvent& Event)
 {
-	if (Event.GetEffectingButton() == EKeys::RightMouseButton
-		&& QuickSlots)
+	if (Event.GetEffectingButton() == EKeys::RightMouseButton && QuickSlots)
 	{
 		QuickSlots->RegisterItem(RegistrationIndex, NAME_None);
 		return FReply::Handled();

@@ -19,6 +19,9 @@
 #include "WH/Item/UI/RelicUI/WHRelicDragDropOperation.h"
 #include "WH/Item/UI/TooltipUI/WHItemTooltipWidget.h"
 
+#include "Engine/DataTable.h"
+#include "WH/Item/Types/WHItemDefinitionRowStruct.h"
+
 void UWHRelicEntryWidget::SetRelicEntry(
 	const FWHRelicEntry& InEntry,
 	UGridInventoryComponent* InInventoryComponent)
@@ -141,6 +144,120 @@ FReply UWHRelicEntryWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry,
 	}
 
 	return Super::NativeOnMouseButtonDown( InGeometry, InMouseEvent);
+}
+
+FReply UWHRelicEntryWidget::NativeOnMouseButtonDoubleClick(
+	const FGeometry& InGeometry,
+	const FPointerEvent& InMouseEvent)
+{
+	if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	{
+		return Super::NativeOnMouseButtonDoubleClick(
+			InGeometry, InMouseEvent);
+	}
+
+	if (!IsValid(RelicComponent) || !RelicInstanceId.IsValid())
+	{
+		return Super::NativeOnMouseButtonDoubleClick(
+			InGeometry, InMouseEvent);
+	}
+
+	// 서버 응답으로 UI가 갱신될 수 있으므로 ID를 먼저 복사합니다.
+	const FGuid ClickedInstanceId = RelicInstanceId;
+
+	FWHRelicEntry CurrentEntry;
+	if (!RelicComponent->FindRelic(ClickedInstanceId, CurrentEntry))
+	{
+		return FReply::Handled();
+	}
+
+	SetToolTip(nullptr);
+
+	// 착용 중인 유물을 더블클릭하면 해제합니다.
+	if (RelicComponent->IsRelicEquipped(ClickedInstanceId))
+	{
+		UE_LOG(LogTemp, Log,
+			TEXT("[WHRelicUI] DoubleClick Unequip Item=%s Instance=%s"),
+			*CurrentEntry.DefinitionId.ToString(),
+			*ClickedInstanceId.ToString());
+
+		RelicComponent->ServerUnequipRelic(ClickedInstanceId);
+		return FReply::Handled();
+	}
+
+	AActor* RelicOwner = RelicComponent->GetOwner();
+	UGridInventoryComponent* OwnedInventory = IsValid(RelicOwner)
+		? RelicOwner->FindComponentByClass<UGridInventoryComponent>()
+		: nullptr;
+
+	const FWHItemDefinitionRowStruct* ItemRow =
+		IsValid(OwnedInventory) && OwnedInventory->ItemDefinitions
+		? OwnedInventory->ItemDefinitions
+			->FindRow<FWHItemDefinitionRowStruct>(
+				CurrentEntry.DefinitionId,
+				TEXT("RelicDoubleClick"),
+				false)
+		: nullptr;
+
+	if (!ItemRow)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("[WHRelicUI] DoubleClick item definition missing. Item=%s"),
+			*CurrentEntry.DefinitionId.ToString());
+
+		return FReply::Handled();
+	}
+
+	const bool bUnlockRelic =
+		ItemRow->RelicSettings.bUnlockBonusSlotOnEquip
+		|| ItemRow->RelicSettings.EquipmentSlotUnlock
+			!= EWHRelicEquipmentUnlockType::None;
+
+	// 해금 유물은 빈 착용칸이 없어도 사용할 수 있습니다.
+	// 서버가 해금 여부를 검사하고 성공한 경우에만 소비합니다.
+	if (bUnlockRelic)
+	{
+		UE_LOG(LogTemp, Log,
+			TEXT("[WHRelicUI] DoubleClick Unlock Item=%s Instance=%s"),
+			*CurrentEntry.DefinitionId.ToString(),
+			*ClickedInstanceId.ToString());
+
+		RelicComponent->ServerEquipRelic(ClickedInstanceId, 0);
+		return FReply::Handled();
+	}
+
+	// 일반 유물은 열려 있는 첫 번째 빈 칸에 착용합니다.
+	const int32 AvailableSlotCount =
+		RelicComponent->GetRelicEquipSlotCount();
+
+	for (int32 SlotIndex = 0;
+		SlotIndex < AvailableSlotCount;
+		++SlotIndex)
+	{
+		FWHRelicEntry EquippedEntry;
+		if (RelicComponent->GetRelicInEquipSlot(
+			SlotIndex, EquippedEntry))
+		{
+			continue;
+		}
+
+		UE_LOG(LogTemp, Log,
+			TEXT("[WHRelicUI] DoubleClick Equip Item=%s Instance=%s Slot=%d"),
+			*CurrentEntry.DefinitionId.ToString(),
+			*ClickedInstanceId.ToString(),
+			SlotIndex);
+
+		RelicComponent->ServerEquipRelic(
+			ClickedInstanceId, SlotIndex);
+
+		return FReply::Handled();
+	}
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[WHRelicUI] DoubleClick no empty equip slot. Item=%s"),
+		*CurrentEntry.DefinitionId.ToString());
+
+	return FReply::Handled();
 }
 
 void UWHRelicEntryWidget::NativeOnDragDetected(const FGeometry& InGeometry,	const FPointerEvent& InMouseEvent,	UDragDropOperation*& OutOperation)

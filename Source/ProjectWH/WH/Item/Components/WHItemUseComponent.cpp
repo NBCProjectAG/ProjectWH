@@ -187,7 +187,9 @@ void UWHItemUseComponent::UseItemOnServer(FGuid ItemInstanceId)
 	const FName DefinitionId = Slot.Item->GetDefinitionId();
 	const int32 QuantityBefore = Slot.Item->GetQuantity();
 	const float HealthBefore = Attributes->GetHealth();
-
+	const float AttackPowerBefore = Attributes->GetAttackPower();
+	const float DefenseBefore = Attributes->GetDefense();
+	
 	int32 AppliedCount = 0;
 
 	for (const FGameplayEffectSpecHandle& SpecHandle : EffectSpecs)
@@ -206,6 +208,8 @@ void UWHItemUseComponent::UseItemOnServer(FGuid ItemInstanceId)
 	}
 
 	const float HealthAfter = Attributes->GetHealth();
+	const float AttackPowerAfter = Attributes->GetAttackPower();
+	const float DefenseAfter = Attributes->GetDefense();
 
 	const EGridInventoryResult RemoveResult =
 		Inventory->RemoveItem(ItemInstanceId, 1);
@@ -225,13 +229,16 @@ void UWHItemUseComponent::UseItemOnServer(FGuid ItemInstanceId)
 		: 0;
 
 	UE_LOG(LogTemp, Log,
-		TEXT("[WHItemUse] Item=%s Applied=%d/%d Health=%.1f->%.1f MaxHealth=%.1f Quantity=%d->%d RemoveResult=%d"),
+		TEXT("[WHItemUse] Item=%s Applied=%d/%d Health=%.1f->%.1f AttackPower=%.1f->%.1f Defense=%.1f->%.1f Quantity=%d->%d RemoveResult=%d"),
 		*DefinitionId.ToString(),
 		AppliedCount,
 		EffectSpecs.Num(),
 		HealthBefore,
 		HealthAfter,
-		Attributes->GetMaxHealth(),
+		AttackPowerBefore,
+		AttackPowerAfter,
+		DefenseBefore,
+		DefenseAfter,
 		QuantityBefore,
 		QuantityAfter,
 		static_cast<int32>(RemoveResult));
