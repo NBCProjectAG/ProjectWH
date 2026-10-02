@@ -249,7 +249,7 @@ void UWHAugmentComponent::Server_SelectStartingElement_Implementation(EWHElement
 		const FGameplayTag ElementSelectedTag = FGameplayTag::RequestGameplayTag(TEXT("State.Element.Selected"), false);
 		if (ElementSelectedTag.IsValid())
 		{
-			CachedASC->SetLooseGameplayTagCount(ElementSelectedTag, 1);
+			CachedASC->SetLooseGameplayTagCount(ElementSelectedTag, 1, EGameplayTagReplicationState::TagOnly);
 		}
 	}
 }
