@@ -6,6 +6,8 @@
 #include "WH/AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
+#include "WH/Interaction/WHLootComponent.h"
+#include "WH/Core/Message/WHMessageTags.h"
 #include "GameplayAbilitySpec.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -83,6 +85,32 @@ void AWHMonsterCharacterBase::BeginPlay()
 			.AddUObject(
 				this,
 				&AWHMonsterCharacterBase::HandleHealthChanged);
+	}
+	
+	// 서버와 클라이언트 모두 루팅 완료 구독
+	AllLootedHandle =
+		UGameplayMessageSubsystem::Get(this)
+		.RegisterListener<FWHLootAllLootedMessageStruct>(
+			WHMessageTags::Loot_AllLooted,
+			[this](
+				FGameplayTag Channel,
+				const FWHLootAllLootedMessageStruct& Message)
+			{
+				HandleAllLooted(Channel, Message);
+			});
+
+	// 구독 전에 완료된 경우 현재 상태로 보완
+	if (const UWHLootComponent* Loot =
+		FindComponentByClass<UWHLootComponent>())
+	{
+		if (Loot->IsAllLooted())
+		{
+			FWHLootAllLootedMessageStruct Message;
+			Message.LootOwner = this;
+
+			HandleAllLooted(
+				WHMessageTags::Loot_AllLooted, Message);
+		}
 	}
 	
 }
@@ -294,6 +322,18 @@ void AWHMonsterCharacterBase::EndPlay(
 			.Remove(HealthChangedDelegateHandle);
 
 		HealthChangedDelegateHandle.Reset();
+	}
+	
+	// 루팅 완료 구독 해제
+	if (AllLootedHandle.IsValid())
+	{
+		if (UGameplayMessageSubsystem::HasInstance(this))
+		{
+			UGameplayMessageSubsystem::Get(this)
+				.UnregisterListener(AllLootedHandle);
+		}
+
+		AllLootedHandle = FGameplayMessageListenerHandle();
 	}
 
 	Super::EndPlay(EndPlayReason);
@@ -514,4 +554,39 @@ void AWHMonsterCharacterBase::GiveMonsterAbilities()
 		*GetName(),
 		*GetNameSafe(MeleeAbilityClass.Get()),
 		AbilityHandle.IsValid() ? TEXT("true") : TEXT("false"));
+}
+
+void AWHMonsterCharacterBase::HandleAllLooted(
+	FGameplayTag Channel,
+	const FWHLootAllLootedMessageStruct& Message)
+{
+	// 내 시체만 한 번 처리
+	if (Message.LootOwner.Get() != this
+		|| bCorpseRemovalStarted)
+	{
+		return;
+	}
+
+	bCorpseRemovalStarted = true;
+
+	const float Duration =
+		FMath::Max(0.1f, CorpseDissolveDuration);
+
+	// 실제 제거는 서버에서 예약
+	if (HasAuthority())
+	{
+		SetLifeSpan(Duration);
+	}
+
+	// 싱글·방장·클라이언트에서 연출
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		OnCorpseDissolveStarted(Duration);
+	}
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[MonsterCorpse] %s all looted. Duration=%.2f Authority=%d"),
+		*GetNameSafe(this),
+		Duration,
+		HasAuthority() ? 1 : 0);
 }
