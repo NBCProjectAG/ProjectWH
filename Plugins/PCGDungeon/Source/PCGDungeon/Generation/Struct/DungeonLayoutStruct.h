@@ -42,7 +42,7 @@ struct FDungeonLayoutStruct
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rooms")
 	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
 
-	// --- Content: "local fill" categories — rolled independently the moment each room is placed. ---
+	// --- Content: "local fill" categories — placed when each room is placed. ---
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content")
 	TObjectPtr<UDungeonContentSet> MonsterSet;
@@ -53,7 +53,7 @@ struct FDungeonLayoutStruct
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content")
 	TObjectPtr<UDungeonContentSet> TrapSet;
 
-	// Chance [0,1] that any single local-fill zone spawns something at all.
+	// Chance [0,1] that a Treasure or Trap zone spawns something. Monster zones use their own count range.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float LocalContentSpawnChance = 0.5f;
 

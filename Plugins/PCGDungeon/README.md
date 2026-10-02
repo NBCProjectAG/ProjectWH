@@ -83,6 +83,14 @@ flowchart TD
 
 `OverlapVolume`과 출구 컴포넌트는 건드릴 필요 없음 — `OnConstruction`에서 `RoomDimensions`/`ExitSides` 기반으로 매번 재계산된다.
 
+### 몬스터 콘텐츠 구역
+
+방 BP의 `MeshAnchor` 아래에 `Dungeon Content Zone Component`를 추가하고 `Category = Monster`로 설정한다. `Box Extent`를 몬스터가 나올 수 있는 바닥 영역에 맞춘 뒤 `Min Spawn Count`와 `Max Spawn Count`를 지정한다(기본 1~1). 방이 생성될 때 Zone마다 이 범위에서 개수를 한 번 뽑아 소환한다. 0~1이면 몬스터가 없는 경우도 있고, 0~0이면 항상 비어 있다. 몬스터에는 `LocalContentSpawnChance`를 적용하지 않는다. 한 방에 Monster Zone을 여러 개 둘 수 있다.
+
+실제 몬스터 클래스는 Layout의 `MonsterSet`에 등록된 `DungeonContentSet`의 `Entries`에서 가중치로 선택한다. ProjectWH에서는 층 모드 DataAsset의 `MonsterSet`이 Layout으로 전달된다. 세트가 비어 있거나, Zone 안에 바닥 또는 여유 공간이 부족하면 최소 수를 채우지 못할 수 있으며 `LogDungeonGeneration`에 경고를 남긴다. 보물과 함정 Zone은 기존처럼 `LocalContentSpawnChance`에 따라 각각 최대 한 액터를 소환한다. 퍼즐과 비밀 상인은 던전 전체에서 정해진 개수의 Zone만 선택한다.
+
+방 바닥보다 높은 단상·벽 위에 배치하려면 해당 Zone의 `Dungeon|Placement → Allow Elevated Floor`를 켠다. 이때 Zone의 수직 범위(아래쪽 30cm 여유 포함)에 걸리는 표면만 바닥으로 인정한다. 표면 메시가 `Visibility` 채널을 막고 스폰 지점에 Pawn 충돌 여유가 있어야 한다. 기본값은 꺼져 있으므로 일반 Zone은 방 바닥 높이만 사용한다.
+
 ## DungeonGenerator 공개 API 레퍼런스
 
 모두 `EditAnywhere, BlueprintReadWrite` 또는 해당 표시대로 노출되어 C++/블루프린트 양쪽 다 접근 가능.
