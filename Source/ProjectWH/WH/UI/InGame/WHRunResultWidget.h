@@ -8,14 +8,14 @@
 class UButton;
 class UTextBlock;
 
-/** Run end screen: shows the outcome and sends the player back to the hub. */
+/** Run end screen: shows the outcome and this run's stats, and sends the player back to the hub. */
 UCLASS()
 class PROJECTWH_API UWHRunResultWidget : public UUserWidget
 {
     GENERATED_BODY()
 
 public:
-    void SetOutcome(EWHRecordOutcomeType Outcome);
+    void SetResult(const FWHRunResultStruct& Result);
 
 protected:
     virtual void NativeOnInitialized() override;
@@ -23,6 +23,8 @@ protected:
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> OutcomeText;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> StatsText;
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> ReturnToHubButton;
 

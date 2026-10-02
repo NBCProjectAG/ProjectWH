@@ -182,7 +182,7 @@ void AWHPlayerController::Client_ReceiveRunResult_Implementation(const FWHRunRes
 		if (RunResultWidget)
 		{
 			RunResultWidget->AddToViewport(30);
-			RunResultWidget->SetOutcome(Result.Outcome);
+			RunResultWidget->SetResult(Result);
 		}
 	}
 }
