@@ -11,8 +11,65 @@ class ADungeonClosingWall;
 class ULevelSequence;
 class UWHFloorModeData;
 
+/** One selectable floor mode. Room/connector classes here override the mode and chapter defaults. */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHFloorModeEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mode")
+	TObjectPtr<UWHFloorModeData> FloorMode = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rooms")
+	TSubclassOf<ADungeonRoomBase> StartRoomClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rooms")
+	TSubclassOf<ADungeonRoomBase> BonfireRoomClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
+	TSubclassOf<ADungeonDoor> DoorClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
+	TSubclassOf<AActor> PassageClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
+	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
+};
+
+/** One chapter, configured inline in DA_WHDungeonConfig. */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHChapterConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Chapter")
+	FText ChapterName;
+
+	/** Optional defaults for every floor-mode entry in this chapter. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rooms")
+	TSubclassOf<ADungeonRoomBase> StartRoomClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rooms")
+	TSubclassOf<ADungeonRoomBase> BonfireRoomClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
+	TSubclassOf<ADungeonDoor> DoorClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
+	TSubclassOf<AActor> PassageClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
+	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes")
+	TArray<FWHFloorModeEntry> NormalFloorRooms;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes")
+	TArray<FWHFloorModeEntry> ChapterFinalFloorRooms;
+};
+
 /**
- * 모든 층 공통 던전 설정. BP_WHGameMode의 DungeonConfig에 지정.
+ * 장 목록과 공통 던전 설정. BP_WHGameMode의 DungeonConfig에 지정.
  * 에셋: /Game/WH/PCG/Data/DA_WHDungeonConfig  (PCG_DUNGEON_INTEGRATION_v2.md §8)
  */
 UCLASS(BlueprintType)
@@ -21,15 +78,25 @@ class PROJECTWH_API UWHDungeonConfigData : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	/** 이 층 모드로 생성기에 넘길 구성: 시작 방 → 모드 방들 → 모드 앞 방들 → 화톳불 방 */
-	FDungeonLayoutStruct MakeLayout(const UWHFloorModeData* Mode) const;
+	/** Chapter index is zero-based; floor 1 uses Chapters[0]. Null means legacy mode lists or an invalid floor. */
+	const FWHChapterConfig* GetChapterForFloor(int32 Floor, int32 FloorsPerChapter) const;
+	const FWHFloorModeEntry* GetEntryForFloor(int32 Floor, int32 FloorsPerChapter, int32 EntryIndex) const;
+	TArray<TObjectPtr<UWHFloorModeData>> GetModeCandidatesForFloor(int32 Floor, int32 FloorsPerChapter) const;
 
-	// ── 공통 방 ──
+	/** 이 층 모드로 생성기에 넘길 구성: 시작 방 → 모드 방들 → 모드 앞 방들 → 화톳불 방 */
+	FDungeonLayoutStruct MakeLayout(const UWHFloorModeData* Mode, const FWHChapterConfig* Chapter,
+		const FWHFloorModeEntry* Entry) const;
+
+	/** Entries are in chapter order. Adding one extends the run by FloorsPerChapter floors. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Chapters")
+	TArray<FWHChapterConfig> Chapters;
+
+	// ── 공통 방 (기존 설정 에셋과의 호환용 기본값) ──
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonRoomBase> StartRoomClass;
 
-	/** 모든 층의 마지막 방 */
+	/** 모든 층의 마지막 방 기본값. 모드/장에 값이 있으면 그 값을 사용한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonRoomBase> BonfireRoomClass;
 
@@ -44,7 +111,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
 
-	// ── 층 모드 후보 (시드로 선택) ──
+	// ── 장 목록이 비어 있을 때만 사용하는 기존 층 모드 후보 ──
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Modes")
 	TArray<TObjectPtr<UWHFloorModeData>> NormalFloorModes;

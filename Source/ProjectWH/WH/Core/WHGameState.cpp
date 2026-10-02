@@ -64,11 +64,11 @@ int32 AWHGameState::ClaimContentIndex(FName ContentType)
 	return ContentIndices.FindOrAdd(ContentType)++;
 }
 
-void AWHGameState::AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& ModeCandidates)
+int32 AWHGameState::AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& ModeCandidates)
 {
 	if (!HasAuthority())
 	{
-		return;
+		return INDEX_NONE;
 	}
 
 	if (CurrentFloor == 0)
@@ -79,9 +79,11 @@ void AWHGameState::AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& Mode
 	++CurrentFloor;
 
 	const FRandomStream ModeStream = MakeRunStream(TEXT("FloorMode"), CurrentFloor);
-	CurrentFloorMode = ModeCandidates.Num() > 0 ? ModeCandidates[ModeStream.RandRange(0, ModeCandidates.Num() - 1)].Get() : nullptr;
+	const int32 SelectedIndex = ModeCandidates.IsEmpty() ? INDEX_NONE : ModeStream.RandRange(0, ModeCandidates.Num() - 1);
+	CurrentFloorMode = SelectedIndex != INDEX_NONE ? ModeCandidates[SelectedIndex].Get() : nullptr;
 
 	UE_LOG(LogTemp, Log, TEXT("[WHGameState] Floor %d (%s)"), CurrentFloor, *GetNameSafe(CurrentFloorMode));
 
 	RunRecordComponent->HandleFloorAdvanced();
+	return SelectedIndex;
 }

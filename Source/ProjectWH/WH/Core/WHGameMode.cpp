@@ -6,6 +6,7 @@
 #include "Flow/WHRunStateManagerComponent.h"
 #include "Flow/WHRunStateBase.h"
 #include "Flow/States/WHRunState_Staging.h"
+#include "WH/PCG/WHDungeonConfigData.h"
 #include "Kismet/GameplayStatics.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/NetDriver.h"
@@ -17,6 +18,13 @@ AWHGameMode::AWHGameMode()
 	PlayerControllerClass = AWHPlayerController::StaticClass();
 	PlayerStateClass = AWHPlayerState::StaticClass();
 	DefaultPawnClass = AWHCharacter::StaticClass();
+}
+
+int32 AWHGameMode::GetTotalFloors() const
+{
+	const int32 EffectiveChapterCount = DungeonConfig && !DungeonConfig->Chapters.IsEmpty()
+		? DungeonConfig->Chapters.Num() : ChapterCount;
+	return FloorsPerChapter * EffectiveChapterCount;
 }
 
 void AWHGameMode::ChangeRunPhase(TSubclassOf<UWHRunStateBase> NewPhaseStateClass)

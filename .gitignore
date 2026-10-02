@@ -5,6 +5,7 @@
 # Visual Studio / Rider files
 .vs/
 .vscode/
+.cursor/
 *.sln
 *.suo
 *.xcodeproj

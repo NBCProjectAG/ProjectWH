@@ -4,7 +4,21 @@
 
 ## 개요
 
-PCGDungeon은 방(Room)을 출구 소켓 기준으로 이어 붙여 던전을 절차적으로 생성하는 언리얼 엔진 5.7 플러그인이다.
+PCGDungeon은 같은 크기의 정사각형 방(Room)을 출구 소켓 기준으로 이어 붙이고, 그리드 점유로 중복 배치를 방지하는 언리얼 엔진 5.7 플러그인이다.
+
+## 고정 크기 그리드 배치
+
+- 한 칸에 방 하나를 배치한다. 칸 크기는 `StartRoomClass.RoomDimensions.Depth`에서 읽는다.
+- Start, RoomSet의 모든 방, FinalRooms의 모든 방은 같은 `Depth = Width`, 같은 `Height`를 사용해야 한다. 규격이나 Back 입구가 맞지 않으면 생성 전에 오류 로그와 함께 중단한다.
+- Start 방의 중심이 `(0, 0)` 칸이다. Actor 원점은 기존처럼 Back 출입구에 유지한다. Generator의 이동과 수평 회전도 반영하며, 방은 Generator 기준 90도 단위로 회전한다.
+- Start 칸을 먼저 예약하고, 새 방은 출구 옆의 빈 칸을 예약한 뒤 생성한다. Actor 생성이나 Construction 검증 실패 시 예약을 해제한다.
+- FinalRooms의 임시 체인도 즉시 칸을 예약한다. 체인 전체가 실패하면 임시 방과 예약을 모두 정리한다. 재생성 시 이전 생성물과 그리드도 초기화한다.
+- `OverlapVolume`은 방 진입/플레이어 조회용으로 유지하지만 방 배치 판정에는 사용하지 않는다. 콘텐츠의 바닥 탐색·장애물 검사는 기존 물리 검사를 유지한다.
+- Actor Scale은 `(1,1,1)`, MeshAnchor는 기본 트랜스폼을 유지한다. 실제 메시도 칸 경계에 맞춰야 한다. 숫자만 바꿔도 메시가 자동 확대되는 방식은 아니다.
+- 현재 생성기에 의해 등록된 방만 추적한다. 수동 배치한 방, 다른 Generator의 방, 저장 후 재실행으로 추적이 끊긴 이전 생성물은 자동 채택하지 않는다.
+- 빈 칸 점유 검사만 바뀌며, 방 개수 재시도 정책과 문/닫힘벽 배치 방식은 유지한다. 인접한 별도 분기를 자동으로 연결하는 루프 생성이나 여러 칸짜리 방은 지원하지 않는다.
+
+자동화 테스트: `PCGDungeon.Grid` (좌표/회전, BeginPlay 전 Start 보호, 최종 체인 예약 해제, 동일 시드 재생성).
 
 ## 아키텍처
 
@@ -19,7 +33,7 @@ Public/Private 대신 기능(도메인) 단위 폴더로 구성했다. PCGDungeo
 | `Rooms/Enum/` | `EDungeonRoomSideType` | Back/Front/Left/Right |
 | `Connectors/` | `ADungeonDoor` | 서버 `SetOpen(bool)`로만 열림/닫힘(복제), 타이머 기반 이즈아웃 이동. `TriggerVolume`은 게임이 "문 앞에 누가 있나" 볼 때 쓴다 |
 | `Connectors/` | `ADungeonClosingWall` | 안 쓴 출구를 막는 벽 |
-| `Generation/` | `ADungeonGenerator` | 생성 알고리즘 본체. 방 배치 → 겹침 충돌 검사 → 마지막 방 줄(FinalRooms) → 연결부/벽 배치 → NavMesh 재빌드 |
+| `Generation/` | `ADungeonGenerator` | 생성 알고리즘 본체. 그리드 규격 검증 → 칸 예약·방 배치 → 마지막 방 줄(FinalRooms) → 연결부/벽 배치 → NavMesh 재빌드 |
 | `Generation/Struct/` | `FDungeonLayoutStruct` | 한 번 생성에 필요한 입력 묶음 (방/연결부/콘텐츠) |
 | `Generation/Struct/` | `FDungeonConnectionStruct`, `FDungeonContentRecordStruct` | 생성 결과: 방 사이 연결, 방별 콘텐츠 |
 | `Generation/` | `UDungeonRoomSet` | 방 카탈로그 DataAsset. 가중치 기반 랜덤 픽(`PickRandomRoomClass`) |
@@ -56,8 +70,8 @@ flowchart TD
 새로운 종류의 방을 추가할 때는 아래 순서를 따른다.
 
 1. Content Browser 우클릭 → `Blueprint Class` → `ADungeonRoomBase`(또는 `ADungeonBossRoom`) 상속받아 생성
-2. Details 패널에서 `Room Dimensions`(Depth/Width/Height) 설정 — 사용할 메시 에셋을 Content Browser에서 선택하면 Details 패널에 `Bound` 항목으로 실제 크기(X/Y/Z)가 나온다 — 그 값을 그대로 Depth=X, Width=Y, Height=Z에 입력
-3. `Exit Sides` 배열에 이 방이 어느 쪽으로 열릴지 고름(`Back`/`Front`/`Left`/`Right`) — 위치·회전은 자동 계산됨
+2. Details 패널에서 `Room Dimensions`(Depth/Width/Height)를 같은 Layout의 Start 방과 동일하게 설정한다. Depth와 Width는 같아야 한다.
+3. `Exit Sides` 배열에 이 방이 어느 쪽으로 열릴지 고름(`Back`/`Front`/`Left`/`Right`) — 위치·회전은 자동 계산됨. 일반 방과 FinalRooms는 새 방의 진입점인 `Back`을 반드시 포함한다.
 4. `MeshAnchor` 선택 → static mesh를 자식으로 추가. 이 방의 로컬 좌표계는 `(0,0,0)`이 `Back` 출구 모서리, `(Depth,0,0)`이 `Front` 출구 모서리, Y는 `-Width/2`부터 `+Width/2`까지, Z는 `0`(바닥)부터 `Height`까지로 고정되어있으므로, 메시가 이 박스를 맞도록 위치를 잡는다:
    - 메시 피벗이 **중심**이면 → Location `(Depth/2, 0, Height/2)`
    - 메시 피벗이 **바닥 중앙**(모듈형 키트에 흔함)이면 → Location `(Depth/2, 0, 0)`

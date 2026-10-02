@@ -19,7 +19,7 @@ enum class EWHRoomProgressionType : uint8
 };
 
 /**
- * 층 모드(결투/생존/섬멸 ...) 하나. 모드 추가 = 이 에셋 추가 + DA_WHDungeonConfig 후보 목록에 등록.
+ * 층 모드(결투/생존/섬멸 ...) 하나. 장별 후보 목록에 등록한다.
  * 에셋: /Game/WH/PCG/Modes/DA_WHFloorMode_*  (PCG_DUNGEON_INTEGRATION_v2.md §3)
  */
 UCLASS(BlueprintType)
@@ -30,6 +30,14 @@ class PROJECTWH_API UWHFloorModeData : public UDataAsset
 public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mode")
 	FText DisplayName;
+
+	/** Optional theme override. If unset, use this chapter's start room. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
+	TSubclassOf<ADungeonRoomBase> StartRoomClass;
+
+	/** Optional theme override. If unset, use this chapter's bonfire room. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
+	TSubclassOf<ADungeonRoomBase> BonfireRoomClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mode")
 	EWHRoomProgressionType Progression = EWHRoomProgressionType::LockedRooms;
