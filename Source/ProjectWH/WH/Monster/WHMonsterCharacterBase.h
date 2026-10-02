@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "AbilitySystemInterface.h"
 #include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
@@ -23,6 +24,7 @@ class UWHMonsterMeleeAbility;
 class UPhysicalAnimationComponent;
 
 struct FOnAttributeChangeData;
+struct FWHLootAllLootedMessageStruct;
 
 UCLASS()
 class PROJECTWH_API AWHMonsterCharacterBase
@@ -183,5 +185,27 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|AI",
 		meta = (ClampMin = "0.0"))
 	float CloseTargetKeepDistance = 300.f;
+	
+	// 루팅 완료 메시지 구독 핸들
+	FGameplayMessageListenerHandle AllLootedHandle;
+
+	// 내 시체의 루팅 완료 처리
+	void HandleAllLooted(
+		FGameplayTag Channel,
+		const FWHLootAllLootedMessageStruct& Message);
+
+	// 메시지와 현재 상태 확인의 중복 처리 방지
+	bool bCorpseRemovalStarted = false;
+
+	// 디졸브 및 시체 제거까지의 시간
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|Corpse",
+		meta = (ClampMin = "0.1"))
+	float CorpseDissolveDuration = 1.5f;
+
+	// 화면이 있는 머신에서 디졸브 시작
+	UFUNCTION(BlueprintImplementableEvent,
+		Category = "Monster|Corpse")
+	void OnCorpseDissolveStarted(float Duration);
 
 };
