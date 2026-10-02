@@ -6,6 +6,7 @@
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "AbilitySystemComponent.h"
@@ -14,6 +15,7 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "GameplayEffect.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
@@ -59,6 +61,25 @@ void UWHMonsterMeleeAbility::ActivateAbility(
 
     // 살아 있는 몬스터만 공격
     if (!Monster || !Monster->HasAuthority() || Monster->IsDead())
+    {
+        EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+        return;
+    }
+    
+    AAIController* MonsterAI =
+    Cast<AAIController>(Monster->GetController());
+
+    UBlackboardComponent* AttackBlackboard = MonsterAI
+    ? MonsterAI->GetBlackboardComponent()
+    : nullptr;
+
+    AActor* AttackTarget = AttackBlackboard
+        ? Cast<AActor>(
+            AttackBlackboard->GetValueAsObject(TEXT("TargetActor")))
+        : nullptr;
+
+    // 몽타주 시작 전에 공격 조건 재확인
+    if (!CanStartMeleeAttack(Monster, AttackTarget))
     {
         EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
         return;
@@ -480,4 +501,80 @@ void UWHMonsterMeleeAbility::UpdateAttackRotation()
         AttackStartYaw + NewOffset);
 
     Monster->SetActorRotation(Rotation);
+}
+
+bool UWHMonsterMeleeAbility::CanStartMeleeAttack(
+    const AWHMonsterCharacterBase* Monster,
+    const AActor* Target) const
+{
+    if (!IsValid(Monster) || Monster->IsDead()
+        || !IsValid(Target) || Monster == Target)
+    {
+        return false;
+    }
+
+    UWorld* World = Monster->GetWorld();
+
+    const ACharacter* TargetCharacter =
+        Cast<ACharacter>(Target);
+
+    if (!World || !TargetCharacter)
+    {
+        return false;
+    }
+
+    const UCapsuleComponent* MonsterCapsule =
+        Monster->GetCapsuleComponent();
+
+    const UCapsuleComponent* TargetCapsule =
+        TargetCharacter->GetCapsuleComponent();
+
+    if (!MonsterCapsule || !TargetCapsule)
+    {
+        return false;
+    }
+
+    const FVector MonsterLocation =
+        MonsterCapsule->GetComponentLocation();
+
+    const FVector TargetLocation =
+        TargetCapsule->GetComponentLocation();
+
+    // 캡슐 발밑 높이 비교
+    const double MonsterFeetZ = MonsterLocation.Z
+        - MonsterCapsule->GetScaledCapsuleHalfHeight();
+
+    const double TargetFeetZ = TargetLocation.Z
+        - TargetCapsule->GetScaledCapsuleHalfHeight();
+
+    if (FMath::Abs(TargetFeetZ - MonsterFeetZ)
+        > FMath::Max(0.f, AttackMaxHeightDifference))
+    {
+        return false;
+    }
+
+    // 전방 판정 거리와 대상 캡슐 반지름 반영
+    const double MaxDistance =
+        FMath::Max(0.f, AttackRange)
+        + FMath::Max(1.f, AttackRadius)
+        + TargetCapsule->GetScaledCapsuleRadius();
+
+    if (FVector::DistSquared2D(MonsterLocation, TargetLocation)
+        > FMath::Square(MaxDistance))
+    {
+        return false;
+    }
+
+    // 두 캐릭터 사이의 장애물 확인
+    FCollisionQueryParams QueryParams;
+    QueryParams.AddIgnoredActor(Monster);
+    QueryParams.AddIgnoredActor(Target);
+
+    const bool bBlocked = World->LineTraceTestByChannel(
+        MonsterLocation,
+        TargetLocation,
+        ECC_Visibility,
+        QueryParams);
+
+    return !bBlocked;
 }

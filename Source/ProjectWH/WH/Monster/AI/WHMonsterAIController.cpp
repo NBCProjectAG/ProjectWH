@@ -21,6 +21,8 @@ namespace WHMonsterBB
 	const FName TargetActor(TEXT("TargetActor"));
 	const FName InvestigateLocation(TEXT("InvestigateLocation"));
 	const FName HasInvestigateLocation(TEXT("HasInvestigateLocation"));
+	const FName HomeLocation(TEXT("HomeLocation"));
+	const FName ShouldReturnHome(TEXT("ShouldReturnHome"));
 }
 
 AWHMonsterAIController::AWHMonsterAIController()
@@ -86,6 +88,8 @@ void AWHMonsterAIController::OnPossess(APawn* InPawn)
 	// 이전 제어에서 사용한 타이머 정리
 	GetWorldTimerManager().ClearTimer(TargetRefreshTimerHandle);
 	
+	UnreachableTargets.Empty();
+	
 	// 이전 타깃의 위치 기억 정리
 	LastKnownTarget.Reset();
 	LastKnownTargetLocation = FVector::ZeroVector;
@@ -116,11 +120,18 @@ void AWHMonsterAIController::OnPossess(APawn* InPawn)
 	
 	if (bStarted)
 	{
-		// BT 시작 전에 들어온 감지 결과 반영
-		RefreshVisibleTarget();
-
 		if (UBlackboardComponent* BB = GetBlackboardComponent())
 		{
+			// 제어 시작 위치를 복귀 지점으로 저장
+			BB->SetValueAsVector(
+				WHMonsterBB::HomeLocation,
+				Monster->GetActorLocation());
+
+			BB->SetValueAsBool(
+				WHMonsterBB::ShouldReturnHome, false);
+
+			// 초기 감지 결과 반영
+			RefreshVisibleTarget();
 			if (bHasHeardLocation)
 			{
 				BB->SetValueAsVector(
@@ -153,6 +164,8 @@ void AWHMonsterAIController::OnUnPossess()
 		*GetNameSafe(GetPawn()));
 	
 	GetWorldTimerManager().ClearTimer(TargetRefreshTimerHandle);
+	
+	UnreachableTargets.Empty();
 	
 	// 이전 타깃의 위치 기억 정리
 	LastKnownTarget.Reset();
@@ -281,6 +294,15 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 
 		return;
 	}
+	
+	// 사라진 액터의 실패 기록 정리
+	for (auto It = UnreachableTargets.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
 
 	// 현재 시야로 감지 중인 대상 목록
 	TArray<AActor*> VisibleActors;
@@ -291,7 +313,7 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 		Cast<AActor>(BB->GetValueAsObject(WHMonsterBB::TargetActor));
 	
 	// 가까이에서 유지 중인 타깃 위치 기록
-	if (CanKeepCloseTarget(CurrentTarget))
+	if (CanKeepCloseTarget(CurrentTarget) && !ShouldSkipUnreachableTarget(CurrentTarget))
 	{
 		LastKnownTarget = CurrentTarget;
 		LastKnownTargetLocation = CurrentTarget->GetActorLocation();
@@ -308,6 +330,12 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 		APawn* PlayerPawn = Cast<APawn>(Actor);
 
 		if (!IsValid(PlayerPawn) || !PlayerPawn->IsPlayerControlled())
+		{
+			continue;
+		}
+		
+		// 접근 실패 후 보류 중인 플레이어는 건너뜀
+		if (ShouldSkipUnreachableTarget(PlayerPawn))
 		{
 			continue;
 		}
@@ -374,17 +402,58 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 
 void AWHMonsterAIController::FinishInvestigation()
 {
-	// 컨트롤러의 소음 기억 초기화
+	// 조사에 사용한 소음 기억 정리
 	bHasHeardLocation = false;
 	LastHeardLocation = FVector::ZeroVector;
 
+	UBlackboardComponent* BB = GetBlackboardComponent();
+	if (!BB)
+	{
+		return;
+	}
+
+	const AWHMonsterCharacterBase* Monster =
+		Cast<AWHMonsterCharacterBase>(GetPawn());
+
+	AActor* Target = Cast<AActor>(
+		BB->GetValueAsObject(WHMonsterBB::TargetActor));
+
+	const FVector HomeLocation =
+		BB->GetValueAsVector(WHMonsterBB::HomeLocation);
+
+	// 살아 있고 타깃이 없으면 복귀 요청
+	const bool bShouldReturn =
+		IsValid(Monster)
+		&& !Monster->IsDead()
+		&& !IsValid(Target)
+		&& FAISystem::IsValidLocation(HomeLocation);
+
+	BB->SetValueAsBool(
+		WHMonsterBB::ShouldReturnHome,
+		bShouldReturn);
+
+	// 복귀 상태를 준비한 뒤 조사 종료
+	BB->SetValueAsBool(
+		WHMonsterBB::HasInvestigateLocation, false);
+
+	BB->ClearValue(WHMonsterBB::InvestigateLocation);
+
+	if (bShouldReturn)
+	{
+		UE_LOG(LogTemp, Log,
+			TEXT("[MonsterAI] %s return home requested: %s"),
+			*GetNameSafe(GetPawn()),
+			*HomeLocation.ToString());
+	}
+}
+
+void AWHMonsterAIController::FinishReturnHome()
+{
 	if (UBlackboardComponent* BB = GetBlackboardComponent())
 	{
-		// BT의 조사 상태 초기화
+		// 복귀 요청 정리
 		BB->SetValueAsBool(
-			WHMonsterBB::HasInvestigateLocation, false);
-
-		BB->ClearValue(WHMonsterBB::InvestigateLocation);
+			WHMonsterBB::ShouldReturnHome, false);
 	}
 }
 
@@ -435,4 +504,171 @@ void AWHMonsterAIController::EndPlay(
 	}
 
 	Super::EndPlay(EndPlayReason);
+}
+
+void AWHMonsterAIController::NotifyAttackedBy(AActor* Attacker)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	const AWHMonsterCharacterBase* Monster =
+		Cast<AWHMonsterCharacterBase>(GetPawn());
+
+	APawn* AttackerPawn = Cast<APawn>(Attacker);
+
+	// 살아 있는 몬스터가 플레이어에게 맞았을 때만 처리
+	if (!IsValid(Monster) || Monster->IsDead()
+		|| !IsValid(AttackerPawn)
+		|| !AttackerPawn->IsPlayerControlled())
+	{
+		return;
+	}
+
+	UBlackboardComponent* BB = GetBlackboardComponent();
+	if (!BB)
+	{
+		return;
+	}
+	
+	// 다시 공격한 플레이어는 재평가
+	UnreachableTargets.Remove(
+		TWeakObjectPtr<AActor>(AttackerPawn));
+
+	// 현재 감지 결과부터 반영
+	RefreshVisibleTarget();
+
+	AActor* CurrentTarget = Cast<AActor>(
+		BB->GetValueAsObject(WHMonsterBB::TargetActor));
+
+	// 추적 가능한 플레이어가 있으면 현재 추격 유지
+	if (IsValid(CurrentTarget))
+	{
+		return;
+	}
+
+	// 보이지 않는 공격자의 위치는 피격 순간에만 기록
+	const FVector AttackerLocation =
+		AttackerPawn->GetActorLocation();
+
+	BB->SetValueAsVector(
+		WHMonsterBB::InvestigateLocation,
+		AttackerLocation);
+
+	BB->SetValueAsBool(
+		WHMonsterBB::HasInvestigateLocation, true);
+
+	// 복귀 중이었다면 조사를 우선
+	BB->SetValueAsBool(
+		WHMonsterBB::ShouldReturnHome, false);
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[MonsterAI] %s investigate attacker: %s at %s"),
+		*GetNameSafe(Monster),
+		*GetNameSafe(AttackerPawn),
+		*AttackerLocation.ToString());
+}
+
+void AWHMonsterAIController::AbandonUnreachableTarget(
+    AActor* Target)
+{
+    UBlackboardComponent* BB = GetBlackboardComponent();
+    UWorld* World = GetWorld();
+
+    const AWHMonsterCharacterBase* Monster =
+        Cast<AWHMonsterCharacterBase>(GetPawn());
+
+    if (!HasAuthority() || !BB || !World
+        || !IsValid(Monster) || Monster->IsDead()
+        || !IsValid(Target))
+    {
+        return;
+    }
+
+    // 이미 다른 타깃으로 바뀌었다면 건드리지 않음
+    if (BB->GetValueAsObject(WHMonsterBB::TargetActor) != Target)
+    {
+        return;
+    }
+
+    // 같은 위치의 타깃은 10초 뒤 재시도
+    FWHUnreachableTargetMemory Memory;
+    Memory.Location = Target->GetActorLocation();
+    Memory.RetryTime = World->GetTimeSeconds() + 10.0;
+
+    UnreachableTargets.Add(
+        TWeakObjectPtr<AActor>(Target), Memory);
+
+    StopMovement();
+    ClearFocus(EAIFocusPriority::Gameplay);
+
+    // 포기한 위치를 다시 조사하지 않도록 기억 정리
+    LastKnownTarget.Reset();
+    LastKnownTargetLocation = FVector::ZeroVector;
+    bHasLastKnownTargetLocation = false;
+
+    LastHeardLocation = FVector::ZeroVector;
+    bHasHeardLocation = false;
+
+    const FVector HomeLocation =
+        BB->GetValueAsVector(WHMonsterBB::HomeLocation);
+
+    // 복귀 상태를 준비한 뒤 추격 종료
+    BB->SetValueAsBool(
+        WHMonsterBB::ShouldReturnHome,
+        FAISystem::IsValidLocation(HomeLocation));
+
+    BB->SetValueAsBool(
+        WHMonsterBB::HasInvestigateLocation, false);
+
+    BB->ClearValue(WHMonsterBB::InvestigateLocation);
+    BB->ClearValue(WHMonsterBB::TargetActor);
+
+    UE_LOG(LogTemp, Log,
+        TEXT("[MonsterAI] %s abandoned unreachable target: %s"),
+        *GetNameSafe(Monster),
+        *GetNameSafe(Target));
+}
+
+bool AWHMonsterAIController::ShouldSkipUnreachableTarget(
+    AActor* Target)
+{
+    if (!IsValid(Target))
+    {
+        return true;
+    }
+
+    const TWeakObjectPtr<AActor> TargetKey(Target);
+
+    const FWHUnreachableTargetMemory* Memory =
+        UnreachableTargets.Find(TargetKey);
+
+    if (!Memory)
+    {
+        return false;
+    }
+
+    const UWorld* World = GetWorld();
+    if (!World)
+    {
+        return true;
+    }
+
+    // 위치가 100cm 이상 바뀌거나 재시도 시간이 되면 해제
+    const bool bMoved =
+        FVector::DistSquared(
+            Target->GetActorLocation(), Memory->Location)
+        >= FMath::Square(100.f);
+
+    const bool bRetryTimeReached =
+        World->GetTimeSeconds() >= Memory->RetryTime;
+
+    if (bMoved || bRetryTimeReached)
+    {
+        UnreachableTargets.Remove(TargetKey);
+        return false;
+    }
+
+    return true;
 }

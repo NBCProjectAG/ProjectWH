@@ -13,6 +13,13 @@ class UAISenseConfig_Sight;
 class UAISenseConfig_Hearing;
 class UBehaviorTree;
 
+// 접근을 포기한 타깃의 재시도 정보
+struct FWHUnreachableTargetMemory
+{
+	FVector Location = FVector::ZeroVector;
+	double RetryTime = 0.0;
+};
+
 UCLASS()
 class PROJECTWH_API AWHMonsterAIController : public AAIController
 {
@@ -23,6 +30,15 @@ public:
 	
 	// 조사 완료 시 기억한 소음 위치 정리
 	void FinishInvestigation();
+	
+	// 복귀 행동 종료 시 상태 정리
+	void FinishReturnHome();
+	
+	// 피격 시 공격자 정보를 받아 대응
+	void NotifyAttackedBy(AActor* Attacker);
+	
+	// 접근 실패한 타깃을 내려놓고 복귀 요청
+	void AbandonUnreachableTarget(AActor* Target);
 
 protected:
 	// 몬스터 제어를 시작할 때 호출
@@ -79,5 +95,12 @@ protected:
 	
 	// 종료 시 타깃 갱신 타이머 정리
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	
+	// 플레이어별 접근 실패 기록
+	TMap<TWeakObjectPtr<AActor>, FWHUnreachableTargetMemory>
+		UnreachableTargets;
+
+	// 아직 재추격을 보류해야 하는지 확인
+	bool ShouldSkipUnreachableTarget(AActor* Target);
 	
 };

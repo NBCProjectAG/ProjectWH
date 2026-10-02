@@ -34,6 +34,11 @@ public:
         const FGameplayAbilityActivationInfo ActivationInfo,
         bool bReplicateEndAbility,
         bool bWasCancelled) override;
+    
+    // 거리·높이·가림을 확인해 공격 시작 가능 여부 판단
+    bool CanStartMeleeAttack(
+        const AWHMonsterCharacterBase* Monster,
+        const AActor* Target) const;
 
 protected:
     // 몬스터별 공격 몽타주
@@ -89,6 +94,12 @@ protected:
         Category = "Monster|Attack|Rotation",
         meta = (ClampMin = "0.0"))
     float AttackTurnSpeed = 90.f;
+    
+    // 공격 가능한 최대 발밑 높이 차이
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+        Category = "Monster|Attack",
+        meta = (ClampMin = "0.0"))
+    float AttackMaxHeightDifference = 80.f;
     
 private:
     // 회전을 고정한 몬스터

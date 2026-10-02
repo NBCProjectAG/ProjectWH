@@ -6,6 +6,7 @@
 #include "AIController.h"
 #include "AbilitySystemComponent.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
+#include "BehaviorTree/BlackboardComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
@@ -43,6 +44,24 @@ EBTNodeResult::Type UWHBTTask_MeleeAttack::ExecuteTask(
         Monster->GetMeleeAbilityClass();
 
     if (!ASC || !AbilityClass)
+    {
+        return EBTNodeResult::Failed;
+    }
+    
+    UBlackboardComponent* Blackboard =
+    OwnerComp.GetBlackboardComponent();
+
+    AActor* Target = Blackboard
+        ? Cast<AActor>(
+            Blackboard->GetValueAsObject(TEXT("TargetActor")))
+        : nullptr;
+
+    // 공격 BP에 설정된 값으로 검사
+    const UWHMonsterMeleeAbility* AbilityDefaults =
+        AbilityClass.GetDefaultObject();
+
+    if (!AbilityDefaults
+        || !AbilityDefaults->CanStartMeleeAttack(Monster, Target))
     {
         return EBTNodeResult::Failed;
     }
