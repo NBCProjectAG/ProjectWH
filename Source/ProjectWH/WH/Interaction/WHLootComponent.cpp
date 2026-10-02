@@ -18,6 +18,10 @@
 #include "WHTreasureChest.h"
 #include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
+#include "WH/Item/Components/WHRelicComponent.h"
+#include "WH/Item/Data/WHItemDefinitionDataAsset.h"
+#include "WH/Item/Fragments/Relic/WHItemRelicEffectFragment.h"
+#include "WH/Item/Types/WHItemCategoryType.h"
 
 namespace
 {
@@ -278,6 +282,9 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 
 	UWHItemInstanceStatsComponent* InstanceStats =
 		PS->FindComponentByClass<UWHItemInstanceStatsComponent>();
+	
+	UWHRelicComponent* RelicComponent =
+	PS->FindComponentByClass<UWHRelicComponent>();
 
 	// 개인 루팅: 이 플레이어가 처음 루팅할 때 자기 몫을 굴린다
 	TMap<FName, int32>* Items = PendingLoot.Find(PS);
@@ -399,11 +406,60 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 			continue;
 		}
 
-		if (ItemRow->EquipmentType == EGridEquipmentSlot::None)
+		// DT의 유물 분류와 DA의 유물 Fragment를 함께 확인합니다.
+		// 기존 행에 Category가 빠져 있어도 유물 Fragment가 있으면 유물입니다.
+		bool bIsRelic =
+			ItemRow->Category == EWHItemCategoryType::Relic;
+
+		if (!bIsRelic)
 		{
+			const UWHItemDefinitionDataAsset* DefinitionAsset =	ItemRow->ItemDefinition.LoadSynchronous();
+
+			if (DefinitionAsset)
+			{
+				for (const TObjectPtr<UWHItemFragment>& Fragment : DefinitionAsset->Fragments)
+				{
+					if (Cast<UWHItemRelicEffectFragment>(Fragment.Get()))
+					{
+						bIsRelic = true;
+						break;
+					}
+				}
+			}
+		}
+
+		if (bIsRelic)
+		{
+			// 유물 보관함이 없으면 일반 인벤토리로 우회하지 않습니다.
+			// 남은 보상도 삭제하지 않습니다.
+			if (!IsValid(RelicComponent))
+			{
+				UE_LOG(LogTemp, Error,	TEXT("[WHLootRelic] Relic component missing. Item=%s"),	*ItemId.ToString());
+				continue;
+			}
+
+			const int32 AddedCount =
+				RelicComponent->AddRelic(ItemId, RemainingCount);
+
+			if (AddedCount <= 0)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[WHLootRelic] Add failed; reward retained. Item=%s"), *ItemId.ToString());
+				continue;
+			}
+
+			RemainingCount -= AddedCount;
+
+			if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
+			{
+				WHPS->RecordItemAcquired(ItemId, AddedCount);
+			}
+
+			UE_LOG(LogTemp, Log, TEXT("[WHLootRelic] Added Item=%s Count=%d Remaining=%d"),	*ItemId.ToString(),	AddedCount,	RemainingCount);
+		}
+		else if (ItemRow->EquipmentType == EGridEquipmentSlot::None)
+			{
 			// 소비 아이템 등은 기존 방식으로 지급합니다.
-			const FGridAddResult Result =
-				Inventory->AddItem(ItemId, RemainingCount);
+			const FGridAddResult Result = Inventory->AddItem(ItemId, RemainingCount);
 
 			if (Result.Added > 0)
 			{
