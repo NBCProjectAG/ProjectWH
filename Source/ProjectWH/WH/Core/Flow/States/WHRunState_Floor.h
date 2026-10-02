@@ -69,6 +69,8 @@ private:
 	void PlayCutsceneForAll(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin) const;
 
 	bool bFloorCleared = false;
+	/** Index of the chosen inline entry; the same mode DA may occur more than once with different room classes. */
+	int32 SelectedEntryIndex = INDEX_NONE;
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<ADungeonGenerator> Generator;
