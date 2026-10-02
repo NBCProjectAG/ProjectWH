@@ -6,6 +6,7 @@
 #include "Generation/Struct/DungeonLayoutStruct.h"
 #include "Generation/Struct/DungeonConnectionStruct.h"
 #include "Generation/Struct/DungeonContentRecordStruct.h"
+#include "Generation/DungeonPlacementGrid.h"
 #include "DungeonGenerator.generated.h"
 
 class ADungeonRoomBase;
@@ -52,6 +53,10 @@ public:
 	// Delay between spawning each room, so generation doesn't spike a single frame.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation", meta = (ClampMin = "0.0"))
 	float GenerationStepInterval = 0.01f;
+
+	// One square room per cell. Read from StartRoomClass; every room in this layout must match it.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "Dungeon|Generation")
+	float GridCellSize = 0.f;
 
 	// Local-space offset (from the exit socket) at which connectors and closing walls are placed.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation")
@@ -111,14 +116,20 @@ public:
 	void DespawnContentActor(AActor* ContentActor);
 
 private:
+	friend struct FDungeonGridTestAccess;
+
 	void ClearGeneration();
 	void GenerateDungeon();
 	void GenerateNextRoom();
 	void FinishGeneration();
 	void RebuildNavigation();
 
-	// Spawns RoomClass at Exit, or returns null (and destroys it) if it overlaps an existing room.
+	bool ValidateGridLayout() const;
+	bool ValidateGridRoom(const ADungeonRoomBase* Room, bool bRequireBack, const FString& Context) const;
+
+	// Reserves a free cell before spawning. Temporary final rooms reserve cells too.
 	ADungeonRoomBase* SpawnRoomIfFree(TSubclassOf<ADungeonRoomBase> RoomClass, UDungeonExitPointComponent* Exit);
+	void ReleaseRoomCell(ADungeonRoomBase* Room);
 
 	// Registers a placed room (depth, content) and the passage it was attached through.
 	void AddPlacedRoom(ADungeonRoomBase* Room, UDungeonExitPointComponent* AttachedAt);
@@ -143,6 +154,8 @@ private:
 	FTransform ComputeConnectorTransform(const UDungeonExitPointComponent* ExitPoint) const;
 
 	FRandomStream RandomStream;
+	FDungeonPlacementGrid PlacementGrid;
+	TMap<TWeakObjectPtr<ADungeonRoomBase>, FIntPoint> RoomCells;
 
 	// Seed of this RegenerateDungeon call (Seed, or the roll for Seed == -1) and which retry we're on.
 	int32 BaseSeed = 0;

@@ -33,8 +33,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "RunPhase|Floor")
 	UWHFloorModeData* GetCurrentFloorMode() const { return CurrentFloorMode; }
 
-	/** 서버: 다음 층으로. 모드는 후보 중 시드로 고른다(비어 있으면 null). 첫 호출에서 시드가 고정된다. */
-	void AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& ModeCandidates);
+	/** 서버: 다음 층으로. 모드는 후보 중 시드로 고른다. 반환값은 선택된 후보 인덱스(없으면 INDEX_NONE). */
+	int32 AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& ModeCandidates);
 
 	/** 이번 판 시드 (결과 화면/시드 이력에 표시) */
 	UFUNCTION(BlueprintPure, Category = "RunPhase|Seed")
