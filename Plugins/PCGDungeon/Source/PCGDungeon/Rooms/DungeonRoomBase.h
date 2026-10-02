@@ -37,7 +37,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dungeon")
 	TObjectPtr<USceneComponent> MeshAnchor;
 
-	// Footprint used to detect overlap with already-placed rooms. Auto-sized from RoomDimensions.
+	// Gameplay overlap volume (room entry/player queries), auto-sized from RoomDimensions.
+	// Placement uses the generator's grid instead; do not remove this gameplay component.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dungeon")
 	TObjectPtr<UBoxComponent> OverlapVolume;
 

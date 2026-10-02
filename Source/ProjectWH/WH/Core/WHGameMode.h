@@ -44,7 +44,7 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "RunPhase|Notify")
 	void NotifyStageCleared();
 
-	/** 플레이어가 화톳불 방에 들어옴 (AWHBonfire 방 트리거가 자동 호출). 생존자면 층 클리어 → Bonfire. */
+	/** 화톳불 방이 시작됨 (UWHRoomProgression이 호출). 생존자면 층 클리어 → Bonfire. */
 	void NotifyBonfireRoomEntered(APlayerState* Player, AWHBonfire* Bonfire);
 
 	/** 새 층의 시작 방이 이 클라에 도착했음 (AWHPlayerController::Server_NotifyFloorReady가 자동 호출) */
@@ -63,7 +63,7 @@ public:
 	int32 RejoinDeadPlayers(const AActor* Anchor);
 
 	int32 GetFloorsPerChapter() const { return FloorsPerChapter; }
-	int32 GetTotalFloors() const { return FloorsPerChapter * ChapterCount; }
+	int32 GetTotalFloors() const;
 	float GetBonfireMaxStaySeconds() const { return BonfireMaxStaySeconds; }
 	float GetBonfireCollapseSeconds() const { return BonfireCollapseSeconds; }
 	float GetPortalVoteCooldownSeconds() const { return PortalVoteCooldownSeconds; }
@@ -106,7 +106,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Floor")
 	TObjectPtr<UWHDungeonConfigData> DungeonConfig;
 
-	/** 장 수. 마지막 장의 마지막 층 화톳불을 떠나면 런 클리어. 데모 = 1 */
+	/** DungeonConfig의 Chapters가 비어 있을 때만 사용하는 기존 장 수. */
 	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Floor", meta = (ClampMin = "1"))
 	int32 ChapterCount = 1;
 

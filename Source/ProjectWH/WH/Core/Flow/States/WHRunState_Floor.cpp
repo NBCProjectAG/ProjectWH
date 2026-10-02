@@ -25,8 +25,6 @@
 
 namespace
 {
-	const TArray<TObjectPtr<UWHFloorModeData>> NoFloorModes;
-
 	float GetSequenceSeconds(const TSoftObjectPtr<ULevelSequence>& Sequence)
 	{
 		const ULevelSequence* Loaded = Sequence.LoadSynchronous();
@@ -61,18 +59,20 @@ void UWHRunState_Floor::OnEnterState(AWHGameState* InGameState)
 	const AWHGameMode* GameMode = InGameState->GetWorld()->GetAuthGameMode<AWHGameMode>();
 	Config = GameMode ? GameMode->GetDungeonConfig() : nullptr;
 
-	// 장의 마지막 층은 장 마지막 층 모드(결투) 후보에서
+	// 장마다 후보 목록을 사용하되, 장 목록이 비어 있는 기존 설정은 공통 후보 목록을 사용한다.
 	const int32 FloorsPerChapter = GameMode ? GameMode->GetFloorsPerChapter() : 3;
 	const int32 NextFloor = InGameState->GetCurrentFloor() + 1;
-	const bool bChapterFinalFloor = FloorsPerChapter > 0 && NextFloor % FloorsPerChapter == 0;
-	InGameState->AdvanceFloor(Config ? (bChapterFinalFloor ? Config->ChapterFinalFloorModes : Config->NormalFloorModes) : NoFloorModes);
+	const FWHChapterConfig* Chapter = Config ? Config->GetChapterForFloor(NextFloor, FloorsPerChapter) : nullptr;
+	static const TArray<TObjectPtr<UWHFloorModeData>> NoFloorModes;
+	SelectedEntryIndex = InGameState->AdvanceFloor(Config ? Config->GetModeCandidatesForFloor(NextFloor, FloorsPerChapter) : NoFloorModes);
 
 	TActorIterator<ADungeonGenerator> It(InGameState->GetWorld());
 	Generator = It ? *It : nullptr;
 	if (!Config || !Generator.IsValid() || !InGameState->GetCurrentFloorMode())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[WHRunState_Floor] Floor %d is not generated (DungeonConfig=%s Generator=%s Mode=%s)"),
-			InGameState->GetCurrentFloor(), *GetNameSafe(Config), *GetNameSafe(Generator.Get()), *GetNameSafe(InGameState->GetCurrentFloorMode()));
+		UE_LOG(LogTemp, Warning, TEXT("[WHRunState_Floor] Floor %d is not generated (DungeonConfig=%s ChapterIndex=%d Generator=%s Mode=%s)"),
+			InGameState->GetCurrentFloor(), *GetNameSafe(Config), Chapter ? (NextFloor - 1) / FloorsPerChapter : INDEX_NONE,
+			*GetNameSafe(Generator.Get()), *GetNameSafe(InGameState->GetCurrentFloorMode()));
 		return;
 	}
 
@@ -156,7 +156,11 @@ void UWHRunState_Floor::GenerateFloor()
 		GS->GetCurrentFloor(), *GetNameSafe(GS->GetCurrentFloorMode()), DungeonSeed);
 
 	Gen->OnDungeonGenerated.AddUniqueDynamic(this, &UWHRunState_Floor::HandleDungeonGenerated);
-	Gen->GenerateWithLayout(Config->MakeLayout(GS->GetCurrentFloorMode()), DungeonSeed);
+	const AWHGameMode* GameMode = GS->GetWorld()->GetAuthGameMode<AWHGameMode>();
+	const int32 FloorsPerChapter = GameMode ? GameMode->GetFloorsPerChapter() : 3;
+	const FWHChapterConfig* Chapter = Config->GetChapterForFloor(GS->GetCurrentFloor(), FloorsPerChapter);
+	const FWHFloorModeEntry* Entry = Config->GetEntryForFloor(GS->GetCurrentFloor(), FloorsPerChapter, SelectedEntryIndex);
+	Gen->GenerateWithLayout(Config->MakeLayout(GS->GetCurrentFloorMode(), Chapter, Entry), DungeonSeed);
 }
 
 void UWHRunState_Floor::HandleDungeonGenerated(bool bSuccess)

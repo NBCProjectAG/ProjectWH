@@ -7,6 +7,7 @@
 #include "Generation/DungeonRoomSet.h"
 #include "Generation/DungeonContentSet.h"
 #include "NavigationSystem.h"
+#include "Components/SceneComponent.h"
 
 namespace
 {
@@ -23,12 +24,13 @@ namespace
 ADungeonGenerator::ADungeonGenerator()
 {
 	PrimaryActorTick.bCanEverTick = false;
+	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot")));
 
 	// Required for HasAuthority() to mean anything on this actor: a non-replicated Actor has no
 	// distinct client role, so its Role defaults to ROLE_Authority on every machine (server AND
 	// every client) — without this, every client would independently run GenerateDungeon() too.
 	bReplicates = true;
-	// No components/transform to judge relevancy by — without this the net driver warns every tick.
+	// The generator must remain relevant even when clients are far from its origin.
 	bAlwaysRelevant = true;
 }
 
@@ -67,6 +69,9 @@ void ADungeonGenerator::ClearGeneration()
 	}
 	SpawnedActors.Reset();
 	PlacedRooms.Reset();
+	RoomCells.Reset();
+	PlacementGrid.Reset();
+	GridCellSize = 0.f;
 	RoomDepths.Reset();
 	ContentRecords.Reset();
 	Connections.Reset();
@@ -93,6 +98,21 @@ void ADungeonGenerator::GenerateDungeon()
 		OnDungeonGenerated.Broadcast(false);
 		return;
 	}
+	if (!ValidateGridLayout())
+	{
+		OnDungeonGenerated.Broadcast(false);
+		return;
+	}
+	GridCellSize = Layout.StartRoomClass->GetDefaultObject<ADungeonRoomBase>()->RoomDimensions.Depth;
+	const FTransform StartTransform = GetActorTransform();
+	PlacementGrid.Initialize(StartTransform, GridCellSize);
+	FIntPoint StartCell;
+	if (!PlacementGrid.TryReserve(StartTransform, StartCell))
+	{
+		UE_LOG(LogDungeonGeneration, Error, TEXT("GenerateDungeon: could not reserve Start cell"));
+		OnDungeonGenerated.Broadcast(false);
+		return;
+	}
 
 	// Attempt 0 uses the seed as-is; retries derive a new stream from it, so a seed always lands on the same retry.
 	const int32 StreamSeed = GenerationAttempt == 0 ? BaseSeed : static_cast<int32>(HashCombine(GetTypeHash(BaseSeed), GetTypeHash(GenerationAttempt)));
@@ -103,13 +123,27 @@ void ADungeonGenerator::GenerateDungeon()
 	UE_LOG(LogDungeonGeneration, Log, TEXT("GenerateDungeon: starting — RoomCount=%d Seed=%d Attempt=%d MaxPlacementAttemptsPerRoom=%d"),
 		Layout.RoomCount, BaseSeed, GenerationAttempt, MaxPlacementAttemptsPerRoom);
 
-	ADungeonRoomBase* NewStartRoom = GetWorld()->SpawnActor<ADungeonRoomBase>(Layout.StartRoomClass, GetActorTransform());
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ADungeonRoomBase* NewStartRoom = GetWorld()->SpawnActor<ADungeonRoomBase>(Layout.StartRoomClass, StartTransform, SpawnParams);
 	if (!NewStartRoom)
 	{
+		PlacementGrid.Release(StartCell);
 		UE_LOG(LogDungeonGeneration, Error, TEXT("GenerateDungeon: failed to spawn start room (%s)"), *GetNameSafe(Layout.StartRoomClass));
 		OnDungeonGenerated.Broadcast(false);
 		return;
 	}
+	FIntPoint ActualCell;
+	if (!ValidateGridRoom(NewStartRoom, false, TEXT("spawned Start"))
+		|| !PlacementGrid.TryGetCell(NewStartRoom->GetActorTransform(), ActualCell) || ActualCell != StartCell)
+	{
+		PlacementGrid.Release(StartCell);
+		NewStartRoom->Destroy();
+		UE_LOG(LogDungeonGeneration, Error, TEXT("GenerateDungeon: Start construction changed its grid footprint or transform"));
+		OnDungeonGenerated.Broadcast(false);
+		return;
+	}
+	RoomCells.Add(NewStartRoom, StartCell);
 	StartRoom = NewStartRoom;
 	AddPlacedRoom(NewStartRoom, nullptr);
 
@@ -124,22 +158,138 @@ void ADungeonGenerator::GenerateDungeon()
 		FMath::Max(GenerationStepInterval, KINDA_SMALL_NUMBER), true);
 }
 
+bool ADungeonGenerator::ValidateGridRoom(const ADungeonRoomBase* Room, bool bRequireBack, const FString& Context) const
+{
+	const ADungeonRoomBase* StartDefaults = Layout.StartRoomClass ? Layout.StartRoomClass->GetDefaultObject<ADungeonRoomBase>() : nullptr;
+	if (!Room || !StartDefaults)
+	{
+		UE_LOG(LogDungeonGeneration, Error, TEXT("Grid layout: missing room class (%s)"), *Context);
+		return false;
+	}
+	const FDungeonRoomDimensionsStruct& Expected = StartDefaults->RoomDimensions;
+	const FDungeonRoomDimensionsStruct& Dims = Room->RoomDimensions;
+	if (!FMath::IsFinite(Dims.Depth) || !FMath::IsFinite(Dims.Width) || !FMath::IsFinite(Dims.Height)
+		|| !FMath::IsNearlyEqual(Dims.Depth, Expected.Depth, 0.01f)
+		|| !FMath::IsNearlyEqual(Dims.Width, Expected.Depth, 0.01f)
+		|| !FMath::IsNearlyEqual(Dims.Height, Expected.Height, 0.01f))
+	{
+		UE_LOG(LogDungeonGeneration, Error, TEXT("Grid layout: %s (%s) is %.1fx%.1fx%.1f; expected %.1fx%.1fx%.1f"),
+			*GetNameSafe(Room->GetClass()), *Context, Dims.Depth, Dims.Width, Dims.Height,
+			Expected.Depth, Expected.Depth, Expected.Height);
+		return false;
+	}
+	if (!Room->GetActorScale3D().Equals(FVector::OneVector)
+		|| !Room->MeshAnchor || !Room->MeshAnchor->GetRelativeTransform().Equals(FTransform::Identity))
+	{
+		UE_LOG(LogDungeonGeneration, Error, TEXT("Grid layout: %s (%s) requires actor scale 1 and an identity MeshAnchor transform"),
+			*GetNameSafe(Room->GetClass()), *Context);
+		return false;
+	}
+	TSet<EDungeonRoomSideType> SeenSides;
+	for (EDungeonRoomSideType Side : Room->ExitSides)
+	{
+		if (Side > EDungeonRoomSideType::Right || SeenSides.Contains(Side))
+		{
+			UE_LOG(LogDungeonGeneration, Error, TEXT("Grid layout: invalid or duplicate ExitSides on %s (%s)"), *GetNameSafe(Room->GetClass()), *Context);
+			return false;
+		}
+		SeenSides.Add(Side);
+	}
+	if (bRequireBack && !SeenSides.Contains(EDungeonRoomSideType::Back))
+	{
+		UE_LOG(LogDungeonGeneration, Error, TEXT("Grid layout: %s (%s) must have a Back entrance"), *GetNameSafe(Room->GetClass()), *Context);
+		return false;
+	}
+	return true;
+}
+
+bool ADungeonGenerator::ValidateGridLayout() const
+{
+	const ADungeonRoomBase* StartDefaults = Layout.StartRoomClass->GetDefaultObject<ADungeonRoomBase>();
+	const FDungeonRoomDimensionsStruct& Dims = StartDefaults->RoomDimensions;
+	if (!FMath::IsFinite(Dims.Depth) || !FMath::IsFinite(Dims.Height) || Dims.Depth < 1.f || Dims.Height < 1.f
+		|| !GetActorScale3D().Equals(FVector::OneVector)
+		|| !GetActorQuat().GetUpVector().Equals(FVector::UpVector, 1.e-4))
+	{
+		UE_LOG(LogDungeonGeneration, Error, TEXT("Grid layout requires positive finite dimensions, generator scale 1, and yaw-only rotation"));
+		return false;
+	}
+	if (!ValidateGridRoom(StartDefaults, false, TEXT("StartRoomClass"))
+		|| Layout.StartRoomClass->HasAnyClassFlags(CLASS_Abstract) || StartDefaults->ExitSides.IsEmpty())
+	{
+		UE_LOG(LogDungeonGeneration, Error, TEXT("Grid layout requires a concrete StartRoomClass with at least one exit"));
+		return false;
+	}
+	bool bHasSelectableRoom = false;
+	for (const FDungeonRoomPoolEntryStruct& Entry : Layout.RoomSet->Rooms)
+	{
+		// PickRandomRoomClass clamps every weight to at least one, so validate every entry.
+		if (!Entry.RoomClass || Entry.RoomClass->HasAnyClassFlags(CLASS_Abstract)
+			|| !ValidateGridRoom(Entry.RoomClass->GetDefaultObject<ADungeonRoomBase>(), true, TEXT("RoomSet")))
+		{
+			UE_LOG(LogDungeonGeneration, Error, TEXT("Grid layout: invalid selectable RoomSet entry %s"), *GetNameSafe(Entry.RoomClass));
+			return false;
+		}
+		bHasSelectableRoom = true;
+	}
+	for (const TSubclassOf<ADungeonRoomBase>& RoomClass : Layout.FinalRooms)
+	{
+		if (!RoomClass || RoomClass->HasAnyClassFlags(CLASS_Abstract)
+			|| !ValidateGridRoom(RoomClass->GetDefaultObject<ADungeonRoomBase>(), true, TEXT("FinalRooms")))
+		{
+			UE_LOG(LogDungeonGeneration, Error, TEXT("Grid layout: invalid FinalRooms entry %s"), *GetNameSafe(RoomClass));
+			return false;
+		}
+	}
+	if (!bHasSelectableRoom)
+	{
+		UE_LOG(LogDungeonGeneration, Error, TEXT("Grid layout: RoomSet has no selectable room"));
+	}
+	return bHasSelectableRoom;
+}
+
 ADungeonRoomBase* ADungeonGenerator::SpawnRoomIfFree(TSubclassOf<ADungeonRoomBase> RoomClass, UDungeonExitPointComponent* Exit)
 {
+	if (!RoomClass || !IsValid(Exit)) { return nullptr; }
+	const FIntPoint* ParentCell = RoomCells.Find(Cast<ADungeonRoomBase>(Exit->GetOwner()));
 	const FTransform SpawnTransform(Exit->GetComponentRotation(), Exit->GetComponentLocation());
-	ADungeonRoomBase* Room = GetWorld()->SpawnActor<ADungeonRoomBase>(RoomClass, SpawnTransform);
+	FIntPoint Cell;
+	if (!ParentCell || !PlacementGrid.TryGetCell(SpawnTransform, Cell)
+		|| FMath::Abs(int64(Cell.X) - ParentCell->X) + FMath::Abs(int64(Cell.Y) - ParentCell->Y) != 1
+		|| !PlacementGrid.TryReserve(SpawnTransform, Cell))
+	{
+		return nullptr;
+	}
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ADungeonRoomBase* Room = GetWorld()->SpawnActor<ADungeonRoomBase>(RoomClass, SpawnTransform, SpawnParams);
 	if (!Room)
 	{
+		PlacementGrid.Release(Cell);
 		UE_LOG(LogDungeonGeneration, Warning, TEXT("SpawnRoomIfFree: SpawnActor(%s) failed"), *GetNameSafe(RoomClass));
 		return nullptr;
 	}
 
-	if (Room->GetOverlappingRooms().Num() > 0)
+	FIntPoint ActualCell;
+	if (!ValidateGridRoom(Room, true, TEXT("spawned room"))
+		|| !PlacementGrid.TryGetCell(Room->GetActorTransform(), ActualCell) || ActualCell != Cell)
 	{
+		PlacementGrid.Release(Cell);
 		Room->Destroy();
+		UE_LOG(LogDungeonGeneration, Error, TEXT("Grid placement: %s construction changed its footprint or transform"), *GetNameSafe(RoomClass));
 		return nullptr;
 	}
+	RoomCells.Add(Room, Cell);
 	return Room;
+}
+
+void ADungeonGenerator::ReleaseRoomCell(ADungeonRoomBase* Room)
+{
+	if (const FIntPoint* Cell = RoomCells.Find(Room))
+	{
+		PlacementGrid.Release(*Cell);
+		RoomCells.Remove(Room);
+	}
 }
 
 void ADungeonGenerator::AddPlacedRoom(ADungeonRoomBase* Room, UDungeonExitPointComponent* AttachedAt)
@@ -310,6 +460,7 @@ bool ADungeonGenerator::PlaceFinalRooms()
 		{
 			for (ADungeonRoomBase* Room : Chain)
 			{
+				ReleaseRoomCell(Room);
 				Room->Destroy();
 			}
 			continue;
