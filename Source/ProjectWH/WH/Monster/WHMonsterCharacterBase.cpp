@@ -6,9 +6,12 @@
 #include "WH/AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
+#include "WH/Monster/AI/WHMonsterAIController.h"
 #include "WH/Interaction/WHLootComponent.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "GameplayAbilitySpec.h"
+#include "GameplayEffect.h"
+#include "GameplayEffectExtension.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Controller.h"
@@ -168,6 +171,36 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
 	if (Data.NewValue >= Data.OldValue)
 	{
 		return;
+	}
+	
+	// 피해 효과에서 원래 공격자 확인
+	if (Data.GEModData)
+	{
+		const FGameplayEffectContextHandle& Context =
+			Data.GEModData->EffectSpec.GetContext();
+
+		AActor* Attacker = nullptr;
+
+		if (UAbilitySystemComponent* SourceASC =
+			Context.GetOriginalInstigatorAbilitySystemComponent())
+		{
+			Attacker = SourceASC->GetAvatarActor();
+		}
+
+		// ASC에서 찾지 못하면 원래 시전자 확인
+		if (!IsValid(Attacker))
+		{
+			Attacker = Context.GetOriginalInstigator();
+		}
+
+		if (IsValid(Attacker) && Attacker != this)
+		{
+			if (AWHMonsterAIController* MonsterAI =
+				Cast<AWHMonsterAIController>(GetController()))
+			{
+				MonsterAI->NotifyAttackedBy(Attacker);
+			}
+		}
 	}
 	
 	// 임시로 상체가 뒤로 움찔하는 반응

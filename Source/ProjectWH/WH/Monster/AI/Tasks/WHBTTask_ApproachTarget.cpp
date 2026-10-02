@@ -1,0 +1,242 @@
+﻿
+
+
+#include "WHBTTask_ApproachTarget.h"
+
+#include "AIController.h"
+#include "AITypes.h"
+#include "BehaviorTree/BehaviorTreeComponent.h"
+#include "BehaviorTree/BlackboardComponent.h"
+#include "Navigation/PathFollowingComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Engine/World.h"
+#include "WH/Monster/WHMonsterCharacterBase.h"
+#include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
+#include "WH/Monster/AI/WHMonsterAIController.h"
+
+UWHBTTask_ApproachTarget::UWHBTTask_ApproachTarget()
+{
+    NodeName = TEXT("Approach Target");
+
+    // 몬스터마다 접근 상태 보관
+    bCreateNodeInstance = true;
+    bNotifyTick = true;
+}
+
+EBTNodeResult::Type UWHBTTask_ApproachTarget::ExecuteTask(
+    UBehaviorTreeComponent& OwnerComp,
+    uint8* NodeMemory)
+{
+    ApproachTarget.Reset();
+    NextRepathTime = 0.0;
+    BlockedTime = 0.f;
+
+    AAIController* AI = OwnerComp.GetAIOwner();
+    AWHMonsterCharacterBase* Monster = AI
+        ? Cast<AWHMonsterCharacterBase>(AI->GetPawn())
+        : nullptr;
+
+    UBlackboardComponent* BB =
+        OwnerComp.GetBlackboardComponent();
+
+    AActor* Target = BB
+        ? Cast<AActor>(BB->GetValueAsObject(TEXT("TargetActor")))
+        : nullptr;
+
+    if (!IsValid(Monster) || !Monster->HasAuthority()
+        || Monster->IsDead() || !IsValid(Target))
+    {
+        return EBTNodeResult::Failed;
+    }
+
+    const TSubclassOf<UWHMonsterMeleeAbility> AbilityClass =
+        Monster->GetMeleeAbilityClass();
+
+    const UWHMonsterMeleeAbility* AbilityDefaults =
+        AbilityClass.GetDefaultObject();
+
+    if (!AbilityDefaults)
+    {
+        return EBTNodeResult::Failed;
+    }
+
+    // 이미 공격 가능한 위치라면 접근 완료
+    if (AbilityDefaults->CanStartMeleeAttack(Monster, Target))
+    {
+        AI->StopMovement();
+        Monster->GetCharacterMovement()->StopMovementImmediately();
+        return EBTNodeResult::Succeeded;
+    }
+
+    ApproachTarget = Target;
+    LastProgressLocation = Monster->GetActorLocation();
+
+    RequestApproach(OwnerComp);
+
+    return EBTNodeResult::InProgress;
+}
+
+void UWHBTTask_ApproachTarget::TickTask(
+    UBehaviorTreeComponent& OwnerComp,
+    uint8* NodeMemory,
+    float DeltaSeconds)
+{
+    AAIController* AI = OwnerComp.GetAIOwner();
+    AWHMonsterCharacterBase* Monster = AI
+        ? Cast<AWHMonsterCharacterBase>(AI->GetPawn())
+        : nullptr;
+
+    UBlackboardComponent* BB =
+        OwnerComp.GetBlackboardComponent();
+
+    AActor* Target = ApproachTarget.Get();
+
+    // 타깃 변경이나 사망 시 기존 접근 종료
+    if (!IsValid(Monster) || !Monster->HasAuthority()
+        || Monster->IsDead() || !IsValid(Target)
+        || !BB
+        || BB->GetValueAsObject(TEXT("TargetActor")) != Target)
+    {
+        if (AI)
+        {
+            AI->StopMovement();
+        }
+
+        ApproachTarget.Reset();
+        FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
+        return;
+    }
+
+    const TSubclassOf<UWHMonsterMeleeAbility> AbilityClass =
+        Monster->GetMeleeAbilityClass();
+
+    const UWHMonsterMeleeAbility* AbilityDefaults =
+        AbilityClass.GetDefaultObject();
+
+    if (!AbilityDefaults)
+    {
+        AI->StopMovement();
+        ApproachTarget.Reset();
+        FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
+        return;
+    }
+
+    // 이동 완료가 아닌 공격 가능 여부로 성공 판단
+    if (AbilityDefaults->CanStartMeleeAttack(Monster, Target))
+    {
+        AI->StopMovement();
+        Monster->GetCharacterMovement()->StopMovementImmediately();
+
+        ApproachTarget.Reset();
+        FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
+        return;
+    }
+
+    // 누적 10cm 이상 이동하면 진전이 있는 것으로 판단
+    const FVector CurrentLocation = Monster->GetActorLocation();
+
+    if (FVector::DistSquared(CurrentLocation, LastProgressLocation)
+        >= FMath::Square(10.f))
+    {
+        LastProgressLocation = CurrentLocation;
+        BlockedTime = 0.f;
+    }
+    else
+    {
+        BlockedTime += DeltaSeconds;
+    }
+
+    const float WaitTime =
+        FMath::Max(0.1f, Monster->GetUnreachableTargetWaitTime());
+
+    // 정해진 시간 동안 움직이지 못하면 접근 실패
+    // 정해진 시간 동안 움직이지 못하면 추격 포기
+    if (BlockedTime >= WaitTime)
+    {
+        AI->StopMovement();
+        Monster->GetCharacterMovement()->StopMovementImmediately();
+
+        UE_LOG(LogTemp, Log,
+            TEXT("[MonsterAI] %s approach timed out: %s"),
+            *GetNameSafe(Monster),
+            *GetNameSafe(Target));
+
+        ApproachTarget.Reset();
+
+        if (AWHMonsterAIController* MonsterAI =
+            Cast<AWHMonsterAIController>(AI))
+        {
+            MonsterAI->AbandonUnreachableTarget(Target);
+        }
+
+        // BB 변경으로 이미 중단된 작업은 다시 종료하지 않음
+        if (OwnerComp.GetTaskStatus(this) == EBTTaskStatus::Active)
+        {
+            FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
+        }
+
+        return;
+    }
+
+    UWorld* World = Monster->GetWorld();
+
+    // 경로 끝에 도착했거나 막혔으면 주기적으로 재요청
+    if (World && World->GetTimeSeconds() >= NextRepathTime)
+    {
+        if (AI->GetMoveStatus() == EPathFollowingStatus::Idle
+            || BlockedTime >= 0.5f)
+        {
+            RequestApproach(OwnerComp);
+        }
+    }
+}
+
+void UWHBTTask_ApproachTarget::RequestApproach(
+    UBehaviorTreeComponent& OwnerComp)
+{
+    AAIController* AI = OwnerComp.GetAIOwner();
+    AActor* Target = ApproachTarget.Get();
+    UWorld* World = AI ? AI->GetWorld() : nullptr;
+
+    if (!AI || !IsValid(Target) || !World)
+    {
+        return;
+    }
+
+    // 경로 요청 간격 제한
+    NextRepathTime = World->GetTimeSeconds() + 0.5;
+
+    FAIMoveRequest MoveRequest(Target);
+    MoveRequest.SetUsePathfinding(true);
+
+    // 목적지까지 못 가더라도 부분 경로 사용
+    MoveRequest.SetAllowPartialPath(true);
+    MoveRequest.SetRequireNavigableEndLocation(false);
+
+    // NavMesh 밖의 목표 위치도 경로 탐색에 사용
+    MoveRequest.SetProjectGoalLocation(false);
+
+    MoveRequest.SetAcceptanceRadius(30.f);
+    MoveRequest.SetReachTestIncludesAgentRadius(true);
+    MoveRequest.SetReachTestIncludesGoalRadius(true);
+    MoveRequest.SetCanStrafe(false);
+
+    AI->MoveTo(MoveRequest);
+}
+
+EBTNodeResult::Type UWHBTTask_ApproachTarget::AbortTask(
+    UBehaviorTreeComponent& OwnerComp,
+    uint8* NodeMemory)
+{
+    // 다른 행동으로 넘어갈 때 이전 이동 정리
+    if (AAIController* AI = OwnerComp.GetAIOwner())
+    {
+        AI->StopMovement();
+    }
+
+    ApproachTarget.Reset();
+    NextRepathTime = 0.0;
+    BlockedTime = 0.f;
+
+    return EBTNodeResult::Aborted;
+}

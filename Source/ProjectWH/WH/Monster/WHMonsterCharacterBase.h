@@ -67,6 +67,12 @@ public:
 	{
 		return CloseTargetKeepDistance;
 	}
+	
+	// AI의 접근 불가 대기 시간
+	float GetUnreachableTargetWaitTime() const
+	{
+		return UnreachableTargetWaitTime;
+	}
 
 protected:
 	virtual void BeginPlay() override;
@@ -207,5 +213,11 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent,
 		Category = "Monster|Corpse")
 	void OnCorpseDissolveStarted(float Duration);
+	
+	// 접근이 막혔을 때 재탐색하며 기다릴 시간
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|AI",
+		meta = (ClampMin = "0.1"))
+	float UnreachableTargetWaitTime = 5.f;
 
 };
