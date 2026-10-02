@@ -67,3 +67,47 @@ bool UWHInventoryScreenWidget::ShouldDropAtLocation(
 
 	return true;
 }
+
+void UWHInventoryScreenWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+
+	OnWindowStateChanged.AddUniqueDynamic(
+		this,
+		&ThisClass::HandleWindowStateChanged);
+
+	// 초기 상태에도 적용합니다.
+	HandleWindowStateChanged(
+		IsInventoryWindowOpen(),
+		IsEquipmentWindowOpen());
+}
+
+void UWHInventoryScreenWidget::NativeDestruct()
+{
+	OnWindowStateChanged.RemoveDynamic(
+		this,
+		&ThisClass::HandleWindowStateChanged);
+
+	Super::NativeDestruct();
+}
+
+void UWHInventoryScreenWidget::HandleWindowStateChanged(
+	bool bInInventoryOpen,
+	bool bInEquipmentOpen)
+{
+	if (InventoryDropBlockArea)
+	{
+		InventoryDropBlockArea->SetVisibility(
+			bInInventoryOpen
+			? ESlateVisibility::Visible
+			: ESlateVisibility::Collapsed);
+	}
+
+	if (EquipmentDropBlockArea)
+	{
+		EquipmentDropBlockArea->SetVisibility(
+			bInEquipmentOpen
+			? ESlateVisibility::Visible
+			: ESlateVisibility::Collapsed);
+	}
+}

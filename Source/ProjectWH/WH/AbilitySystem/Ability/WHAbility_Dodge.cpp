@@ -5,6 +5,7 @@
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Combat/WHCombatStatics.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
 #include "Engine/OverlapResult.h"
 #include "CollisionQueryParams.h"
@@ -81,6 +82,13 @@ void UWHAbility_Dodge::ActivateAbility(
 		MontageTask->OnInterrupted.AddDynamic(this, &UWHAbility_Dodge::OnMontageInterrupted);
 		MontageTask->OnCancelled.AddDynamic(this, &UWHAbility_Dodge::OnMontageInterrupted);
 		MontageTask->ReadyForActivation();
+
+		// Moving dodge: the owning client decides the run exit; EndAbility replicates it to the server
+		if (!bStandingStill && ActorInfo->IsLocallyControlled() && Character)
+		{
+			Character->GetWorldTimerManager().SetTimer(
+				RunExitTimerHandle, this, &UWHAbility_Dodge::CheckRunExit, 1.0f / 30.0f, true, RunExitStartTime);
+		}
 	}
 	else
 	{
@@ -95,8 +103,29 @@ void UWHAbility_Dodge::EndAbility(
 	bool bReplicateEndAbility,
 	bool bWasCancelled)
 {
+	if (AWHCharacter* Character = GetWHCharacterFromActorInfo())
+	{
+		Character->GetWorldTimerManager().ClearTimer(RunExitTimerHandle);
+	}
+
 	// Invulnerability tag is cleaned up automatically by the engine (ActivationOwnedTags) on EndAbility
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UWHAbility_Dodge::CheckRunExit()
+{
+	AWHCharacter* Character = GetWHCharacterFromActorInfo();
+	if (!Character || Character->GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero())
+	{
+		return;
+	}
+
+	// Stop with our own blend first; ending the ability alone would use the montage's default blend-out
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->CurrentMontageStop(RunExitBlendTime);
+	}
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }
 
 bool UWHAbility_Dodge::CheckPerfectDodgeWindow() const

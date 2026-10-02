@@ -61,9 +61,9 @@ protected:
     TObjectPtr<UImage> ItemIcon;
     UPROPERTY()
     TObjectPtr<UGridInventoryPanelWidget> DragGrid;
-    UPROPERTY(meta=(BindWidget))
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UTextBlock> ItemName;
-    UPROPERTY(meta=(BindWidget))
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UTextBlock> QuantityText;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& Geometry, const FPointerEvent& Event) override;
@@ -84,7 +84,7 @@ public:
     FText SlotTitle;
     void Refresh(UGridInventoryComponent* InInventory);
 protected:
-    UPROPERTY(meta=(BindWidget))
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UTextBlock> SlotLabel;
     virtual void NativePreConstruct() override;
     virtual bool NativeOnDrop(const FGeometry& Geometry, const FDragDropEvent& Event, UDragDropOperation* Operation) override;
@@ -107,9 +107,9 @@ public:
     FIntPoint DesignerGridSize = FIntPoint(7, 10);
     void Refresh(UGridInventoryComponent* InInventory);
 protected:
-    UPROPERTY(meta=(BindWidget))
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UCanvasPanel> InventoryCanvas;
-    UPROPERTY(meta=(BindWidget))
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<USizeBox> GridSizeBox;
     UPROPERTY()
     TObjectPtr<UGridInventoryComponent> Inventory;
@@ -126,7 +126,7 @@ public:
     UPROPERTY(BlueprintAssignable, Category="Window")
     FGridWindowCloseRequested OnCloseRequested;
 protected:
-    UPROPERTY(meta=(BindWidget))
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UButton> CloseButton;
     UFUNCTION()
     void RequestClose();
@@ -152,7 +152,7 @@ protected:
     void Consolidate();
     UFUNCTION()
     void Sort();
-    UPROPERTY(meta=(BindWidget))
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UGridInventoryPanelWidget> InventoryPanel;
 };
 
@@ -217,15 +217,15 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="Inventory")
     TObjectPtr<UGridInventoryComponent> Inventory;
 protected:
-    UPROPERTY(meta=(BindWidget))
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UGridInventoryBagWindowWidget> InventoryWindow;
-    UPROPERTY(meta=(BindWidget))
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UGridEquipmentWindowWidget> EquipmentWindow;
-    UPROPERTY(meta=(BindWidget))
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UButton> InventoryToggleButton;
-    UPROPERTY(meta=(BindWidget))
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UButton> EquipmentToggleButton;
-    UPROPERTY(meta=(BindWidget))
+    UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UTextBlock> StatusText;
     UFUNCTION()
     void Refresh();

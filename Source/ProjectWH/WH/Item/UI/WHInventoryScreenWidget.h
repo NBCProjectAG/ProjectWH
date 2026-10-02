@@ -17,9 +17,17 @@ public:
 	bool ShouldDropAtLocation(const FVector2D& ScreenPosition) const;
 
 protected:
-	UPROPERTY(meta = (BindWidget))
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+
+	UFUNCTION()
+	void HandleWindowStateChanged(
+		bool bInInventoryOpen,
+		bool bInEquipmentOpen);
+	
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UBorder> InventoryDropBlockArea;
 
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UBorder> EquipmentDropBlockArea;
 };

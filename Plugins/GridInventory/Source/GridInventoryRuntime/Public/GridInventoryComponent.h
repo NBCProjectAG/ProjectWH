@@ -22,6 +22,9 @@ public:
     TSoftObjectPtr<UGridEquipmentConfig> EquipmentConfig;
     UFUNCTION(BlueprintPure, Category="Inventory|Equipment")
     bool IsEquipmentSlotEnabled(EGridEquipmentSlot EquipmentSlot) const { return EnabledEquipmentParts.IsEnabled(EquipmentSlot); }
+    // 현재 활성화된 장비 부위를 값으로 반환합니다.
+    UFUNCTION(BlueprintPure, Category="Inventory|Equipment")
+    FGridEquipmentParts GetEnabledEquipmentParts() const  {  return EnabledEquipmentParts;  }
     /** Empty equipment only; cannot silently disable an occupied slot. */
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Inventory|Equipment")
     bool ConfigureEquipmentParts(const FGridEquipmentParts& Parts);
