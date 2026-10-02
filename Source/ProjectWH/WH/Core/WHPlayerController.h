@@ -4,6 +4,7 @@
 #include "GameFramework/PlayerController.h"
 #include "WH/Interaction/WHBonfire.h"
 #include "WH/Record/WHRecordTypes.h"
+#include "TimerManager.h"
 #include "WHPlayerController.generated.h"
 
 class ALevelSequenceActor;
@@ -122,11 +123,16 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "WH|UI")
 	TSubclassOf<UWHInGameHUDWidget> InGameHUDWidgetClass;
 
 private:
+    // Local presentation of replicated/predicted GAS cooldown state.
+    void RefreshHUDGameplayState();
+    FTimerHandle HUDGameplayStateTimer;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UWHInGameHUDWidget> InGameHUDWidget;
 

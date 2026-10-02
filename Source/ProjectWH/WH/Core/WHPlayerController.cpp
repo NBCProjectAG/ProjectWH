@@ -1,4 +1,8 @@
 #include "WHPlayerController.h"
+#include "AbilitySystemComponent.h"
+#include "GameplayEffect.h"
+#include "WH/Characters/WHCharacter.h"
+#include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WHGameMode.h"
 #include "Loading/WHLoadingSubsystem.h"
 #include "Session/WHSessionSubsystem.h"
@@ -6,7 +10,7 @@
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
-#include "WH/UI/WHInGameHUDWidget.h"
+#include "WH/UI/InGame/WHInGameHUDWidget.h"
 #include "WH/UI/Party/WHPartyBoardWidget.h"
 #include "WH/Record/WHRecordSubsystem.h"
 #include "WH/Core/Message/WHMessageTags.h"
@@ -31,7 +35,10 @@ void AWHPlayerController::BeginPlay()
 
 	if (IsLocalController())
 	{
-		// Default to game-only input mode
+		// Read actual GAS state, including expiration/removal and server correction.
+        GetWorldTimerManager().SetTimer(HUDGameplayStateTimer, this,
+            &ThisClass::RefreshHUDGameplayState, 0.05f, true);
+        // Default to game-only input mode
 		FInputModeGameOnly InputMode;
 		SetInputMode(InputMode);
 
@@ -267,4 +274,49 @@ void AWHPlayerController::Debug_TravelToRunServer(const FString& URL)
 	{
 		SessionSubsystem->TravelToRunServer(URLs);
 	}
+}
+
+void AWHPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    GetWorldTimerManager().ClearTimer(HUDGameplayStateTimer);
+    Super::EndPlay(EndPlayReason);
+}
+
+void AWHPlayerController::RefreshHUDGameplayState()
+{
+    if (!IsLocalController() || !IsValid(InGameHUDWidget.Get()) || !InGameHUDWidget->IsInViewport()) return;
+    const AWHCharacter* HUDCharacter = Cast<AWHCharacter>(GetPawn());
+    const UAbilitySystemComponent* ASC = HUDCharacter ? HUDCharacter->GetAbilitySystemComponent() : nullptr;
+
+    // Re-querying also covers a late ASC/attribute initialization and possession changes.
+    const float Health = ASC ? ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute()) : 0.f;
+    const float MaxHealth = ASC ? ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute()) : 0.f;
+    InGameHUDWidget->UpdateHealth(Health, MaxHealth);
+
+    const FName TagNames[] = { FName(TEXT("Cooldown.Skill1")), FName(TEXT("Cooldown.Skill2")) };
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        float Remaining = 0.f;
+        float Duration = 0.f;
+        const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TagNames[Index], false);
+        if (ASC && Tag.IsValid())
+        {
+            FGameplayTagContainer CooldownQueryTags;
+            CooldownQueryTags.AddTag(Tag);
+            const auto Times = ASC->GetActiveEffectsTimeRemainingAndDuration(
+                FGameplayEffectQuery::MakeQuery_MatchAnyOwningTags(CooldownQueryTags));
+            // Prediction and server effects may overlap: keep the longest remaining lock.
+            for (const TPair<float, float>& Time : Times)
+            {
+                if (FMath::IsFinite(Time.Key) && FMath::IsFinite(Time.Value) &&
+                    Time.Key > Remaining && Time.Value > 0.f)
+                {
+                    Remaining = Time.Key;
+                    Duration = Time.Value;
+                }
+            }
+        }
+        const float Percent = Duration > 0.f ? FMath::Clamp(Remaining / Duration, 0.f, 1.f) : 0.f;
+        InGameHUDWidget->SetGameplayCooldownPercent(Index, Percent);
+    }
 }
