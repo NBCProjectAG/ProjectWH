@@ -73,8 +73,12 @@ void UWHQuickSlotHUDWidget::NativeDestruct()
             this, &ThisClass::ToggleSelectionList);
     }
     
-    if (InventoryComponent){}
-
+    if (InventoryComponent)
+    {
+        InventoryComponent->OnInventoryChanged.RemoveDynamic(
+            this, &ThisClass::RefreshMainSlot);
+    }
+    
     UnbindSelectionEntries();
     FinalizeCloseSelectionList();
     
@@ -85,6 +89,30 @@ void UWHQuickSlotHUDWidget::NativeDestruct()
 
 void UWHQuickSlotHUDWidget::RefreshMainSlot()
 {
+    APlayerController* OwningPC = GetOwningPlayer();
+
+    UGridInventoryComponent* ResolvedInventory =
+        OwningPC && OwningPC->PlayerState
+        ? OwningPC->PlayerState->FindComponentByClass<UGridInventoryComponent>()
+        : nullptr;
+
+    if (InventoryComponent != ResolvedInventory)
+    {
+        if (InventoryComponent)
+        {
+            InventoryComponent->OnInventoryChanged.RemoveDynamic(
+                this, &ThisClass::RefreshMainSlot);
+        }
+
+        InventoryComponent = ResolvedInventory;
+    }
+
+    if (InventoryComponent)
+    {
+        InventoryComponent->OnInventoryChanged.AddUniqueDynamic(
+            this, &ThisClass::RefreshMainSlot);
+    }
+    
     if (MainItemIcon)
     {
         MainItemIcon->SetVisibility(ESlateVisibility::Collapsed);
