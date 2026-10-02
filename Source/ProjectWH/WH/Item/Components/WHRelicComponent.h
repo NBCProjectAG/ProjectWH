@@ -30,6 +30,10 @@ struct PROJECTWH_API FWHRelicEntry
 
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Relic")
 	int32 RemainingActivations = INDEX_NONE;
+	
+	// INDEX_NONE: 미착용. 0~2: 기본 착용칸. 3: 해금된 보너스칸.
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Relic")
+	int32 EquippedSlotIndex = INDEX_NONE;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHRelicsChangedDelegate);
@@ -49,14 +53,6 @@ public:
 	virtual void GetLifetimeReplicatedProps(
 		TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-		// 보유 가능한 유물 개수. 유물 UI의 최대 칸 수로도 사용.
-	UPROPERTY(
-		EditDefaultsOnly,
-		BlueprintReadOnly,
-		Category = "WH|Relic",
-		meta = (ClampMin = "1"))
-	int32 MaxRelicSlots = 8;
-
 	UPROPERTY(BlueprintAssignable, Category = "WH|Relic")
 	FWHRelicsChangedDelegate OnRelicsChanged;
 
@@ -72,38 +68,80 @@ public:
 		return Relics.Num();
 	}
 	
+	// 기본 3칸 + 조건부 보너스 1칸.
+	static constexpr int32 RelicEquipSlotCount = 3;
+	static constexpr int32 MaxRelicEquipSlotCount =
+		RelicEquipSlotCount + 1;
+
+	// 현재 실제로 착용 가능한 칸 수: 3 또는 4.
+	UFUNCTION(BlueprintPure, Category = "WH|Relic")
+	int32 GetRelicEquipSlotCount() const
+	{
+		return RelicEquipSlotCount	+ (bBonusRelicSlotUnlocked ? 1 : 0);
+	}
+
+	// UI는 잠긴 보너스칸까지 포함해 항상 4칸을 표시합니다.
+	UFUNCTION(BlueprintPure, Category = "WH|Relic")
+	int32 GetMaxRelicEquipSlotCount() const
+	{
+		return MaxRelicEquipSlotCount;
+	}
+
+	UFUNCTION(BlueprintPure, Category = "WH|Relic")
+	bool IsBonusRelicSlotUnlocked() const
+	{
+		return bBonusRelicSlotUnlocked;
+	}
+
+	UFUNCTION(BlueprintPure, Category = "WH|Relic")
+	bool IsRelicEquipSlotUnlocked(int32 InEquipSlotIndex) const
+	{
+		return InEquipSlotIndex >= 0
+			&& InEquipSlotIndex < GetRelicEquipSlotCount();
+	}
+
+	// 보유한 유물이 착용 중인지 확인합니다.
+	UFUNCTION(BlueprintPure, Category = "WH|Relic")
+	bool IsRelicEquipped(FGuid InstanceId) const;
+
+	// 보관함 UI에서 표시할 미착용 유물 목록입니다.
+	UFUNCTION(BlueprintPure, Category = "WH|Relic")
+	TArray<FWHRelicEntry> GetStoredRelics() const;
+
+	// 착용 슬롯 한 칸의 내용을 조회합니다.
+	UFUNCTION(BlueprintPure, Category = "WH|Relic")
+	bool GetRelicInEquipSlot(int32 EquipSlotIndex,	FWHRelicEntry& OutEntry) const;
+
+	// 소유 클라이언트에서 호출하면 서버로 요청됩니다.
+	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "WH|Relic")
+	void ServerEquipRelic(	FGuid InstanceId,	int32 TargetEquipSlotIndex);
+
+	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "WH|Relic")
+	void ServerUnequipRelic(FGuid InstanceId);
+	
 	UFUNCTION(BlueprintPure, Category = "WH|Relic")
 	bool IsRelicDefinition(FName DefinitionId) const;
 
 	UFUNCTION(BlueprintPure, Category = "WH|Relic")
-	bool FindRelic(
-		FGuid InstanceId,
-		FWHRelicEntry& OutEntry) const;
+	bool FindRelic(	FGuid InstanceId,	FWHRelicEntry& OutEntry) const;
 
 		// 서버에서 유물을 추가.
 		// 반환값은 실제로 추가된 개수.
-	UFUNCTION(
-		BlueprintCallable,
-		BlueprintAuthorityOnly,
-		Category = "WH|Relic")
-	int32 AddRelic(
-		FName DefinitionId,
-		int32 Count = 1);
+	UFUNCTION(BlueprintCallable,BlueprintAuthorityOnly,	Category = "WH|Relic")
+	int32 AddRelic(	FName DefinitionId,	int32 Count = 1);
+	
+	// 서버: 드롭한 유물의 남은 발동 횟수를 유지해서 다시 추가합니다.
+	// 새 인스턴스 ID를 발급하고 미착용 상태로 보관합니다.
+	bool AddRelicWithState(const FWHRelicEntry& InEntry);
 
 		// 서버에서 유물 한 개를 제거.
-	UFUNCTION(
-		BlueprintCallable,
-		BlueprintAuthorityOnly,
-		Category = "WH|Relic")
+	UFUNCTION(	BlueprintCallable,	BlueprintAuthorityOnly,	Category = "WH|Relic")
 	bool RemoveRelic(FGuid InstanceId);
 
 	//* 유물 효과가 실제로 성공한 뒤 호출.
 		// 유지형 유물은 그대로 남음.
 		// 횟수 제한형 유물은 남은 횟수를 1 감소, 0이 될 시 유물을 제거.
-	UFUNCTION(
-		BlueprintCallable,
-		BlueprintAuthorityOnly,
-		Category = "WH|Relic")
+	UFUNCTION(	BlueprintCallable,	BlueprintAuthorityOnly,	Category = "WH|Relic")
 	bool RecordSuccessfulActivation(FGuid InstanceId);
 	
 protected:
@@ -115,6 +153,12 @@ protected:
 private:
 	UPROPERTY(ReplicatedUsing = OnRep_Relics)
 	TArray<FWHRelicEntry> Relics;
+	
+	UPROPERTY(ReplicatedUsing = OnRep_BonusRelicSlotUnlocked)
+	bool bBonusRelicSlotUnlocked = false;
+
+	UFUNCTION()
+	void OnRep_BonusRelicSlotUnlocked();
 
 	// 유물 인스턴스별 WhileOwnedEffects 적용 핸들.
 	TMap<FGuid, TArray<FActiveGameplayEffectHandle>>
@@ -154,4 +198,9 @@ private:
 	const FWHRunPlayerMessageStruct& Message);
 
 	FGameplayMessageListenerHandle DeathPreventedListenerHandle;
+	
+	bool IsEntryEquipped(const FWHRelicEntry& Entry) const
+	{
+		return IsRelicEquipSlotUnlocked(Entry.EquippedSlotIndex);
+	}
 };

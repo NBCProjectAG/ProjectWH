@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GridInventoryPickup.h"
 #include "WH/Item/Types/WHItemStatTypes.h"
+#include "WH/Item/Components/WHRelicComponent.h"
 #include "WHItemPickup.generated.h"
 
 /**
@@ -22,6 +23,9 @@ public:
 		FName InDefinitionId,
 		int32 InCount,
 		const FWHItemInstanceStatsStruct* EquipmentStats);
+	
+	// 서버: 유물 한 개의 상태를 보관하고 수집 대기 상태로 만듭니다.
+	bool InitializeDroppedRelic(const FWHRelicEntry& InEntry);
 
 	// 원본 인벤토리에서 제거한 뒤 호출합니다.
 	void ActivatePickup();
@@ -39,6 +43,12 @@ private:
 	// Pickup의 Count가 여러 개라면 장비별 기록을 하나씩 보관합니다.
 	UPROPERTY(Transient)
 	TArray<FWHItemInstanceStatsStruct> PreparedEquipment;
+	
+	// 서버에서만 보관하는 드롭 유물의 상태입니다.
+	UPROPERTY(Transient)
+	FWHRelicEntry PreparedRelic;
+
+	bool bRelicStatePrepared = false;
 
 	bool bEquipmentStatsPrepared = false;
 	bool bAwaitingInventoryRemoval = false;

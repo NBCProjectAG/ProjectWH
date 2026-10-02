@@ -1,5 +1,7 @@
 ﻿// WHItemUseComponent.h
 
+// WHItemUseComponent.h
+
 #pragma once
 
 #include "CoreMinimal.h"
@@ -25,26 +27,42 @@ public:
 
 	void RequestUseItem(FGuid ItemInstanceId);
 	void RequestDropItem(FGuid ItemInstanceId);
+	void RequestDropRelic(FGuid RelicInstanceId);
 
+	// 일반 아이템의 버리기 방식.
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Item Drop")
-	EWHItemDropBehavior DropBehavior = EWHItemDropBehavior::SpawnWorldPickup;
+	EWHItemDropBehavior DropBehavior =
+		EWHItemDropBehavior::SpawnWorldPickup;
 
+	// 유물의 버리기 방식. 일반 아이템 설정과 별개입니다.
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Relic Drop")
+	EWHItemDropBehavior RelicDropBehavior =
+		EWHItemDropBehavior::SpawnWorldPickup;
+
+	// 일반 아이템과 유물이 공통으로 사용하는 픽업 클래스.
 	UPROPERTY(
 		EditDefaultsOnly,
 		Category = "WH|Item Drop",
-		meta = (EditCondition = "DropBehavior == EWHItemDropBehavior::SpawnWorldPickup"))
+		meta = (
+			EditCondition =
+			"DropBehavior == EWHItemDropBehavior::SpawnWorldPickup || RelicDropBehavior == EWHItemDropBehavior::SpawnWorldPickup"))
 	TSubclassOf<AGridInventoryPickup> PickupClass;
 
 	UPROPERTY(
 		EditDefaultsOnly,
 		Category = "WH|Item Drop",
-		meta = (ClampMin = "100.0", EditCondition = "DropBehavior == EWHItemDropBehavior::SpawnWorldPickup"))
+		meta = (
+			ClampMin = "100.0",
+			EditCondition =
+			"DropBehavior == EWHItemDropBehavior::SpawnWorldPickup || RelicDropBehavior == EWHItemDropBehavior::SpawnWorldPickup"))
 	float DropDistance = 180.0f;
-	
+
 	UPROPERTY(
-	EditDefaultsOnly,
-	Category = "WH|Item Drop",
-	meta = (EditCondition = "DropBehavior == EWHItemDropBehavior::SpawnWorldPickup"))
+		EditDefaultsOnly,
+		Category = "WH|Item Drop",
+		meta = (
+			EditCondition =
+			"DropBehavior == EWHItemDropBehavior::SpawnWorldPickup || RelicDropBehavior == EWHItemDropBehavior::SpawnWorldPickup"))
 	float DropHeight = 0.0f;
 
 private:
@@ -54,6 +72,10 @@ private:
 	UFUNCTION(Server, Reliable)
 	void ServerDropItem(FGuid ItemInstanceId);
 
+	UFUNCTION(Server, Reliable)
+	void ServerDropRelic(FGuid RelicInstanceId);
+
 	void UseItemOnServer(FGuid ItemInstanceId);
 	void DropItemOnServer(FGuid ItemInstanceId);
+	void DropRelicOnServer(FGuid RelicInstanceId);
 };

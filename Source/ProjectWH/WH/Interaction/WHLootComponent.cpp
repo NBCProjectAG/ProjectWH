@@ -10,6 +10,7 @@
 #include "TimerManager.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/WHGameState.h"
+#include "WH/Core/Message/WHMessageTags.h"
 #include "Engine/DataTable.h"
 #include "Misc/Crc.h"
 #include "Templates/UnrealTemplate.h"
@@ -17,6 +18,10 @@
 #include "WHTreasureChest.h"
 #include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
+#include "WH/Item/Components/WHRelicComponent.h"
+#include "WH/Item/Data/WHItemDefinitionDataAsset.h"
+#include "WH/Item/Fragments/Relic/WHItemRelicEffectFragment.h"
+#include "WH/Item/Types/WHItemCategoryType.h"
 
 namespace
 {
@@ -47,6 +52,7 @@ void UWHLootComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 
 	DOREPLIFETIME(UWHLootComponent, bLootable);
 	DOREPLIFETIME(UWHLootComponent, FinishedLooters);
+	DOREPLIFETIME(UWHLootComponent, bAllLooted);
 }
 
 void UWHLootComponent::BeginPlay()
@@ -125,10 +131,7 @@ void UWHLootComponent::BecomeLootable()
 	bLootable = true;
 	GetOwner()->ForceNetUpdate();
 
-	if (AutoLootRadius <= 0.0f)
-	{
-		return;
-	}
+	// 자동 루팅을 안 해도(AutoLootRadius 0) 돌린다: 덜 가져간 사람이 나가거나 죽어서 전원 완료가 되는 경우를 여기서 잡는다
 	GetWorld()->GetTimerManager().SetTimer(AutoLootTimerHandle, this, &UWHLootComponent::TickAutoLoot, AutoLootCheckInterval, true);
 }
 
@@ -279,6 +282,9 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 
 	UWHItemInstanceStatsComponent* InstanceStats =
 		PS->FindComponentByClass<UWHItemInstanceStatsComponent>();
+	
+	UWHRelicComponent* RelicComponent =
+	PS->FindComponentByClass<UWHRelicComponent>();
 
 	// 개인 루팅: 이 플레이어가 처음 루팅할 때 자기 몫을 굴린다
 	TMap<FName, int32>* Items = PendingLoot.Find(PS);
@@ -400,11 +406,60 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 			continue;
 		}
 
-		if (ItemRow->EquipmentType == EGridEquipmentSlot::None)
+		// DT의 유물 분류와 DA의 유물 Fragment를 함께 확인합니다.
+		// 기존 행에 Category가 빠져 있어도 유물 Fragment가 있으면 유물입니다.
+		bool bIsRelic =
+			ItemRow->Category == EWHItemCategoryType::Relic;
+
+		if (!bIsRelic)
 		{
+			const UWHItemDefinitionDataAsset* DefinitionAsset =	ItemRow->ItemDefinition.LoadSynchronous();
+
+			if (DefinitionAsset)
+			{
+				for (const TObjectPtr<UWHItemFragment>& Fragment : DefinitionAsset->Fragments)
+				{
+					if (Cast<UWHItemRelicEffectFragment>(Fragment.Get()))
+					{
+						bIsRelic = true;
+						break;
+					}
+				}
+			}
+		}
+
+		if (bIsRelic)
+		{
+			// 유물 보관함이 없으면 일반 인벤토리로 우회하지 않습니다.
+			// 남은 보상도 삭제하지 않습니다.
+			if (!IsValid(RelicComponent))
+			{
+				UE_LOG(LogTemp, Error,	TEXT("[WHLootRelic] Relic component missing. Item=%s"),	*ItemId.ToString());
+				continue;
+			}
+
+			const int32 AddedCount =
+				RelicComponent->AddRelic(ItemId, RemainingCount);
+
+			if (AddedCount <= 0)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[WHLootRelic] Add failed; reward retained. Item=%s"), *ItemId.ToString());
+				continue;
+			}
+
+			RemainingCount -= AddedCount;
+
+			if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
+			{
+				WHPS->RecordItemAcquired(ItemId, AddedCount);
+			}
+
+			UE_LOG(LogTemp, Log, TEXT("[WHLootRelic] Added Item=%s Count=%d Remaining=%d"),	*ItemId.ToString(),	AddedCount,	RemainingCount);
+		}
+		else if (ItemRow->EquipmentType == EGridEquipmentSlot::None)
+			{
 			// 소비 아이템 등은 기존 방식으로 지급합니다.
-			const FGridAddResult Result =
-				Inventory->AddItem(ItemId, RemainingCount);
+			const FGridAddResult Result = Inventory->AddItem(ItemId, RemainingCount);
 
 			if (Result.Added > 0)
 			{
@@ -633,13 +688,16 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 		
 		FinishedLooters.Add(PS);
 		GetOwner()->ForceNetUpdate();
+
+		if (AreAllPlayersFinished())
+		{
+			MarkAllLooted();
+		}
 	}
 }
 
 void UWHLootComponent::TickAutoLoot()
 {
-	bool bAllFinished = true;
-
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		const APlayerController* PC = It->Get();
@@ -649,18 +707,68 @@ void UWHLootComponent::TickAutoLoot()
 		{
 			continue;
 		}
-		bAllFinished = false;
 
 		const float Dist = FVector::Dist(Pawn->GetActorLocation(), GetOwner()->GetActorLocation()) - GetOwner()->GetSimpleCollisionRadius();
-		if (PS->IsAutoLootEnabled() && !IsActorDead(Pawn) && Dist <= AutoLootRadius)
+		if (AutoLootRadius > 0.0f && PS->IsAutoLootEnabled() && !IsActorDead(Pawn) && Dist <= AutoLootRadius)
 		{
 			Loot(Pawn, true);
 		}
 	}
 
-	// 지금 접속한 전원이 다 가져갔으면 더 볼 필요 없다
-	if (bAllFinished)
+	// 지금 접속해서 살아 있는 전원이 다 가져갔으면 더 볼 필요 없다 (덜 가져간 사람이 나가거나 죽어서 끝난 경우도 여기서 잡힌다)
+	if (AreAllPlayersFinished())
 	{
 		GetWorld()->GetTimerManager().ClearTimer(AutoLootTimerHandle);
+		MarkAllLooted();
 	}
+}
+
+bool UWHLootComponent::AreAllPlayersFinished() const
+{
+	bool bAnyPlayer = false;
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* PC = It->Get();
+		const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+		const AWHPlayerState* PS = PC ? PC->GetPlayerState<AWHPlayerState>() : nullptr;
+		// 죽은 플레이어는 기다리지 않는다 (부활해도 이미 끝난 시체는 못 가져감)
+		if (!Pawn || !PS || IsActorDead(Pawn))
+		{
+			continue;
+		}
+		if (!FinishedLooters.Contains(PS))
+		{
+			return false;
+		}
+		bAnyPlayer = true;
+	}
+
+	return bAnyPlayer;
+}
+
+void UWHLootComponent::MarkAllLooted()
+{
+	if (bAllLooted)
+	{
+		return;
+	}
+	bAllLooted = true;
+	GetOwner()->ForceNetUpdate();
+
+	// OnRep은 서버에서 안 불리므로 직접 호출 (몬스터 bIsDead와 같은 방식)
+	OnRep_AllLooted();
+}
+
+void UWHLootComponent::OnRep_AllLooted()
+{
+	if (!bAllLooted)
+	{
+		return;
+	}
+
+	// GMR은 머신 로컬이라 OnRep(클라)과 MarkAllLooted(서버) 양쪽에서 발행된다
+	FWHLootAllLootedMessageStruct Message;
+	Message.LootOwner = GetOwner();
+	WHMessageTags::Broadcast(this, WHMessageTags::Loot_AllLooted, Message);
 }

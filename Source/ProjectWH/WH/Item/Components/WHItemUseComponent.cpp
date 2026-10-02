@@ -18,6 +18,7 @@
 #include "WH/Item/Actors/WHItemPickup.h"
 #include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 #include "WH/Core/WHPlayerState.h"
+#include "WH/Item/Components/WHRelicComponent.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -447,5 +448,193 @@ void UWHItemUseComponent::DropItemOnServer(FGuid ItemInstanceId)
 
 	// 원본 제거를 완료한 뒤 수집을 허용합니다.
 	// 즉시 재획득되어 Pickup이 파괴될 수 있으므로 이후에는 접근하지 않습니다.
+	Pickup->ActivatePickup();
+}
+
+
+void UWHItemUseComponent::RequestDropRelic(
+	FGuid RelicInstanceId)
+{
+	if (!GetOwner() || !RelicInstanceId.IsValid())
+	{
+		return;
+	}
+
+	if (GetOwner()->HasAuthority())
+	{
+		DropRelicOnServer(RelicInstanceId);
+	}
+	else
+	{
+		ServerDropRelic(RelicInstanceId);
+	}
+}
+
+void UWHItemUseComponent::ServerDropRelic_Implementation(
+	FGuid RelicInstanceId)
+{
+	DropRelicOnServer(RelicInstanceId);
+}
+
+void UWHItemUseComponent::DropRelicOnServer(
+	FGuid RelicInstanceId)
+{
+	if (!GetOwner()
+		|| !GetOwner()->HasAuthority()
+		|| !RelicInstanceId.IsValid())
+	{
+		return;
+	}
+
+	APlayerController* PlayerController =
+		Cast<APlayerController>(GetOwner());
+
+	APlayerState* PlayerState = PlayerController
+		? PlayerController->PlayerState.Get()
+		: nullptr;
+
+	UWHRelicComponent* Relics = IsValid(PlayerState)
+		? PlayerState->FindComponentByClass<UWHRelicComponent>()
+		: nullptr;
+
+	if (!IsValid(Relics))
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[WHRelicDrop] WHRelicComponent missing."));
+		return;
+	}
+
+	FWHRelicEntry DroppedEntry;
+
+	if (!Relics->FindRelic(RelicInstanceId, DroppedEntry))
+	{
+		return;
+	}
+
+	// 즉시 삭제: 월드 액터를 만들지 않습니다.
+	if (RelicDropBehavior == EWHItemDropBehavior::DestroyItem)
+	{
+		const bool bRemoved = Relics->RemoveRelic(RelicInstanceId);
+
+		UE_LOG(
+			LogTemp,
+			Log,
+			TEXT("[WHRelicDrop] Destroy Item=%s Instance=%s Success=%d"),
+			*DroppedEntry.DefinitionId.ToString(),
+			*RelicInstanceId.ToString(),
+			bRemoved ? 1 : 0);
+
+		return;
+	}
+
+	if (RelicDropBehavior != EWHItemDropBehavior::SpawnWorldPickup)
+	{
+		return;
+	}
+
+	APawn* Pawn = PlayerController->GetPawn();
+	UWorld* World = GetWorld();
+
+	if (!IsValid(Pawn) || !World || !PickupClass)
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[WHRelicDrop] Pawn, World or PickupClass missing."));
+		return;
+	}
+
+	if (!PickupClass->IsChildOf(AWHItemPickup::StaticClass()))
+	{
+		UE_LOG(
+			LogTemp,
+			Error,
+			TEXT("[WHRelicDrop] PickupClass must derive from WHItemPickup."));
+		return;
+	}
+
+	const FVector SpawnLocation =
+		Pawn->GetActorLocation()
+		+ Pawn->GetActorForwardVector() * DropDistance
+		+ FVector(0.0f, 0.0f, DropHeight);
+
+	const FTransform SpawnTransform(
+		Pawn->GetActorRotation(),
+		SpawnLocation);
+
+	// 상태를 먼저 넣기 위해 지연 스폰합니다.
+	AWHItemPickup* Pickup =
+		World->SpawnActorDeferred<AWHItemPickup>(
+			PickupClass.Get(),
+			SpawnTransform,
+			Pawn,
+			Pawn,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+
+	if (!IsValid(Pickup))
+	{
+		return;
+	}
+
+	if (!Pickup->InitializeDroppedRelic(DroppedEntry))
+	{
+		Pickup->Destroy();
+		return;
+	}
+
+	Pickup->FinishSpawning(SpawnTransform);
+
+	if (!IsValid(Pickup) || Pickup->IsActorBeingDestroyed())
+	{
+		return;
+	}
+
+	// BP의 Construction Script 등이 데이터를 바꿨다면 취소합니다.
+	if (Pickup->DefinitionId != DroppedEntry.DefinitionId
+		|| Pickup->Count != 1)
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[WHRelicDrop] Pickup data changed during spawning."));
+
+		Pickup->Destroy();
+		return;
+	}
+
+	// 스폰 과정에서 원본 유물이 바뀌거나 사라졌다면 취소합니다.
+	FWHRelicEntry CurrentEntry;
+
+	if (!IsValid(Relics)
+		|| !Relics->FindRelic(RelicInstanceId, CurrentEntry)
+		|| CurrentEntry.DefinitionId != DroppedEntry.DefinitionId
+		|| CurrentEntry.RemainingActivations
+			!= DroppedEntry.RemainingActivations
+		|| CurrentEntry.EquippedSlotIndex
+			!= DroppedEntry.EquippedSlotIndex)
+	{
+		Pickup->Destroy();
+		return;
+	}
+
+	// 픽업 준비 성공 후에만 원본을 제거합니다.
+	// 기존 RemoveRelic이 착용 효과 정리와 UI 갱신도 처리합니다.
+	if (!Relics->RemoveRelic(RelicInstanceId))
+	{
+		Pickup->Destroy();
+		return;
+	}
+
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT("[WHRelicDrop] Spawned Item=%s Instance=%s Remaining=%d"),
+		*DroppedEntry.DefinitionId.ToString(),
+		*RelicInstanceId.ToString(),
+		DroppedEntry.RemainingActivations);
+
+	// 원본 제거가 끝났으므로 이제 다른 플레이어도 주울 수 있습니다.
 	Pickup->ActivatePickup();
 }

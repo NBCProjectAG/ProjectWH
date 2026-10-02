@@ -64,6 +64,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
 	float LandVariant = 0.f;
 
+	/** 착지 상태 가산(Land 모션) 알파. 서 있으면 1, 달리기 속도면 0 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
+	float LandAdditiveAlpha = 1.f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
 	float JumpStartDuration = 0.3f;
 
@@ -79,4 +83,70 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
 	FName RightFootBone = TEXT("Foot_R");
+
+	/** 풋 IK 컨트롤 릭 노드 알파. 공중, 몽타주 재생 중, 데디케이티드 서버에서는 0 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|FootIK")
+	float FootIKAlpha = 0.f;
+
+	/** 골반을 내릴 높이(cm, 0 이하). 낮은 쪽 발이 지면에 닿도록 한다 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|FootIK")
+	float PelvisOffset = 0.f;
+
+	/** 골반을 내린 뒤 기준으로 각 발 IK 목표를 올릴 높이(cm) */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|FootIK")
+	float LeftFootIKOffset = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|FootIK")
+	float RightFootIKOffset = 0.f;
+
+	/** 지면 기울기에 맞춘 발 회전(컴포넌트 공간, 애니메이션 회전 앞에 곱함) */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|FootIK")
+	FRotator LeftFootSlope = FRotator::ZeroRotator;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|FootIK")
+	FRotator RightFootSlope = FRotator::ZeroRotator;
+
+	/** 평지보다 이만큼 높은 지면까지 발을 올린다(cm) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|FootIK")
+	float FootTraceUp = 45.f;
+
+	/** 평지보다 이만큼 낮은 지면까지 발을 내린다(cm) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|FootIK")
+	float FootTraceDown = 45.f;
+
+	/** 계단을 오를 때 뒷발에 맞추느라 골반이 너무 내려가지 않게 막는다(cm) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|FootIK")
+	float MaxPelvisDrop = 20.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|FootIK")
+	float PelvisInterpSpeed = 8.f;
+
+	/** 발끝이 계단 앞면에 박히지 않도록 발끝 아래 지면도 본다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|FootIK")
+	FName LeftToeBone = TEXT("Toe_L");
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|FootIK")
+	FName RightToeBone = TEXT("Toe_R");
+
+	/** 이보다 가파른 지면(도)에는 발 회전을 맞추지 않는다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|FootIK")
+	float MaxFootSlopeAngle = 35.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|FootIK")
+	float FootIKInterpSpeed = 15.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|FootIK")
+	float FootIKAlphaInterpSpeed = 10.f;
+
+private:
+	void UpdateFootIK(float DeltaSeconds, const ACharacter* Character);
+
+	/** 발 아래 지면을 찾아 평지 대비 높이와 기울기 회전을 돌려준다. 못 찾으면 false */
+	bool TraceFoot(const ACharacter* Character, FName FootBone, FName ToeBone, float& OutOffset, FRotator& OutSlope) const;
+
+	/** 한 지점 아래로 레이를 쏴 지면을 찾는다 */
+	bool TraceGround(const ACharacter* Character, const FVector& Location, float GroundZ, FHitResult& OutHit) const;
+
+	float LeftFootOffset = 0.f;
+	float RightFootOffset = 0.f;
 };
