@@ -9,6 +9,7 @@
 
 class USpringArmComponent;
 class UCameraComponent;
+class UStaticMeshComponent;
 class UInputMappingContext;
 class UInputAction;
 class UWHAbilitySystemComponent;
@@ -191,6 +192,10 @@ protected:
 	/** Follow camera */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Camera")
 	TObjectPtr<UCameraComponent> FollowCamera;
+
+	/** Weapon held in the right hand (e.g. BattleMage's staff), on the mesh's weapon_r bone. Mesh picked per character BP; empty = no weapon. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Weapon")
+	TObjectPtr<UStaticMeshComponent> WeaponMeshComponent;
 
 	/** Default Input Mapping Context for character control */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
