@@ -1,6 +1,7 @@
 #include "WHAbility_Skill2.h"
 #include "WHTargetActor_FieldGrid.h"
 #include "Abilities/Tasks/AbilityTask_WaitTargetData.h"
+#include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
@@ -63,6 +64,15 @@ void UWHAbility_Skill2::ActivateAbility(
 	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::ActivateAbility: spawned %s, NumFields=%d, starting WaitTargetData task"),
 		*TargetActor->GetName(), NumFields);
 
+	if (TargetingMontage)
+	{
+		// No end callbacks: ConfirmMontage replaces it on confirm, and cancelling the targeting ends the ability anyway
+		UAbilityTask_PlayMontageAndWait* TargetingMontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+			this, TEXT("Skill2TargetingMontage"), TargetingMontage);
+		TargetingMontageTask->OnBlendOut.AddDynamic(this, &UWHAbility_Skill2::OnTargetingMontageBlendOut);
+		TargetingMontageTask->ReadyForActivation();
+	}
+
 	UAbilityTask_WaitTargetData* WaitTask = UAbilityTask_WaitTargetData::WaitTargetDataUsingActor(
 		this, TEXT("Skill2FieldTargeting"), EGameplayTargetingConfirmation::UserConfirmed, TargetActor);
 	WaitTask->ValidData.AddDynamic(this, &UWHAbility_Skill2::OnFieldTargetDataReady);
@@ -86,7 +96,30 @@ void UWHAbility_Skill2::OnFieldTargetDataReady(const FGameplayAbilityTargetDataH
 	{
 		SpawnFieldsFromTargetData(Data);
 	}
+
+	if (ConfirmMontage)
+	{
+		// Fields are already spawned; their ActivationDelay lines the burst up with the montage's impact frame
+		UAbilityTask_PlayMontageAndWait* ConfirmMontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+			this, TEXT("Skill2ConfirmMontage"), ConfirmMontage);
+		ConfirmMontageTask->OnCompleted.AddDynamic(this, &UWHAbility_Skill2::OnMontageCompleted);
+		ConfirmMontageTask->OnInterrupted.AddDynamic(this, &UWHAbility_Skill2::OnMontageInterrupted);
+		ConfirmMontageTask->OnCancelled.AddDynamic(this, &UWHAbility_Skill2::OnMontageInterrupted);
+		ConfirmMontageTask->ReadyForActivation();
+		return;
+	}
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+}
+
+void UWHAbility_Skill2::OnTargetingMontageBlendOut()
+{
+	// Only a natural end hands over to the loop; an interrupt (ConfirmMontage taking over) doesn't fire BlendOut
+	if (TargetingLoopMontage)
+	{
+		UAbilityTask_PlayMontageAndWait* LoopTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+			this, TEXT("Skill2TargetingLoopMontage"), TargetingLoopMontage);
+		LoopTask->ReadyForActivation();
+	}
 }
 
 void UWHAbility_Skill2::OnFieldTargetingCancelled(const FGameplayAbilityTargetDataHandle& Data)

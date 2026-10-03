@@ -43,6 +43,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill", meta = (ClampMin = "0.0"))
 	float FieldActivationDelay = 0.5f;
 
+	/** Played on activation (e.g. raising the staff). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")
+	TObjectPtr<UAnimMontage> TargetingMontage;
+
+	/** Follows TargetingMontage and loops for as long as the player aims. Needs a self-looping section. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")
+	TObjectPtr<UAnimMontage> TargetingLoopMontage;
+
+	UFUNCTION()
+	void OnTargetingMontageBlendOut();
+
+	/** Played on confirm (e.g. slamming the staff down); the ability ends with it. Match FieldActivationDelay to its impact frame. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")
+	TObjectPtr<UAnimMontage> ConfirmMontage;
+
 	UFUNCTION()
 	void OnFieldTargetDataReady(const FGameplayAbilityTargetDataHandle& Data);
 
