@@ -62,7 +62,7 @@ void UWHAugmentComponent::BeginPlay()
 
 void UWHAugmentComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (AugmentSelectedListenerHandle.IsValid() && UGameplayMessageSubsystem::HasInstance(this))
+	if (AugmentSelectedListenerHandle.IsValid() && GetWorld() && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		UGameplayMessageSubsystem::Get(this).UnregisterListener(AugmentSelectedListenerHandle);
 	}

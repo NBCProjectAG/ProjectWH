@@ -2,6 +2,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 
 void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
@@ -95,8 +96,8 @@ bool UWHAnimInstance::TraceFoot(const ACharacter* Character, FName FootBone, FNa
 		return false;
 	}
 
-	// 메시 루트가 평지 높이. 발목의 수평 위치에서 위아래로 쏜다
-	const float GroundZ = Mesh->GetComponentLocation().Z;
+	// 캡슐 바닥이 평지 높이. 발목의 수평 위치에서 위아래로 쏜다
+	const float GroundZ = Character->GetActorLocation().Z - Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	FHitResult Hit;
 	if (!TraceGround(Character, Mesh->GetSocketLocation(FootBone), GroundZ, Hit))
 	{
