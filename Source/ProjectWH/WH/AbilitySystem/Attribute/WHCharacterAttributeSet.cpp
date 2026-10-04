@@ -237,13 +237,16 @@ void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMo
 		SetHealth(FMath::Clamp(GetHealth(), 0.f, GetMaxHealth()));
 		RecordHealthChange(Data, HealthBeforeExecute);
 
-		if (GetHealth() <= 0.f)
+		AActor* AvatarActor = Data.Target.AbilityActorInfo.IsValid() ? Data.Target.AbilityActorInfo->AvatarActor.Get() : nullptr;
+		AWHCharacter* Character = Cast<AWHCharacter>(AvatarActor);
+		if (Character && GetHealth() < HealthBeforeExecute)
 		{
-			AActor* AvatarActor = Data.Target.AbilityActorInfo.IsValid() ? Data.Target.AbilityActorInfo->AvatarActor.Get() : nullptr;
-			if (AWHCharacter* Character = Cast<AWHCharacter>(AvatarActor))
-			{
-				Character->HandleDeath();
-			}
+			Character->EnterCombatState();
+		}
+
+		if (GetHealth() <= 0.f && Character)
+		{
+			Character->HandleDeath();
 		}
 	}
 }

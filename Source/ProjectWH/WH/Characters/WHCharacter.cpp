@@ -1,13 +1,16 @@
 #include "WHCharacter.h"
+#include "WHCharacterMovementComponent.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "TimerManager.h"
+#include "Engine/OverlapResult.h"
 #include "Abilities/GameplayAbility.h"
 #include "../Core/WHPlayerController.h"
 #include "../Core/WHGameMode.h"
@@ -18,13 +21,18 @@
 #include "../Interaction/WHInteractionComponent.h"
 #include "../AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "../AbilitySystem/Ability/WHGameplayAbility.h"
+#include "../AbilitySystem/Ability/WHAbility_BasicAttack.h"
+#include "../AbilitySystem/Ability/WHAbility_Dash.h"
 #include "../AbilitySystem/Ability/WHTargetActor_FieldGrid.h"
 #include "ProjectWH.h"
 #include "../Input/WHInputUserSettings.h"
 
-AWHCharacter::AWHCharacter()
+AWHCharacter::AWHCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UWHCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
-	PrimaryActorTick.bCanEverTick = false;
+	// 근접 콤보 중 몸 회전만 Tick에서 한다 (평소엔 꺼 둠)
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	// Don't rotate character when the camera rotates. Let that just affect the camera.
 	bUseControllerRotationPitch = false;
@@ -59,6 +67,12 @@ AWHCharacter::AWHCharacter()
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName); // Attach camera to end of boom
 	FollowCamera->bUsePawnControlRotation = false; // Camera does not rotate relative to arm
 
+	WeaponMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WeaponMesh"));
+	WeaponMeshComponent->SetupAttachment(GetMesh(), TEXT("weapon_r"));
+	WeaponMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	WeaponMeshComponent->SetGenerateOverlapEvents(false);
+	WeaponMeshComponent->CanCharacterStepUpOn = ECB_No;
+
 	// Ability System Setup
 	AbilitySystemComponent = CreateDefaultSubobject<UWHAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UWHCharacterAttributeSet>(TEXT("AttributeSet"));
@@ -79,6 +93,19 @@ void AWHCharacter::PossessedBy(AController* NewController)
 	Super::PossessedBy(NewController);
 	InitAbilityActorInfo();
 	GiveStartupAbilities();
+
+	// 임시(스킬 작업 전까지): 원소 선택 없이 스킬을 쓰도록 화염으로 시작한다. 증강 컴포넌트 BeginPlay 뒤에 고른다
+	if (bAutoSelectFireElement && HasAuthority())
+	{
+		GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			const AWHPlayerState* WHPS = GetPlayerState<AWHPlayerState>();
+			if (WHPS && WHPS->GetStartingElement().IsNone())
+			{
+				Debug_SelectElement(TEXT("Fire"));
+			}
+		}));
+	}
 }
 
 void AWHCharacter::GiveStartupAbilities()
@@ -157,6 +184,199 @@ void AWHCharacter::PawnClientRestart()
 	}
 }
 
+void AWHCharacter::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	// InitAbilityActorInfo는 여러 번 불리므로 등록은 한 번만 불리는 여기서 한다.
+	// 하위 태그(State.Attacking.Locked)가 붙어도 State.Attacking 이벤트가 같이 온다.
+	if (AbilitySystemComponent)
+	{
+		AbilitySystemComponent->RegisterGameplayTagEvent(
+			FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false), EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &AWHCharacter::OnAttackingTagChanged);
+		AbilitySystemComponent->RegisterGameplayTagEvent(
+			FGameplayTag::RequestGameplayTag(TEXT("State.AttackCancel.Skill"), false), EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &AWHCharacter::OnSkillCancelWindowTagChanged);
+	}
+}
+
+bool AWHCharacter::IsAttacking() const
+{
+	const FGameplayTag AttackingTag = FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false);
+	return AbilitySystemComponent && AttackingTag.IsValid() && AbilitySystemComponent->HasMatchingGameplayTag(AttackingTag);
+}
+
+void AWHCharacter::EnterCombatState()
+{
+	if (!HasAuthority() || !AbilitySystemComponent)
+	{
+		return;
+	}
+
+	AbilitySystemComponent->SetLooseGameplayTagCount(
+		FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false), 1, EGameplayTagReplicationState::TagOnly);
+	GetWorldTimerManager().SetTimer(CombatStateTimerHandle, this, &AWHCharacter::ExitCombatState, CombatStateDuration, false);
+}
+
+void AWHCharacter::ExitCombatState()
+{
+	if (AbilitySystemComponent)
+	{
+		AbilitySystemComponent->SetLooseGameplayTagCount(
+			FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false), 0, EGameplayTagReplicationState::TagOnly);
+	}
+}
+
+void AWHCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
+
+	if (GetCharacterMovement()->IsFalling() && PrevMovementMode != MOVE_Falling)
+	{
+		FallStartTime = GetWorld()->GetTimeSeconds();
+	}
+}
+
+void AWHCharacter::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+
+	// 서버와 본인 클라이언트가 각자 착지를 시뮬레이션하므로 양쪽이 같은 판정으로 이동을 막는다
+	if (bIsDead || GetWorld()->GetTimeSeconds() - FallStartTime < HeavyLandFallTime)
+	{
+		return;
+	}
+
+	GetCharacterMovement()->DisableMovement();
+	GetWorldTimerManager().SetTimer(HeavyLandTimerHandle, this, &AWHCharacter::EndHeavyLand, HeavyLandLockDuration, false);
+}
+
+void AWHCharacter::EndHeavyLand()
+{
+	if (!bIsDead)
+	{
+		GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	}
+}
+
+void AWHCharacter::OnAttackingTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	// 공격 시작과 끝 모두 전투 행동이라, 끝난 순간부터 CombatStateDuration을 센다
+	EnterCombatState();
+
+	// 회전은 본인 클라이언트와 서버가 각자 계산하고, 다른 플레이어에겐 결과 회전이 복제된다
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp || GetLocalRole() == ROLE_SimulatedProxy)
+	{
+		return;
+	}
+
+	if (NewCount > 0)
+	{
+		// 방향은 마우스(카메라)로만 정한다. 몸이 다 돌기 전에 공격이 나가지 않도록 회전은 공격 준비 동작 안에 끝난다
+		SavedRotationRate = MoveComp->RotationRate;
+		MoveComp->bOrientRotationToMovement = false;
+		MoveComp->bUseControllerDesiredRotation = true;
+		MoveComp->RotationRate = FRotator(0.0f, AttackRotationRate, 0.0f);
+
+		// 공중 공격은 막혀 있으므로 남은 속도는 지면 이동뿐이다
+		MoveComp->StopMovementImmediately();
+	}
+	else
+	{
+		BufferedSkillClass = nullptr;
+		SetMeleeFacing(false);
+		MoveComp->bOrientRotationToMovement = true;
+		MoveComp->bUseControllerDesiredRotation = false;
+		MoveComp->RotationRate = SavedRotationRate;
+	}
+}
+
+void AWHCharacter::SetMeleeFacing(bool bEnable)
+{
+	if (GetLocalRole() == ROLE_SimulatedProxy)
+	{
+		return;
+	}
+
+	// 근접 콤보 중 회전은 이동 시스템 밖(Tick)이라 서버·본인 클라의 루트 모션 전진 위치가 몇 cm씩 어긋나
+	// 서버 보정으로 튄다. 그동안만 작은 오차는 클라 위치를 받는다 (타마다 합계 초기화)
+	if (HasAuthority())
+	{
+		if (UWHCharacterMovementComponent* WHMove = Cast<UWHCharacterMovementComponent>(GetCharacterMovement()))
+		{
+			WHMove->SetMeleeLenientCorrection(bEnable);
+		}
+	}
+
+	if (bEnable)
+	{
+		// 카메라 추적(OnAttackingTagChanged)을 끄고, 서버와 본인 클라이언트가 같은 AttackFacingYaw로 각자 돈다
+		GetCharacterMovement()->bUseControllerDesiredRotation = false;
+		SetActorTickEnabled(true);
+	}
+	else
+	{
+		SetActorTickEnabled(false);
+		SetAnimRootMotionTranslationScale(1.0f);
+	}
+}
+
+void AWHCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	TickMeleeFacing(DeltaSeconds);
+}
+
+void AWHCharacter::TickMeleeFacing(float DeltaSeconds)
+{
+	// 카메라 팔(PostPhysics)보다 먼저 돌아야 한다. 타이머에서 돌리면 카메라가 계산된 뒤 몸이 돌아 그 프레임만 카메라가 같이 돌아가 흔들린다
+	const FRotator Current = GetActorRotation();
+	const FRotator Target(0.0f, AttackFacingYaw, 0.0f);
+	SetActorRotation(FMath::RInterpConstantTo(Current, Target, DeltaSeconds, AttackRotationRate));
+
+	// 앞에 적이 붙어 있으면 전진을 멈춘다. 캡슐끼리 밀며 옆으로 미끄러지지 않고 그 자리에서 때린다
+	SetAnimRootMotionTranslationScale(IsEnemyInMeleeStopRange() ? 0.0f : 1.0f);
+}
+
+bool AWHCharacter::IsEnemyInMeleeStopRange() const
+{
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(this);
+	TArray<FOverlapResult> Overlaps;
+	GetWorld()->OverlapMultiByObjectType(Overlaps, GetActorLocation(), FQuat::Identity,
+		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(MeleeStopDistance), Params);
+
+	const FVector Forward = GetActorForwardVector();
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		const APawn* Other = Cast<APawn>(Overlap.GetActor());
+		if (!Other)
+		{
+			continue;
+		}
+
+		const AWHCharacter* OtherCharacter = Cast<AWHCharacter>(Other);
+		if (OtherCharacter && GetTeamTag().IsValid() && OtherCharacter->GetTeamTag().MatchesTagExact(GetTeamTag()))
+		{
+			continue;
+		}
+
+		const FVector ToOther = (Other->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		if (FVector::DotProduct(Forward, ToOther) > 0.5f)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool AWHCharacter::CanJumpInternal_Implementation() const
+{
+	return !IsAttacking() && Super::CanJumpInternal_Implementation();
+}
+
 void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
@@ -178,7 +398,7 @@ void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 		// Jumping (Space)
 		if (IA_Jump)
 		{
-			EnhancedInputComponent->BindAction(IA_Jump, ETriggerEvent::Started, this, &ACharacter::Jump);
+			EnhancedInputComponent->BindAction(IA_Jump, ETriggerEvent::Started, this, &AWHCharacter::Input_Jump);
 			EnhancedInputComponent->BindAction(IA_Jump, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 		}
 
@@ -246,6 +466,24 @@ void AWHCharacter::Input_Move(const FInputActionValue& Value)
 	{
 		ActiveFieldTargetActor->MoveCenter(MovementVector, GetWorld()->GetDeltaSeconds());
 		return;
+	}
+
+	// 공격 중엔 제자리에 선다. 후딜 구간이면 이동 입력으로 공격을 끊고 바로 움직인다
+	if (IsAttacking() && (MovementVector.IsNearlyZero() || !CancelBasicAttackInWindow(TEXT("State.AttackRecovery"))))
+	{
+		return;
+	}
+
+	// 대쉬가 튀어나가는 동안은 대쉬로만 움직인다 (이동 입력이 속도·방향에 섞이지 않게)
+	const FGameplayTag DashingTag = FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false);
+	if (AbilitySystemComponent && DashingTag.IsValid() && AbilitySystemComponent->HasMatchingGameplayTag(DashingTag))
+	{
+		return;
+	}
+
+	if (!MovementVector.IsNearlyZero())
+	{
+		CancelDashRecovery();
 	}
 
 	if (Controller != nullptr)
@@ -319,7 +557,102 @@ void AWHCharacter::ServerTryActivateAbilityByClass_Implementation(TSubclassOf<UW
 
 void AWHCharacter::Input_Dash()
 {
-	ActivateOrRequestAbility(DashAbilityClass);
+	// 기본 공격 후딜이면 끊고 대쉬한다
+	CancelBasicAttackInWindow(TEXT("State.AttackRecovery"));
+
+
+	// 방향은 누른 순간의 이동 입력(없으면 몸 정면)으로 정해 발동 이벤트 데이터로 넘긴다 (서버 발동 RPC에 같이 실려 감)
+	FGameplayAbilitySpec* Spec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(DashAbilityClass) : nullptr;
+	if (!Spec)
+	{
+		ActivateOrRequestAbility(DashAbilityClass);
+		return;
+	}
+
+	// 대쉬 도중이면 연속 대쉬 입력으로 넘긴다 (이어갈 수 있는지는 어빌리티가 정한다)
+	if (Spec->IsActive())
+	{
+		AbilitySystemComponent->AbilitySpecInputPressed(*Spec);
+		return;
+	}
+
+	const FGameplayEventData Payload = UWHAbility_Dash::MakeActivationPayload(GetDashInputYaw());
+	AbilitySystemComponent->TriggerAbilityFromGameplayEvent(Spec->Handle, AbilitySystemComponent->AbilityActorInfo.Get(), Payload.EventTag, &Payload, *AbilitySystemComponent);
+}
+
+float AWHCharacter::GetDashInputYaw() const
+{
+	const FVector InputDirection = GetLastMovementInputVector().GetSafeNormal2D();
+	return InputDirection.IsNearlyZero() ? GetActorRotation().Yaw : InputDirection.Rotation().Yaw;
+}
+
+void AWHCharacter::CancelDashRecovery()
+{
+	// 대쉬 착지 구간(과 2번째 대쉬 전체)은 이동·점프로 끊는다 (취소는 서버로도 복제된다)
+	const FGameplayTag RecoveryTag = FGameplayTag::RequestGameplayTag(TEXT("State.DashRecovery"), false);
+	if (AbilitySystemComponent && RecoveryTag.IsValid() && AbilitySystemComponent->HasMatchingGameplayTag(RecoveryTag))
+	{
+		const FGameplayTagContainer DashTags(FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dash"), false));
+		AbilitySystemComponent->CancelAbilities(&DashTags);
+	}
+}
+
+bool AWHCharacter::CancelBasicAttackInWindow(const TCHAR* WindowTag)
+{
+	// 취소는 서버로도 복제된다. 끊긴 뒤에도 다른 공격(State.Attacking)이 남아 있으면 계속 막힌다
+	const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(WindowTag, false);
+	if (!AbilitySystemComponent || !Tag.IsValid() || !AbilitySystemComponent->HasMatchingGameplayTag(Tag))
+	{
+		return false;
+	}
+
+	const FGameplayTagContainer AttackTags(FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"), false));
+	AbilitySystemComponent->CancelAbilities(&AttackTags);
+	return !IsAttacking();
+}
+
+void AWHCharacter::ActivateSkillOrBuffer(TSubclassOf<UWHGameplayAbility> SkillClass)
+{
+	// 쿨타임·비용이 안 되는 스킬로는 공격을 끊지 않는다 (콤보만 날아가지 않게)
+	const FGameplayAbilitySpec* SkillSpec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(SkillClass) : nullptr;
+	const FGameplayAbilityActorInfo* ActorInfo = AbilitySystemComponent ? AbilitySystemComponent->AbilityActorInfo.Get() : nullptr;
+	const bool bSkillReady = !SkillSpec || !SkillSpec->Ability
+		|| (SkillSpec->Ability->CheckCooldown(SkillSpec->Handle, ActorInfo) && SkillSpec->Ability->CheckCost(SkillSpec->Handle, ActorInfo));
+
+	const FGameplayAbilitySpec* AttackSpec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(BasicAttackAbilityClass) : nullptr;
+	if (bSkillReady && AttackSpec && AttackSpec->IsActive() && !CancelBasicAttackInWindow(TEXT("State.AttackCancel.Skill")))
+	{
+		BufferedSkillClass = SkillClass;
+		return;
+	}
+
+	ActivateOrRequestAbility(SkillClass);
+}
+
+void AWHCharacter::OnSkillCancelWindowTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	// 어빌리티가 태그를 붙이는 도중이므로 끊고 발동하는 건 다음 틱에 한다
+	if (NewCount > 0 && BufferedSkillClass && IsLocallyControlled())
+	{
+		GetWorldTimerManager().SetTimerForNextTick(this, &AWHCharacter::ActivateBufferedSkill);
+	}
+}
+
+void AWHCharacter::ActivateBufferedSkill()
+{
+	const TSubclassOf<UWHGameplayAbility> SkillClass = BufferedSkillClass;
+	BufferedSkillClass = nullptr;
+	if (SkillClass && CancelBasicAttackInWindow(TEXT("State.AttackCancel.Skill")))
+	{
+		ActivateOrRequestAbility(SkillClass);
+	}
+}
+
+void AWHCharacter::Input_Jump()
+{
+	CancelDashRecovery();
+	CancelBasicAttackInWindow(TEXT("State.AttackRecovery"));
+	Jump();
 }
 
 void AWHCharacter::Input_Dodge()
@@ -354,18 +687,43 @@ void AWHCharacter::Input_BasicAttack()
 		return;
 	}
 
+	// 방향은 누를 때마다 조준으로 정한다. 서버로는 어빌리티가 발동 이벤트 데이터/타겟 데이터로 보낸다
+	if (Controller)
+	{
+		AttackFacingYaw = Controller->GetControlRotation().Yaw;
+	}
+
+	FGameplayAbilitySpec* Spec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(BasicAttackAbilityClass) : nullptr;
+
+	// 콤보 도중이면 새로 발동하지 않고 다음 타 입력으로 넘긴다
+	if (Spec && Spec->IsActive())
+	{
+		AbilitySystemComponent->AbilitySpecInputPressed(*Spec);
+		return;
+	}
+
+	// 근접/원거리를 여기서 정해 방향과 함께 발동 이벤트 데이터로 넘긴다 (서버 발동 RPC에 같이 실려 감)
+	const UWHAbility_BasicAttack* AttackCDO = BasicAttackAbilityClass ? Cast<UWHAbility_BasicAttack>(BasicAttackAbilityClass->GetDefaultObject()) : nullptr;
+	if (Spec && AttackCDO)
+	{
+		FHitResult MeleeHit;
+		const FGameplayEventData Payload = UWHAbility_BasicAttack::MakeActivationPayload(AttackFacingYaw, AttackCDO->FindMeleeTarget(this, MeleeHit));
+		AbilitySystemComponent->TriggerAbilityFromGameplayEvent(Spec->Handle, AbilitySystemComponent->AbilityActorInfo.Get(), Payload.EventTag, &Payload, *AbilitySystemComponent);
+		return;
+	}
+
 	UE_LOG(LogProjectWHGAS, Log, TEXT("Input_BasicAttack: ActiveFieldTargetActor=None, proceeding to ActivateOrRequestAbility"));
 	ActivateOrRequestAbility(BasicAttackAbilityClass);
 }
 
 void AWHCharacter::Input_Skill1()
 {
-	ActivateOrRequestAbility(Skill1AbilityClass);
+	ActivateSkillOrBuffer(Skill1AbilityClass);
 }
 
 void AWHCharacter::Input_Skill2()
 {
-	ActivateOrRequestAbility(Skill2AbilityClass);
+	ActivateSkillOrBuffer(Skill2AbilityClass);
 }
 
 void AWHCharacter::Input_Interact()

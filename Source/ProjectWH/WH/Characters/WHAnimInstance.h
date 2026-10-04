@@ -23,6 +23,14 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
 	float Speed = 0.f;
 
+	/** 이동 입력 중. 꺼지면 멈춤 동작. 다른 플레이어(시뮬레이티드 프록시)는 입력을 모르므로 속도가 줄지 않는 동안으로 판정 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
+	bool bHasAcceleration = false;
+
+	/** 전투 자세(State.Combat). 대기 WZ ↔ BM 전환 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
+	bool bCombat = false;
+
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
 	bool bFalling = false;
 
@@ -149,4 +157,5 @@ private:
 
 	float LeftFootOffset = 0.f;
 	float RightFootOffset = 0.f;
+	float PrevSpeed = 0.f;
 };

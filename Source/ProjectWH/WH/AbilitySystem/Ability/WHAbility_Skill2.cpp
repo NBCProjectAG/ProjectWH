@@ -1,6 +1,7 @@
 #include "WHAbility_Skill2.h"
 #include "WHTargetActor_FieldGrid.h"
 #include "Abilities/Tasks/AbilityTask_WaitTargetData.h"
+#include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
@@ -16,6 +17,9 @@ UWHAbility_Skill2::UWHAbility_Skill2()
 	Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill2"), false));
 	SetAssetTags(Tags);
 	AugmentTreeTag = FGameplayTag::RequestGameplayTag(TEXT("Skill2.Tree.Persistent"), false);
+
+	// Dodge can't cancel targeting — confirm (click) first, the ability ends right there, then dodge
+	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking.Locked"), false));
 }
 
 void UWHAbility_Skill2::ActivateAbility(
@@ -31,12 +35,8 @@ void UWHAbility_Skill2::ActivateAbility(
 	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::ActivateAbility: ENTER (TargetActorClass=%s, FieldClass=%s)"),
 		*GetNameSafe(TargetActorClass.Get()), *GetNameSafe(FieldClass.Get()));
 
-	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
-	{
-		UE_LOG(LogProjectWHGAS, Warning, TEXT("Skill2::ActivateAbility: CommitAbility FAILED (cost/cooldown blocked)"));
-		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
-		return;
-	}
+	// Cost/cooldown are committed on confirm (OnFieldTargetDataReady), not here, so the cooldown (and its
+	// HUD mask) starts when the spot is locked in. CanActivateAbility already checked both before we got here.
 
 	UWorld* World = GetWorld();
 	if (!World || !TargetActorClass)
@@ -64,6 +64,15 @@ void UWHAbility_Skill2::ActivateAbility(
 	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::ActivateAbility: spawned %s, NumFields=%d, starting WaitTargetData task"),
 		*TargetActor->GetName(), NumFields);
 
+	if (TargetingMontage)
+	{
+		// No end callbacks: ConfirmMontage replaces it on confirm, and cancelling the targeting ends the ability anyway
+		UAbilityTask_PlayMontageAndWait* TargetingMontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+			this, TEXT("Skill2TargetingMontage"), TargetingMontage);
+		TargetingMontageTask->OnBlendOut.AddDynamic(this, &UWHAbility_Skill2::OnTargetingMontageBlendOut);
+		TargetingMontageTask->ReadyForActivation();
+	}
+
 	UAbilityTask_WaitTargetData* WaitTask = UAbilityTask_WaitTargetData::WaitTargetDataUsingActor(
 		this, TEXT("Skill2FieldTargeting"), EGameplayTargetingConfirmation::UserConfirmed, TargetActor);
 	WaitTask->ValidData.AddDynamic(this, &UWHAbility_Skill2::OnFieldTargetDataReady);
@@ -76,11 +85,41 @@ void UWHAbility_Skill2::OnFieldTargetDataReady(const FGameplayAbilityTargetDataH
 	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::OnFieldTargetDataReady: ENTER (HasAuthority=%d, TargetDataCount=%d)"),
 		HasAuthority(&CurrentActivationInfo), Data.Num());
 
+	if (!CommitAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo))
+	{
+		UE_LOG(LogProjectWHGAS, Warning, TEXT("Skill2::OnFieldTargetDataReady: CommitAbility FAILED (cost/cooldown blocked)"));
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+		return;
+	}
+
 	if (HasAuthority(&CurrentActivationInfo))
 	{
 		SpawnFieldsFromTargetData(Data);
 	}
+
+	if (ConfirmMontage)
+	{
+		// Fields are already spawned; their ActivationDelay lines the burst up with the montage's impact frame
+		UAbilityTask_PlayMontageAndWait* ConfirmMontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+			this, TEXT("Skill2ConfirmMontage"), ConfirmMontage);
+		ConfirmMontageTask->OnCompleted.AddDynamic(this, &UWHAbility_Skill2::OnMontageCompleted);
+		ConfirmMontageTask->OnInterrupted.AddDynamic(this, &UWHAbility_Skill2::OnMontageInterrupted);
+		ConfirmMontageTask->OnCancelled.AddDynamic(this, &UWHAbility_Skill2::OnMontageInterrupted);
+		ConfirmMontageTask->ReadyForActivation();
+		return;
+	}
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+}
+
+void UWHAbility_Skill2::OnTargetingMontageBlendOut()
+{
+	// Only a natural end hands over to the loop; an interrupt (ConfirmMontage taking over) doesn't fire BlendOut
+	if (TargetingLoopMontage)
+	{
+		UAbilityTask_PlayMontageAndWait* LoopTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+			this, TEXT("Skill2TargetingLoopMontage"), TargetingLoopMontage);
+		LoopTask->ReadyForActivation();
+	}
 }
 
 void UWHAbility_Skill2::OnFieldTargetingCancelled(const FGameplayAbilityTargetDataHandle& Data)
@@ -138,15 +177,14 @@ void UWHAbility_Skill2::SpawnFieldsFromTargetData(const FGameplayAbilityTargetDa
 	UWorld* World = GetWorld();
 	for (const FVector& Location : GridLocations)
 	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.Owner = Character;
-		SpawnParams.Instigator = Character;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-
-		if (AWHPersistentField* Field = World->SpawnActor<AWHPersistentField>(SpawnClass, Location, FRotator::ZeroRotator, SpawnParams))
+		// Deferred so the windup delay is in place before the field's BeginPlay reads it
+		if (AWHPersistentField* Field = World->SpawnActorDeferred<AWHPersistentField>(
+			SpawnClass, FTransform(Location), Character, Character, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 		{
 			Field->SetDamageEffectClass(DamageEffectClass);
 			Field->SetSourceAbilityTags(GetAssetTags());
+			Field->SetActivationDelay(FieldActivationDelay);
+			Field->FinishSpawning(FTransform(Location));
 			UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::SpawnFieldsFromTargetData: spawned %s at %s"), *Field->GetName(), *Location.ToString());
 		}
 		else

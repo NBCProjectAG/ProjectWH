@@ -1,8 +1,12 @@
 #include "WHAnimInstance.h"
+#include "WHCharacter.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 
 void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
@@ -17,6 +21,14 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	const FVector Velocity = Movement->Velocity;
 	Speed = Movement->MaxWalkSpeed > 0.f ? Velocity.Size2D() / Movement->MaxWalkSpeed : 0.f;
+
+	bHasAcceleration = Character->GetLocalRole() == ROLE_SimulatedProxy
+		? Speed > KINDA_SMALL_NUMBER && Speed >= PrevSpeed - KINDA_SMALL_NUMBER
+		: !Movement->GetCurrentAcceleration().IsNearlyZero();
+	PrevSpeed = Speed;
+
+	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Character);
+	bCombat = ASC && ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false));
 
 	bFalling = Movement->IsFalling();
 	bJumped = Character->JumpCurrentCount > 0;
@@ -45,7 +57,9 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	bToJump = bInAir && bJumped;
 	bToFall = bInAir && !bJumped;
 	bStartDone = FallTime > JumpStartDuration;
-	bLandInterrupt = LandTimer > LandDuration;
+	// 이동 입력 중이면 발이 닿자마자 달리기로, 높은 착지는 이동이 풀릴 때까지 착지 모션 유지
+	const AWHCharacter* WHCharacter = Cast<AWHCharacter>(Character);
+	bLandInterrupt = (LandTimer > LandDuration || bHasAcceleration) && !(WHCharacter && WHCharacter->IsHeavyLanding());
 
 	// 착지 모션은 선 자세 기준 가산이라 달리기 자세에 그대로 더하면 이미 접힌 무릎이 180도 가까이 꺾인다
 	LandAdditiveAlpha = 1.f - FMath::Clamp(Speed, 0.f, 1.f);
@@ -95,8 +109,8 @@ bool UWHAnimInstance::TraceFoot(const ACharacter* Character, FName FootBone, FNa
 		return false;
 	}
 
-	// 메시 루트가 평지 높이. 발목의 수평 위치에서 위아래로 쏜다
-	const float GroundZ = Mesh->GetComponentLocation().Z;
+	// 캡슐 바닥이 평지 높이. 발목의 수평 위치에서 위아래로 쏜다
+	const float GroundZ = Character->GetActorLocation().Z - Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	FHitResult Hit;
 	if (!TraceGround(Character, Mesh->GetSocketLocation(FootBone), GroundZ, Hit))
 	{

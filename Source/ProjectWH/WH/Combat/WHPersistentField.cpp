@@ -1,6 +1,7 @@
 #include "WHPersistentField.h"
 #include "Components/SphereComponent.h"
 #include "NiagaraComponent.h"
+#include "Net/UnrealNetwork.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
@@ -21,17 +22,51 @@ AWHPersistentField::AWHPersistentField()
 	VFXComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("VFXComponent"));
 	VFXComponent->SetupAttachment(RootComponent);
 	VFXComponent->bAutoActivate = true;
+
+	WindupVFXComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("WindupVFXComponent"));
+	WindupVFXComponent->SetupAttachment(RootComponent);
+	WindupVFXComponent->bAutoActivate = false;
+}
+
+void AWHPersistentField::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	// Arrives with the spawn bunch, before the client's BeginPlay, so clients run the same windup
+	DOREPLIFETIME_CONDITION(AWHPersistentField, ActivationDelay, COND_InitialOnly);
 }
 
 void AWHPersistentField::BeginPlay()
 {
 	Super::BeginPlay();
 
-	InitialLifeSpan = FieldDuration;
+	// Super::BeginPlay already consumed InitialLifeSpan, so the lifespan has to be set directly
+	SetLifeSpan(ActivationDelay + FieldDuration);
+
+	if (ActivationDelay <= 0.0f)
+	{
+		if (HasAuthority())
+		{
+			GetWorldTimerManager().SetTimer(TickTimerHandle, this, &AWHPersistentField::TickDamage, TickInterval, true, TickInterval);
+		}
+		return;
+	}
+
+	// Runs on every machine (the field replicates) so clients swap the VFX themselves
+	VFXComponent->DeactivateImmediate();
+	WindupVFXComponent->Activate(true);
+	GetWorldTimerManager().SetTimer(ActivationTimerHandle, this, &AWHPersistentField::ActivateField, ActivationDelay, false);
+}
+
+void AWHPersistentField::ActivateField()
+{
+	WindupVFXComponent->Deactivate();
+	VFXComponent->Activate(true);
 
 	if (HasAuthority())
 	{
-		GetWorldTimerManager().SetTimer(TickTimerHandle, this, &AWHPersistentField::TickDamage, TickInterval, true, TickInterval);
+		TickDamage();
+		GetWorldTimerManager().SetTimer(TickTimerHandle, this, &AWHPersistentField::TickDamage, TickInterval, true);
 	}
 }
 
