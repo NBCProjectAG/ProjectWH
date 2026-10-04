@@ -35,6 +35,10 @@ public:
 		const FGameplayTagContainer* TargetTags = nullptr,
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
+	/** 누른 순간의 방향(Yaw)을 서버로 보내는 공용 형식. 발동 이벤트 데이터나 ServerSetReplicatedTargetData에 싣는다 */
+	static FGameplayAbilityTargetDataHandle MakeYawTargetData(float Yaw);
+	static float GetYawFromTargetData(const FGameplayAbilityTargetDataHandle& Data, float Fallback);
+
 protected:
 	/** true면 공중(점프/낙하 중)에선 발동하지 않는다 */
 	bool bBlockActivationWhileFalling = false;

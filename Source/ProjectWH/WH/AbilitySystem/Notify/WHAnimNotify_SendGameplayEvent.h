@@ -18,6 +18,8 @@ class PROJECTWH_API UWHAnimNotify_SendGameplayEvent : public UAnimNotify
 	GENERATED_BODY()
 
 public:
+	UWHAnimNotify_SendGameplayEvent();
+
 	UPROPERTY(EditAnywhere, Category = "WH|Notify")
 	FGameplayTag EventTag;
 

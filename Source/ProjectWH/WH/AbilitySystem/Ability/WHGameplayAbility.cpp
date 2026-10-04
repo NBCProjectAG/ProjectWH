@@ -9,6 +9,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
+#include "Abilities/GameplayAbilityTargetTypes.h"
 #include "ProjectWH.h"
 
 namespace
@@ -59,6 +60,19 @@ bool UWHGameplayAbility::CanActivateAbility(
 	}
 
 	return Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags);
+}
+
+FGameplayAbilityTargetDataHandle UWHGameplayAbility::MakeYawTargetData(float Yaw)
+{
+	FGameplayAbilityTargetData_LocationInfo* Data = new FGameplayAbilityTargetData_LocationInfo();
+	Data->TargetLocation.LocationType = EGameplayAbilityTargetingLocationType::LiteralTransform;
+	Data->TargetLocation.LiteralTransform = FTransform(FRotator(0.0f, Yaw, 0.0f));
+	return FGameplayAbilityTargetDataHandle(Data);
+}
+
+float UWHGameplayAbility::GetYawFromTargetData(const FGameplayAbilityTargetDataHandle& Data, float Fallback)
+{
+	return Data.Num() > 0 && Data.Get(0) ? Data.Get(0)->GetEndPointTransform().Rotator().Yaw : Fallback;
 }
 
 void UWHGameplayAbility::GetAimViewPoint(FVector& OutLocation, FRotator& OutRotation) const

@@ -27,7 +27,7 @@ class PROJECTWH_API AWHCharacter : public ACharacter, public IAbilitySystemInter
 	GENERATED_BODY()
 
 public:
-	AWHCharacter();
+	AWHCharacter(const FObjectInitializer& ObjectInitializer);
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 
@@ -35,6 +35,9 @@ public:
 	virtual void OnRep_PlayerState() override;
 	virtual void PawnClientRestart() override;
 	virtual void PostInitializeComponents() override;
+
+	/** 근접 콤보 중에만 켜진다 (SetMeleeFacing) */
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	USpringArmComponent* GetCameraBoom() const { return CameraBoom; }
@@ -69,12 +72,35 @@ public:
 	/** 서버: 체력을 최대치로 (부활, 화톳불 휴식) */
 	void RestoreFullHealth();
 
+	/** 서버: 공격·스킬·피격 시 State.Combat을 붙이고 해제 타이머를 처음부터 다시 센다 (애니메이션 전투 자세) */
+	void EnterCombatState();
+
+	/** 높은 착지 중(이동 불가). 애니메이션이 착지 모션을 끝까지 유지하는 데 사용 */
+	bool IsHeavyLanding() const { return GetWorldTimerManager().IsTimerActive(HeavyLandTimerHandle); }
+
+	virtual void Landed(const FHitResult& Hit) override;
+	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
+
+	/** 기본 공격을 누른 순간의 조준 방향(Yaw). 본인 클라이언트가 입력에서 정하고, 서버는 어빌리티가 받은 값으로 맞춘다 */
+	float GetAttackFacingYaw() const { return AttackFacingYaw; }
+	void SetAttackFacingYaw(float Yaw) { AttackFacingYaw = Yaw; }
+
+	/** 대쉬 방향: 직전 이동 입력 방향, 입력이 없으면 몸 정면 (본인 클라이언트에서만 의미 있음) */
+	float GetDashInputYaw() const;
+
+	/** 근접 콤보 중엔 카메라를 계속 따라가지 않고 AttackFacingYaw 쪽으로 돈다 */
+	void SetMeleeFacing(bool bEnable);
+
 	/**
 	 * PIE test helper for the Stage1 element selection flow — no real UI exists yet.
 	 * Callable from the console (Debug_SelectElement Fire) or from a Blueprint debug button.
 	 */
 	UFUNCTION(Exec, BlueprintCallable, Category = "WH|Debug")
 	void Debug_SelectElement(const FString& ElementName);
+
+	/** 임시(스킬 작업 전까지): 빙의할 때 원소가 없으면 화염을 자동 선택한다. 원소 선택 흐름을 다시 쓸 때 끈다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Debug")
+	bool bAutoSelectFireElement = true;
 
 	/**
 	 * PIE test helper: applies an arbitrary DataTable RowName directly.
@@ -181,6 +207,22 @@ protected:
 	/** 공격 중(State.Attacking) 몸이 카메라 방향으로 도는 속도 (도/초). 180도 회전 시간이 공격 준비 동작보다 짧아야 한다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Attack", meta = (ClampMin = "1.0"))
 	float AttackRotationRate = 1200.0f;
+
+	/** 근접 콤보 중 앞(60도 이내) 적이 이 거리(캡슐 중심 간, cm) 안이면 루트 모션 전진을 멈춘다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Attack", meta = (ClampMin = "0.0"))
+	float MeleeStopDistance = 110.0f;
+
+	/** 마지막 전투 행동 후 State.Combat이 풀리기까지 시간(초) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Attack", meta = (ClampMin = "0.0"))
+	float CombatStateDuration = 3.0f;
+
+	/** 이 시간(초) 이상 떨어진 뒤 착지하면 높은 착지. ABP 착지 선택 기준(LastFallTime)과 같은 값 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump", meta = (ClampMin = "0.0"))
+	float HeavyLandFallTime = 2.2f;
+
+	/** 높은 착지 후 이동 불가 시간(초) = 높은 착지 모션 길이 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump", meta = (ClampMin = "0.0"))
+	float HeavyLandLockDuration = 1.17f;
 
 	/** 공격 중엔 점프 불가 */
 	virtual bool CanJumpInternal_Implementation() const override;
@@ -294,6 +336,12 @@ protected:
 	virtual void Input_Move(const FInputActionValue& Value);
 	virtual void Input_Look(const FInputActionValue& Value);
 	virtual void Input_Dash();
+	void Input_Jump();
+	void CancelDashRecovery();
+	/** 기본 공격이 캔슬 구간(WindowTag: State.AttackRecovery / State.AttackCancel.Skill)이면 끊는다. 더는 공격 중이 아니면 true */
+	bool CancelBasicAttackInWindow(const TCHAR* WindowTag);
+	/** 기본 공격 중이면 스킬 캔슬 구간부터 끊고 발동한다. 그 전에 누른 스킬은 구간이 열릴 때 발동한다 */
+	void ActivateSkillOrBuffer(TSubclassOf<UWHGameplayAbility> SkillClass);
 	virtual void Input_Dodge();
 	virtual void Input_BasicAttack();
 	virtual void Input_Skill1();
@@ -317,8 +365,26 @@ private:
 	/** State.Attacking이 붙으면 몸을 카메라 방향으로 돌리는 모드로, 떨어지면 원래(이동 방향 바라보기)로 되돌린다 */
 	void OnAttackingTagChanged(const FGameplayTag Tag, int32 NewCount);
 
+	/** State.AttackCancel.Skill이 붙으면 선입력된 스킬을 발동한다 */
+	void OnSkillCancelWindowTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void ActivateBufferedSkill();
+
+	/** 기본 공격 중 스킬 캔슬 구간 전에 누른 스킬 (공격이 끝나면 버린다) */
+	TSubclassOf<UWHGameplayAbility> BufferedSkillClass;
+
 	/** 공격 모드 진입 전 RotationRate (되돌릴 때 사용) */
 	FRotator SavedRotationRate;
+
+	void ExitCombatState();
+	FTimerHandle CombatStateTimerHandle;
+
+	void EndHeavyLand();
+	float FallStartTime = 0.f;
+	FTimerHandle HeavyLandTimerHandle;
+
+	void TickMeleeFacing(float DeltaSeconds);
+	bool IsEnemyInMeleeStopRange() const;
+	float AttackFacingYaw = 0.f;
 
 	bool bAbilitiesGiven = false;
 	FTimerHandle QuickSlotHoldTimerHandle;

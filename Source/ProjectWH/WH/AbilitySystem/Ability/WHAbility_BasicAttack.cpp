@@ -24,8 +24,8 @@ UWHAbility_BasicAttack::UWHAbility_BasicAttack()
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"), false));
 	SetAssetTags(Tags);
-	// .Locked also counts as State.Attacking (body turning, movement lock) but keeps Dodge from cancelling it
-	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking.Locked"), false));
+	// 콤보 전체를 회피로 끊을 수 있도록 .Locked가 아닌 State.Attacking만 붙인다 (Dodge가 Ability.Attack.Basic을 취소)
+	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
@@ -48,16 +48,27 @@ void UWHAbility_BasicAttack::ActivateAbility(
 		return;
 	}
 
-	// The body turns toward the camera on its own while State.Attacking is owned (AWHCharacter),
-	// so the melee/ranged decision and the hit itself use the aim direction, not the body's facing.
+	// 근접/원거리는 1타에서 정하고 콤보 끝까지 유지한다. 누른 클라이언트가 정한 값(발동 이벤트 데이터)을 쓰되,
+	// 서버는 근접 주장을 사거리+여유 안에 적이 있을 때만 받아들인다.
+	AWHCharacter* Character = GetWHCharacterFromActorInfo();
 	FHitResult MeleeHit;
-	bIsMeleeAttack = CheckMeleeTarget(MeleeHit);
+	if (TriggerEventData && TriggerEventData->TargetData.Num() > 0 && Character)
+	{
+		Character->SetAttackFacingYaw(GetYawFromTargetData(TriggerEventData->TargetData, Character->GetAttackFacingYaw()));
+		const bool bClaimedMelee = TriggerEventData->EventMagnitude > 0.5f;
+		const bool bValidate = HasAuthority(&ActivationInfo) && !IsLocallyControlled();
+		bIsMeleeAttack = bClaimedMelee && (!bValidate || FindMeleeTarget(Character, MeleeHit, MeleeValidationTolerance));
+	}
+	else
+	{
+		bIsMeleeAttack = CheckMeleeTarget(MeleeHit);
+	}
 	bAttackPerformed = false;
+	ComboIndex = 0;
 
 	UE_LOG(LogProjectWHGAS, Log, TEXT("BasicAttack::ActivateAbility: bIsMelee=%d"), bIsMeleeAttack);
 
-	UAnimMontage* MontageToPlay = bIsMeleeAttack ? MeleeMontage : RangedMontage;
-	if (!MontageToPlay)
+	if (GetComboMontages().IsEmpty() || !GetComboMontages()[0])
 	{
 		// No montage configured yet: stand in for its windup so the body still turns before the attack
 		UAbilityTask_WaitDelay* WindupTask = UAbilityTask_WaitDelay::WaitDelay(this, NoMontageWindupSeconds);
@@ -66,15 +77,12 @@ void UWHAbility_BasicAttack::ActivateAbility(
 		return;
 	}
 
-	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this,
-		TEXT("BasicAttackMontageTask"),
-		MontageToPlay
-	);
-	MontageTask->OnCompleted.AddDynamic(this, &UWHAbility_BasicAttack::OnMontageCompleted);
-	MontageTask->OnInterrupted.AddDynamic(this, &UWHAbility_BasicAttack::OnMontageInterrupted);
-	MontageTask->OnCancelled.AddDynamic(this, &UWHAbility_BasicAttack::OnMontageInterrupted);
-	MontageTask->ReadyForActivation();
+	// 서버: 다음 타 입력은 클라이언트가 누른 순간의 방향을 담은 타겟 데이터로 온다
+	if (HasAuthority(&ActivationInfo) && !IsLocallyControlled())
+	{
+		ComboTargetDataHandle = GetAbilitySystemComponentFromActorInfo()->AbilityTargetDataSetDelegate(
+			Handle, ActivationInfo.GetActivationPredictionKey()).AddUObject(this, &UWHAbility_BasicAttack::OnServerComboTargetData);
+	}
 
 	// The attack lands on the montage's notify frame, after the windup in which the body finishes turning
 	const FGameplayTag AttackEventTag = FGameplayTag::RequestGameplayTag(
@@ -82,6 +90,223 @@ void UWHAbility_BasicAttack::ActivateAbility(
 	UAbilityTask_WaitGameplayEvent* WaitAttackTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, AttackEventTag);
 	WaitAttackTask->EventReceived.AddDynamic(this, &UWHAbility_BasicAttack::OnAttackEvent);
 	WaitAttackTask->ReadyForActivation();
+
+	UAbilityTask_WaitGameplayEvent* WaitWindowTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(
+		this, FGameplayTag::RequestGameplayTag(TEXT("Event.Ability.ComboWindow"), false));
+	WaitWindowTask->EventReceived.AddDynamic(this, &UWHAbility_BasicAttack::OnComboWindowEvent);
+	WaitWindowTask->ReadyForActivation();
+
+	UAbilityTask_WaitGameplayEvent* WaitMoveCancelTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(
+		this, FGameplayTag::RequestGameplayTag(TEXT("Event.Ability.MoveCancelWindow"), false));
+	WaitMoveCancelTask->EventReceived.AddDynamic(this, &UWHAbility_BasicAttack::OnMoveCancelWindowEvent);
+	WaitMoveCancelTask->ReadyForActivation();
+
+	UAbilityTask_WaitGameplayEvent* WaitSkillCancelTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(
+		this, FGameplayTag::RequestGameplayTag(TEXT("Event.Ability.SkillCancelWindow"), false));
+	WaitSkillCancelTask->EventReceived.AddDynamic(this, &UWHAbility_BasicAttack::OnSkillCancelWindowEvent);
+	WaitSkillCancelTask->ReadyForActivation();
+
+	PlayComboStep();
+}
+
+void UWHAbility_BasicAttack::PlayComboStep()
+{
+	bAttackPerformed = false;
+	bComboWindowOpen = false;
+	bComboInputBuffered = false;
+	ClearWindowTags();
+	ComboStepStartTime = GetWorld()->GetTimeSeconds();
+
+	// 근접 콤보는 카메라를 계속 따라 돌지 않고, 타마다 누른 순간의 방향으로 돈 뒤 루트 모션으로 전진한다 (서버 오차 허용 합계도 타마다 초기화)
+	if (bIsMeleeAttack)
+	{
+		if (AWHCharacter* Character = GetWHCharacterFromActorInfo())
+		{
+			Character->SetMeleeFacing(true);
+		}
+	}
+
+	// 이전 타 태스크가 끊긴 몽타주 알림으로 어빌리티를 끝내지 않도록 먼저 정리한다
+	if (ComboMontageTask)
+	{
+		ComboMontageTask->EndTask();
+	}
+
+	ComboMontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+		this, TEXT("BasicAttackMontageTask"), GetComboMontages()[ComboIndex]);
+	ComboMontageTask->OnCompleted.AddDynamic(this, &UWHAbility_BasicAttack::OnMontageCompleted);
+	ComboMontageTask->OnInterrupted.AddDynamic(this, &UWHAbility_BasicAttack::OnMontageInterrupted);
+	ComboMontageTask->OnCancelled.AddDynamic(this, &UWHAbility_BasicAttack::OnMontageInterrupted);
+	bChainingCombo = true;
+	ComboMontageTask->ReadyForActivation();
+	bChainingCombo = false;
+}
+
+FGameplayEventData UWHAbility_BasicAttack::MakeActivationPayload(float FacingYaw, bool bMelee)
+{
+	FGameplayEventData Payload;
+	Payload.EventTag = FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"), false);
+	Payload.EventMagnitude = bMelee ? 1.0f : 0.0f;
+	Payload.TargetData = MakeYawTargetData(FacingYaw);
+	return Payload;
+}
+
+void UWHAbility_BasicAttack::InputPressed(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo)
+{
+	Super::InputPressed(Handle, ActorInfo, ActivationInfo);
+
+	const AWHCharacter* Character = GetWHCharacterFromActorInfo();
+	if (!Character || !IsActive())
+	{
+		return;
+	}
+
+	// 누른 순간의 방향(캐릭터가 입력에서 정함)을 예측 키와 함께 서버로 보내고, 로컬은 바로 처리한다
+	const float FacingYaw = Character->GetAttackFacingYaw();
+	if (!HasAuthority(&ActivationInfo))
+	{
+		UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+		FScopedPredictionWindow ScopedPrediction(ASC, true);
+		ASC->ServerSetReplicatedTargetData(Handle, ActivationInfo.GetActivationPredictionKey(), MakeYawTargetData(FacingYaw), FGameplayTag(), ASC->ScopedPredictionKey);
+	}
+	HandleComboInput(FacingYaw);
+}
+
+void UWHAbility_BasicAttack::OnServerComboTargetData(const FGameplayAbilityTargetDataHandle& Data, FGameplayTag ApplicationTag)
+{
+	GetAbilitySystemComponentFromActorInfo()->ConsumeClientReplicatedTargetData(CurrentSpecHandle, CurrentActivationInfo.GetActivationPredictionKey());
+	if (Data.Num() > 0)
+	{
+		HandleComboInput(GetYawFromTargetData(Data, 0.0f));
+	}
+}
+
+void UWHAbility_BasicAttack::HandleComboInput(float FacingYaw)
+{
+	// 마지막 타는 다음 입력을 받지 않는다
+	if (!GetComboMontages().IsValidIndex(ComboIndex + 1) || !GetComboMontages()[ComboIndex + 1])
+	{
+		return;
+	}
+
+	if (AWHCharacter* Character = GetWHCharacterFromActorInfo())
+	{
+		Character->SetAttackFacingYaw(FacingYaw);
+	}
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("BasicAttack[%s]: combo input step=%d window=%d"),
+		HasAuthority(&CurrentActivationInfo) ? TEXT("Server") : TEXT("Client"), ComboIndex, bComboWindowOpen);
+
+	if (bComboWindowOpen)
+	{
+		AdvanceCombo();
+	}
+	else
+	{
+		bComboInputBuffered = true;
+	}
+}
+
+void UWHAbility_BasicAttack::OnComboWindowEvent(FGameplayEventData Payload)
+{
+	UE_LOG(LogProjectWHGAS, Log, TEXT("BasicAttack[%s]: combo window step=%d buffered=%d"),
+		HasAuthority(&CurrentActivationInfo) ? TEXT("Server") : TEXT("Client"), ComboIndex, bComboInputBuffered);
+
+	// 원거리는 발 사이 최소 간격이 지나야 창을 연다
+	const float Remaining = bIsMeleeAttack ? 0.f : RangedComboInterval - (GetWorld()->GetTimeSeconds() - ComboStepStartTime);
+	if (Remaining > 0.f)
+	{
+		UAbilityTask_WaitDelay* IntervalTask = UAbilityTask_WaitDelay::WaitDelay(this, Remaining);
+		IntervalTask->OnFinish.AddDynamic(this, &UWHAbility_BasicAttack::OpenComboWindow);
+		IntervalTask->ReadyForActivation();
+		return;
+	}
+
+	OpenComboWindow();
+}
+
+void UWHAbility_BasicAttack::OpenComboWindow()
+{
+	bComboWindowOpen = true;
+	if (bComboInputBuffered)
+	{
+		AdvanceCombo();
+	}
+}
+
+void UWHAbility_BasicAttack::OnMoveCancelWindowEvent(FGameplayEventData Payload)
+{
+	SetWindowTag(TEXT("State.AttackRecovery"), true);
+}
+
+void UWHAbility_BasicAttack::OnSkillCancelWindowEvent(FGameplayEventData Payload)
+{
+	SetWindowTag(TEXT("State.AttackCancel.Skill"), true);
+}
+
+void UWHAbility_BasicAttack::SetWindowTag(const TCHAR* TagName, bool bAdd)
+{
+	// 서버와 본인 클라이언트가 각자 어빌리티를 돌리므로 복제하지 않는 루즈 태그로 충분하다
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->SetLooseGameplayTagCount(FGameplayTag::RequestGameplayTag(TagName, false), bAdd ? 1 : 0);
+	}
+}
+
+void UWHAbility_BasicAttack::ClearWindowTags()
+{
+	SetWindowTag(TEXT("State.AttackRecovery"), false);
+	SetWindowTag(TEXT("State.AttackCancel.Skill"), false);
+}
+
+void UWHAbility_BasicAttack::AdvanceCombo()
+{
+	if (!GetComboMontages().IsValidIndex(ComboIndex + 1) || !GetComboMontages()[ComboIndex + 1])
+	{
+		return;
+	}
+
+	++ComboIndex;
+	UE_LOG(LogProjectWHGAS, Log, TEXT("BasicAttack[%s]: combo advance -> step=%d"),
+		HasAuthority(&CurrentActivationInfo) ? TEXT("Server") : TEXT("Client"), ComboIndex);
+	PlayComboStep();
+}
+
+void UWHAbility_BasicAttack::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	UE_LOG(LogProjectWHGAS, Log, TEXT("BasicAttack[%s]: end step=%d cancelled=%d"),
+		HasAuthority(&ActivationInfo) ? TEXT("Server") : TEXT("Client"), ComboIndex, bWasCancelled);
+
+	if (ComboTargetDataHandle.IsValid())
+	{
+		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+		{
+			ASC->AbilityTargetDataSetDelegate(Handle, ActivationInfo.GetActivationPredictionKey()).Remove(ComboTargetDataHandle);
+		}
+		ComboTargetDataHandle.Reset();
+	}
+
+	ClearWindowTags();
+
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UWHAbility_BasicAttack::OnMontageInterrupted()
+{
+	if (bChainingCombo)
+	{
+		return;
+	}
+
+	Super::OnMontageInterrupted();
 }
 
 void UWHAbility_BasicAttack::OnAttackEvent(FGameplayEventData Payload)
@@ -124,7 +349,7 @@ void UWHAbility_BasicAttack::OnMontageCompleted()
 	if (!bAttackPerformed)
 	{
 		UE_LOG(LogProjectWHGAS, Warning, TEXT("BasicAttack: montage %s finished without an attack notify (%s) — add a WHAnimNotify_SendGameplayEvent to it"),
-			*GetNameSafe(bIsMeleeAttack ? MeleeMontage.Get() : RangedMontage.Get()),
+			*GetNameSafe(GetComboMontages().IsValidIndex(ComboIndex) ? GetComboMontages()[ComboIndex].Get() : nullptr),
 			bIsMeleeAttack ? TEXT("Event.Ability.MeleeHit") : TEXT("Event.Ability.LaunchProjectile"));
 	}
 
@@ -133,7 +358,11 @@ void UWHAbility_BasicAttack::OnMontageCompleted()
 
 bool UWHAbility_BasicAttack::CheckMeleeTarget(FHitResult& OutHitResult) const
 {
-	AWHCharacter* Character = GetWHCharacterFromActorInfo();
+	return FindMeleeTarget(GetWHCharacterFromActorInfo(), OutHitResult);
+}
+
+bool UWHAbility_BasicAttack::FindMeleeTarget(const AWHCharacter* Character, FHitResult& OutHitResult, float ExtraRange) const
+{
 	if (!Character)
 	{
 		return false;
@@ -145,13 +374,10 @@ bool UWHAbility_BasicAttack::CheckMeleeTarget(FHitResult& OutHitResult) const
 		return false;
 	}
 
-	FVector AimLocation;
-	FRotator AimRotation;
-	GetAimViewPoint(AimLocation, AimRotation);
-
+	// 누른 순간의 조준 방향(본인 클라이언트가 정해 서버로 보낸 값)으로 판정해 양쪽 결과를 맞춘다
 	const FVector Start = Character->GetActorLocation();
-	const FVector Forward = FRotator(0.0f, AimRotation.Yaw, 0.0f).Vector();
-	const FVector End = Start + (Forward * MeleeRange);
+	const FVector Forward = FRotator(0.0f, Character->GetAttackFacingYaw(), 0.0f).Vector();
+	const FVector End = Start + (Forward * (MeleeRange + ExtraRange));
 
 	FCollisionQueryParams QueryParams;
 	QueryParams.AddIgnoredActor(Character);
