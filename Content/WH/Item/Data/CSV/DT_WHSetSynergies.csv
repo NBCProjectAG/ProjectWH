@@ -1,0 +1,2 @@
+---,DisplayName,Description,RequiredPoints,GameplayEffect,EffectLevel,SetByCallerMagnitudes
+AttackPower,"NSLOCTEXT(""[B1DE08712981DD68485CDFD72305F8C6]"", ""0BF7416E404C4D11DF067BA8B01BE9AB"", ""공격력 시너지"")","NSLOCTEXT(""[B1DE08712981DD68485CDFD72305F8C6]"", ""42313B3E40EF6835AB4A8B811A73B564"", ""공격력 +10"")","10","/Game/WH/Item/Effects/SetSynergy/GE_WHSetAttackPower.GE_WHSetAttackPower_C","1.000000","()"

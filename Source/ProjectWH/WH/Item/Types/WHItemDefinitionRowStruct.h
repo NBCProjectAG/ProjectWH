@@ -27,6 +27,12 @@ USTRUCT(BlueprintType)
 struct PROJECTWH_API FWHItemDefinitionRowStruct : public FGridItemDefinition
 {
 	GENERATED_BODY()
+	
+		// DT 표에서 ItemID 바로 옆에 보여줄 이름.
+		// 실제 이름은 기존 DisplayName에서 자동으로 복사.
+	UPROPERTY(VisibleAnywhere, Category = "WH|Item",
+		meta = (DisplayName = "게임상 이름", DataTableImportOptional))
+	FText ItemNamePreview;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly,
 		Category = "WH|Item", meta = (MultiLine = "true"))
@@ -68,6 +74,14 @@ struct PROJECTWH_API FWHItemDefinitionRowStruct : public FGridItemDefinition
 		meta = (TitleProperty = "DisplayName",EditCondition ="EquipmentType != EGridEquipmentSlot::None",EditConditionHides))
 	TArray<FWHItemStatDefinitionStruct> EquipmentStats;
 	
+	
+	// 착용 시 합산되는 세트 시너지 점수.
+	// Key는 DT_WHSetSynergies의 Row Name.
+	// 점수 자체가 능력치로 적용되는 것은 아님. +3 +4 +3 = 10 으로 10을 채워야 능력치 됨.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Set Synergy")
+	TMap<FName, int32> SetSynergyPoints;
+	
+	
 		// 유물 Fragment를 사용하는 행에서만 적용되는 개별 유물 설정.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Relic")
 	FWHRelicDefinitionSettings RelicSettings;
@@ -80,4 +94,23 @@ struct PROJECTWH_API FWHItemDefinitionRowStruct : public FGridItemDefinition
 		Category = "WH|Price",
 		meta = ( EditCondition =	"PriceMode == EWHItemPriceMode::Profile",	EditConditionHides))
 	FName PriceProfileId;
+	
+		// CSV Import / Reimport 직후 이름을 갱신.
+	virtual void OnPostDataImport(
+		const UDataTable* InDataTable,
+		const FName InRowName,
+		TArray<FString>& OutCollectedImportProblems) override
+	{
+		FGridItemDefinition::OnPostDataImport( InDataTable, InRowName, OutCollectedImportProblems);
+
+		ItemNamePreview = DisplayName;
+	}
+
+		// 에디터에서 DT를 수정하거나 Composite DT가 갱신될 때도 동기화.
+	virtual void OnDataTableChanged(const UDataTable* InDataTable, const FName InRowName) override
+	{
+		FGridItemDefinition::OnDataTableChanged(InDataTable, InRowName);
+
+		ItemNamePreview = DisplayName;
+	}
 };

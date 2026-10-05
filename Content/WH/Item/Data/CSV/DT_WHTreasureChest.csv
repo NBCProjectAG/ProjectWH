@@ -1,0 +1,2 @@
+﻿---,Entries,GoldMin,GoldMax
+Basic_TreasureChest,"((ItemId=""200001"",MinCount=1,MaxCount=1,DropChance=1.000000),(ItemId=""100008"",MinCount=1,MaxCount=2,DropChance=1.000000),(ItemId=""300002"",MinCount=1,MaxCount=3,DropChance=1.000000),(ItemId=""300003"",MinCount=2,MaxCount=2,DropChance=1.000000),(ItemId=""300004"",MinCount=2,MaxCount=2,DropChance=1.000000))",5,10
