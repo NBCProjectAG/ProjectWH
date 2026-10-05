@@ -55,7 +55,8 @@ USTRUCT(BlueprintType)
 struct GRIDINVENTORYRUNTIME_API FGridItemDefinition : public FTableRowBase
 {
     GENERATED_BODY()
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item",
+    meta=(HideFromDataTableEditorColumn))
     FText DisplayName;
     /** Presentation asset, resolved locally by UI; never loaded by the dedicated server. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Appearance")
