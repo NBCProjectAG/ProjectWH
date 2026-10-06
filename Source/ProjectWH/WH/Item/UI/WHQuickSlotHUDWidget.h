@@ -31,6 +31,9 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
+	// 목록이 열려 있는 동안 화면 아무 곳이나 누르면 닫는다 (목록 칸은 버튼이 먼저 받음)
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UWHQuickSlotComponent> QuickSlots;

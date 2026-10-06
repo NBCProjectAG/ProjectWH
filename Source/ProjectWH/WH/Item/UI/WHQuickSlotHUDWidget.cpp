@@ -196,7 +196,10 @@ void UWHQuickSlotHUDWidget::ToggleSelectionList()
     bIsSelectionListOpen = true;
     SelectionList->SetVisibility(ESlateVisibility::Visible);
     SelectionList->SetIsEnabled(true);
-    
+
+    // 열려 있는 동안 위젯 전체가 클릭을 받아 바깥 클릭으로 닫히게 한다
+    SetVisibility(ESlateVisibility::Visible);
+
     if (OpenSelectionAnimation)
     {
         PlayAnimation(OpenSelectionAnimation);
@@ -268,6 +271,7 @@ void UWHQuickSlotHUDWidget::CloseSelectionList()
 
     bIsSelectionListOpen = false;
     SelectionList->SetIsEnabled(false);
+    SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 
     if (OpenSelectionAnimation)
     {
@@ -306,6 +310,8 @@ void UWHQuickSlotHUDWidget::FinalizeCloseSelectionList()
         SelectionList->SetIsEnabled(true);
     }
 
+    SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+
     if (bOwnsMenuInputMode)
     {
         if (APlayerController* PC = GetOwningPlayer())
@@ -318,4 +324,16 @@ void UWHQuickSlotHUDWidget::FinalizeCloseSelectionList()
 
         bOwnsMenuInputMode = false;
     }
+}
+
+FReply UWHQuickSlotHUDWidget::NativeOnMouseButtonDown(
+    const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+    if (bIsSelectionListOpen)
+    {
+        CloseSelectionList();
+        return FReply::Handled();
+    }
+
+    return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 }
