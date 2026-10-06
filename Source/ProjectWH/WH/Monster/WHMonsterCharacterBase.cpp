@@ -203,8 +203,16 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
 		}
 	}
 	
-	// 임시로 상체가 뒤로 움찔하는 반응
-	PlayPhysicalHitReaction(BodyHitBoneName, -GetActorForwardVector());
+	// 체력 구간을 넘으면 대경직 시도
+	TryHealthStagger(Data.NewValue);
+
+	// 대경직이 아니라면 일반 피격 반응
+	if (CanPlaySmallHitReaction())
+	{
+		Multicast_PlayPhysicalHitReaction(
+			BodyHitBoneName,
+			-GetActorForwardVector());
+	}
 
 	UWorld* World = GetWorld();
 	if (!World)
@@ -235,6 +243,9 @@ void AWHMonsterCharacterBase::HandleDeath()
 	}
 
 	bIsDead = true;
+	
+	// 사망 시 AI를 재시작하지 않고 경직 정리
+	CancelHealthStagger(false);
 	
 	// 사망 시 AI 판단과 이동 요청 중단
 	if (AAIController* AIController =
@@ -299,6 +310,9 @@ void AWHMonsterCharacterBase::OnRep_IsDead()
 		return;
 	}
 	
+	// 사망 시 대경직 연출 상태 정리
+	bStaggerVisualActive = false;
+	
 	// 부분 피격 반응을 정리하고 사망 래그돌로 전환
 	StopPhysicalHitReaction();
 
@@ -345,6 +359,11 @@ void AWHMonsterCharacterBase::OnRep_IsDead()
 void AWHMonsterCharacterBase::EndPlay(
 	const EEndPlayReason::Type EndPlayReason)
 {
+	CancelHealthStagger(false);
+	
+	// 부분 피격 반응을 정리하고 사망 래그돌로 전환
+	bStaggerVisualActive = false;
+	
 	StopPhysicalHitReaction();
 	
 	// 몬스터 종료 시 구독 정리
@@ -417,8 +436,10 @@ void AWHMonsterCharacterBase::TestPhysicalHit()
 }
 
 void AWHMonsterCharacterBase::PlayPhysicalHitReaction(
-    FName HitBoneName,
-    const FVector& HitDirection)
+	FName HitBoneName,
+	const FVector& HitDirection,
+	float ImpulseStrength,
+	float ReactionDuration)
 {
     UWorld* World = GetWorld();
 
@@ -460,6 +481,31 @@ void AWHMonsterCharacterBase::PlayPhysicalHitReaction(
 
     ActiveHitBoneName = HitBoneName;
     HitReactionStartTime = World->GetTimeSeconds();
+	
+	// 이번 반응에 사용할 강도와 시간
+	const float AppliedStrength = FMath::Max(
+		0.f,
+		FMath::IsFinite(ImpulseStrength) && ImpulseStrength >= 0.f
+			? ImpulseStrength
+			: TestHitImpulseStrength);
+
+	ActiveHitReactionDuration = FMath::Max(
+		0.05f,
+		FMath::IsFinite(ReactionDuration) && ReactionDuration >= 0.f
+			? ReactionDuration
+			: HitReactionDuration);
+	
+	// 소경직은 즉시 복귀, 대경직만 잠시 유지
+	const float RequestedHoldTime =
+		bStaggerVisualActive && FMath::IsFinite(StaggerHoldTime)
+			? StaggerHoldTime
+			: 0.f;
+
+	// 최소 0.05초는 복귀 구간으로 확보
+	ActiveHitReactionHoldTime = FMath::Clamp(
+		RequestedHoldTime,
+		0.f,
+		FMath::Max(0.f, ActiveHitReactionDuration - 0.05f));
 
     PhysicalAnimationComponent->SetSkeletalMeshComponent(MonsterMesh);
     PhysicalAnimationComponent->SetStrengthMultiplyer(1.f);
@@ -467,8 +513,8 @@ void AWHMonsterCharacterBase::PlayPhysicalHitReaction(
     // 원래 포즈를 유지하려는 힘
     FPhysicalAnimationData Settings;
     Settings.bIsLocalSimulation = true;
-    Settings.OrientationStrength = 1000.f;
-    Settings.AngularVelocityStrength = 100.f;
+    Settings.OrientationStrength = 0.f;
+    Settings.AngularVelocityStrength = 0.f;
 
     PhysicalAnimationComponent->ApplyPhysicalAnimationSettingsBelow(
         ActiveHitBoneName, Settings, true);
@@ -481,18 +527,20 @@ void AWHMonsterCharacterBase::PlayPhysicalHitReaction(
         ActiveHitBoneName, 1.f, false, true);
 
     // 전달받은 방향으로 충격 적용
-    const FVector Impulse =
-        HitDirection.GetSafeNormal() * FMath::Max(0.f, TestHitImpulseStrength);
+	const FVector Impulse =
+		HitDirection.GetSafeNormal() * AppliedStrength;
 
     MonsterMesh->AddImpulse(Impulse, ActiveHitBoneName, true);
 
-    // 실제 물리 활성화 여부 확인
-    UE_LOG(LogTemp, Warning,
-        TEXT("[MonsterHit] Applied: Bone=%s Simulating=%d Strength=%.1f Duration=%.2f"),
-        *ActiveHitBoneName.ToString(),
-        MonsterMesh->IsSimulatingPhysics(ActiveHitBoneName),
-        TestHitImpulseStrength,
-        HitReactionDuration);
+	// 머신별 물리 반응 확인
+	UE_LOG(LogTemp, Warning,
+		TEXT("[MonsterHit] %s Side=%s Bone=%s Simulating=%d Strength=%.1f Duration=%.2f"),
+		*GetNameSafe(this),
+		HasAuthority() ? TEXT("Server") : TEXT("Client"),
+		*ActiveHitBoneName.ToString(),
+		MonsterMesh->IsSimulatingPhysics(ActiveHitBoneName),
+		AppliedStrength,
+		ActiveHitReactionDuration);
 
     // 짧은 간격으로 물리 반응 감소
     World->GetTimerManager().SetTimer(
@@ -506,28 +554,43 @@ void AWHMonsterCharacterBase::PlayPhysicalHitReaction(
 
 void AWHMonsterCharacterBase::UpdatePhysicalHitReaction()
 {
-    UWorld* World = GetWorld();
-    USkeletalMeshComponent* MonsterMesh = GetMesh();
+	UWorld* World = GetWorld();
+	USkeletalMeshComponent* MonsterMesh = GetMesh();
 
-    if (!World || !MonsterMesh || bIsDead || ActiveHitBoneName.IsNone())
-    {
-        StopPhysicalHitReaction();
-        return;
-    }
+	if (!World || !MonsterMesh || bIsDead
+		|| ActiveHitBoneName.IsNone())
+	{
+		StopPhysicalHitReaction();
+		return;
+	}
 
-    const double Elapsed = World->GetTimeSeconds() - HitReactionStartTime;
-    const float Duration = FMath::Max(0.05f, HitReactionDuration);
-    const float Alpha = FMath::Clamp(
-        static_cast<float>(Elapsed / Duration), 0.f, 1.f);
+	const float Elapsed = static_cast<float>(
+		World->GetTimeSeconds() - HitReactionStartTime);
 
-    // 물리 포즈에서 기존 포즈로 점차 복귀
-    MonsterMesh->SetAllBodiesBelowPhysicsBlendWeight(
-        ActiveHitBoneName, 1.f - Alpha, false, true);
+	const float Duration =
+		FMath::Max(0.05f, ActiveHitReactionDuration);
 
-    if (Alpha >= 1.f)
-    {
-        StopPhysicalHitReaction();
-    }
+	const float HoldTime = FMath::Clamp(
+		ActiveHitReactionHoldTime,
+		0.f,
+		FMath::Max(0.f, Duration - 0.05f));
+
+	const float RecoveryDuration =
+		FMath::Max(0.05f, Duration - HoldTime);
+
+	// 유지 구간에서는 0, 이후 서서히 1로 증가
+	const float Alpha = FMath::Clamp(
+		(Elapsed - HoldTime) / RecoveryDuration,
+		0.f,
+		1.f);
+
+	MonsterMesh->SetAllBodiesBelowPhysicsBlendWeight(
+		ActiveHitBoneName, 1.f - Alpha, false, true);
+
+	if (Elapsed >= Duration)
+	{
+		StopPhysicalHitReaction();
+	}
 }
 
 void AWHMonsterCharacterBase::StopPhysicalHitReaction()
@@ -558,6 +621,7 @@ void AWHMonsterCharacterBase::StopPhysicalHitReaction()
     }
 
     ActiveHitBoneName = NAME_None;
+	ActiveHitReactionHoldTime = 0.f;
 }
 
 void AWHMonsterCharacterBase::GiveMonsterAbilities()
@@ -623,3 +687,315 @@ void AWHMonsterCharacterBase::HandleAllLooted(
 		Duration,
 		HasAuthority() ? 1 : 0);
 }
+
+void AWHMonsterCharacterBase::Multicast_PlayPhysicalHitReaction_Implementation(
+	FName HitBoneName,
+	const FVector& HitDirection)
+{
+	// 어느 머신에서 수신했는지 확인
+	UE_LOG(LogTemp, Warning,
+		TEXT("[MonsterHitRPC] %s Side=%s Bone=%s Dead=%d"),
+		*GetNameSafe(this),
+		HasAuthority() ? TEXT("Server") : TEXT("Client"),
+		*HitBoneName.ToString(),
+		bIsDead);
+
+	if (GetNetMode() == NM_DedicatedServer || !CanPlaySmallHitReaction())
+	{
+		return;
+	}
+
+	PlayPhysicalHitReaction(HitBoneName, HitDirection);
+}
+
+bool AWHMonsterCharacterBase::CanStartHealthStagger() const
+{
+	// 서버에서 살아 있는 몬스터만 판정
+	if (!HasAuthority() || bIsDead
+		|| !bEnableHealthStagger || bIsStaggered
+		|| !AbilitySystemComponent)
+	{
+		return false;
+	}
+
+	// 넉백·공중 상태 등에서는 대경직 생략
+	if (AbilitySystemComponent->HasAnyMatchingGameplayTags(
+		HealthStaggerBlockedTags))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool AWHMonsterCharacterBase::TryHealthStagger(float NewHealth)
+{
+	if (!HasAuthority() || bIsDead || !AttributeSet
+		|| !FMath::IsFinite(NewHealth) || NewHealth <= 0.f)
+	{
+		return false;
+	}
+
+	const float MaxHealth = AttributeSet->GetMaxHealth();
+
+	if (!FMath::IsFinite(MaxHealth) || MaxHealth <= 0.f
+		|| !FMath::IsFinite(HealthStaggerStep))
+	{
+		return false;
+	}
+
+	const float Step =
+		FMath::Clamp(HealthStaggerStep, 0.01f, 1.f);
+
+	const float LostRatio = 1.f - FMath::Clamp(
+		NewHealth / MaxHealth, 0.f, 1.f);
+
+	bool bCrossedThreshold = false;
+
+	// 한 번에 넘은 구간은 모두 소모
+	while (NextHealthStaggerStep * Step < 1.f)
+	{
+		const float Threshold =
+			NextHealthStaggerStep * Step;
+
+		if (LostRatio + KINDA_SMALL_NUMBER < Threshold)
+		{
+			break;
+		}
+
+		++NextHealthStaggerStep;
+		bCrossedThreshold = true;
+	}
+
+	// 차단 중이어도 소모한 구간은 되돌리지 않음
+	if (!bCrossedThreshold || !CanStartHealthStagger())
+	{
+		return false;
+	}
+
+	StartHealthStagger();
+	return true;
+}
+
+void AWHMonsterCharacterBase::StartHealthStagger()
+{
+	UWorld* World = GetWorld();
+
+	if (!World || !CanStartHealthStagger())
+	{
+		return;
+	}
+
+	bIsStaggered = true;
+
+	const FGameplayTag StaggerTag =
+		FGameplayTag::RequestGameplayTag(
+			TEXT("State.Debuff.Staggered"));
+
+	// 새 공격 실행 차단
+	AbilitySystemComponent->AddLooseGameplayTag(
+		StaggerTag, 1,
+		EGameplayTagReplicationState::TagAndCountToAll);
+
+	StaggerStoppedBrain.Reset();
+
+	if (AAIController* AI = Cast<AAIController>(GetController()))
+	{
+		if (UBrainComponent* Brain = AI->GetBrainComponent())
+		{
+			// 실행 중이던 AI만 나중에 재시작
+			if (Brain->IsRunning())
+			{
+				StaggerStoppedBrain = Brain;
+				Brain->StopLogic(TEXT("Health stagger"));
+			}
+		}
+
+		AI->StopMovement();
+	}
+
+	// BT 밖에서 실행된 근접 공격도 취소
+	if (MeleeAbilityClass)
+	{
+		if (FGameplayAbilitySpec* Spec =
+			AbilitySystemComponent->FindAbilitySpecFromClass(
+				MeleeAbilityClass))
+		{
+			const FGameplayAbilitySpecHandle Handle = Spec->Handle;
+
+			if (Spec->IsActive())
+			{
+				AbilitySystemComponent->CancelAbilityHandle(Handle);
+			}
+		}
+	}
+
+	if (UCharacterMovementComponent* Movement =
+		GetCharacterMovement())
+	{
+		Movement->StopMovementImmediately();
+	}
+
+	const float Duration = FMath::IsFinite(StaggerDuration)
+		? FMath::Max(0.1f, StaggerDuration)
+		: 0.7f;
+	
+	// 각 화면에서 강한 상체 반응 재생
+	Multicast_SetHealthStaggerVisual(
+		true,
+		BodyHitBoneName,
+		-GetActorForwardVector(),
+		StaggerImpulseStrength,
+		Duration);
+
+
+	World->GetTimerManager().SetTimer(
+		StaggerTimerHandle,
+		this,
+		&AWHMonsterCharacterBase::EndHealthStagger,
+		Duration,
+		false);
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[MonsterStagger] %s started: %.2f seconds"),
+		*GetNameSafe(this),
+		Duration);
+}
+
+void AWHMonsterCharacterBase::EndHealthStagger()
+{
+	// 정상 종료 후 AI 복귀
+	CancelHealthStagger(true);
+}
+
+void AWHMonsterCharacterBase::CancelHealthStagger(bool bResumeAI)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(StaggerTimerHandle);
+	}
+
+	if (!bIsStaggered)
+	{
+		return;
+	}
+
+	bIsStaggered = false;
+	
+	// 다른 반응으로 넘어가기 전에 정리
+	Multicast_SetHealthStaggerVisual(
+		false,
+		NAME_None,
+		FVector::ZeroVector,
+		0.f,
+		0.f);
+
+	const FGameplayTag StaggerTag =
+		FGameplayTag::RequestGameplayTag(
+			TEXT("State.Debuff.Staggered"));
+
+	if (AbilitySystemComponent)
+	{
+		// 이 대경직에서 추가한 태그 수량만 제거
+		AbilitySystemComponent->RemoveLooseGameplayTag(
+			StaggerTag, 1,
+			EGameplayTagReplicationState::TagAndCountToAll);
+	}
+
+	UBrainComponent* Brain = StaggerStoppedBrain.Get();
+	StaggerStoppedBrain.Reset();
+
+	const bool bBlockedByOtherReaction =
+		AbilitySystemComponent
+		&& AbilitySystemComponent->HasAnyMatchingGameplayTags(
+			HealthStaggerBlockedTags);
+
+	AAIController* AI = Cast<AAIController>(GetController());
+
+	// 같은 AI를 계속 사용하는 경우에만 복귀
+	if (bResumeAI && !bIsDead && !bBlockedByOtherReaction
+		&& IsValid(Brain) && AI
+		&& AI->GetBrainComponent() == Brain)
+	{
+		Brain->RestartLogic();
+	}
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[MonsterStagger] %s ended: ResumeRequested=%d"),
+		*GetNameSafe(this),
+		bResumeAI);
+}
+
+bool AWHMonsterCharacterBase::CanPlaySmallHitReaction() const
+{
+	// 대경직 중에는 소경직 생략
+	if (bIsDead || bIsStaggered
+		|| bStaggerVisualActive || !AbilitySystemComponent)
+	{
+		return false;
+	}
+
+	const FGameplayTag StaggerTag =
+		FGameplayTag::RequestGameplayTag(
+			TEXT("State.Debuff.Staggered"));
+
+	if (AbilitySystemComponent->HasMatchingGameplayTag(StaggerTag))
+	{
+		return false;
+	}
+
+	// 넉백·공중 상태 등에서도 생략
+	return !AbilitySystemComponent->HasAnyMatchingGameplayTags(
+		HealthStaggerBlockedTags);
+}
+
+void AWHMonsterCharacterBase::Multicast_SetHealthStaggerVisual_Implementation(
+	bool bActive,
+	FName HitBoneName,
+	const FVector& HitDirection,
+	float ImpulseStrength,
+	float ReactionDuration)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// 종료·취소 시 물리 반응 정리
+	if (!bActive)
+	{
+		if (bStaggerVisualActive)
+		{
+			bStaggerVisualActive = false;
+			StopPhysicalHitReaction();
+		}
+
+		return;
+	}
+
+	if (bIsDead)
+	{
+		return;
+	}
+
+	if (AbilitySystemComponent
+		&& AbilitySystemComponent->HasAnyMatchingGameplayTags(
+			HealthStaggerBlockedTags))
+	{
+		return;
+	}
+
+	bStaggerVisualActive = true;
+
+	PlayPhysicalHitReaction(
+		HitBoneName,
+		HitDirection,
+		ImpulseStrength,
+		ReactionDuration);
+}
+
