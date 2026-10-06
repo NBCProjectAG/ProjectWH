@@ -45,7 +45,6 @@ public:
 private:
 	void CheckMonsters();
 
-	TArray<TWeakObjectPtr<AActor>> Monsters;
 	FTimerHandle CheckTimerHandle;
 };
 

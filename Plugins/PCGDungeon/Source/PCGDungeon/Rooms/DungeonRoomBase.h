@@ -33,6 +33,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Layout")
 	TArray<EDungeonRoomSideType> ExitSides = { EDungeonRoomSideType::Back, EDungeonRoomSideType::Front };
 
+	// Disable in special room Blueprints to leave Monster zones available for room-driven spawning.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dungeon|Content")
+	bool bSpawnMonstersDuringGeneration = true;
+
 	// Attach point for the room's mesh(es) — the "asset socket" a room Blueprint fills in.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dungeon")
 	TObjectPtr<USceneComponent> MeshAnchor;
