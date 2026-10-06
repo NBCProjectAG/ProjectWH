@@ -2,6 +2,7 @@
 #include "Components/SphereComponent.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayEffect.h"
@@ -215,6 +216,10 @@ void AWHProjectile::Multicast_OnImpact_Implementation(const FHitResult& HitResul
 	// Dedicated server is headless, only clients and listen host execute cosmetic events
 	if (GetNetMode() != NM_DedicatedServer)
 	{
+		if (ImpactVFX)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactVFX, HitResult.ImpactPoint, GetActorRotation());
+		}
 		OnProjectileImpact(HitResult);
 	}
 }
