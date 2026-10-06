@@ -6,6 +6,7 @@
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
+#include "WH/UI/Core/WHUIManagerSubsystem.h"
 #include "WH/UI/InGame/WHRunResultWidget.h"
 #include "WH/UI/Party/WHPartyBoardWidget.h"
 #include "WH/Record/WHRecordSubsystem.h"
@@ -33,6 +34,11 @@ void AWHPlayerController::BeginPlay()
 	{
 		FInputModeGameOnly InputMode;
 		SetInputMode(InputMode);
+
+		if (UWHUIManagerSubsystem* UIManager = ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(GetLocalPlayer()))
+		{
+			UIManager->ShowHUDAfterLoading();
+		}
 
 		if (UWHLoadingSubsystem* LoadingSubsystem = GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>())
 		{
