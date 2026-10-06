@@ -1,17 +1,16 @@
 #include "WHSkillSlotViewModel.h"
+#include "Engine/Texture2D.h"
 
-void UWHSkillSlotViewModel::StartCooldown(float InRemaining, float InDuration)
+void UWHSkillSlotViewModel::SetCooldown(float Remaining, float Duration)
 {
-	UE_MVVM_SET_PROPERTY_VALUE(CooldownRemaining, InRemaining);
-	UE_MVVM_SET_PROPERTY_VALUE(CooldownDuration, InDuration);
-	UE_MVVM_SET_PROPERTY_VALUE(bOnCooldown, true);
-	UE_MVVM_SET_PROPERTY_VALUE(RemainingSeconds, FMath::CeilToInt(InRemaining));
-	// 위 값들이 다 바뀐 뒤에 알려야 WBP가 새 값으로 애니메이션을 재생한다
-	UE_MVVM_SET_PROPERTY_VALUE(CooldownSerial, CooldownSerial + 1);
-}
+	const bool bOnCooldown = Remaining > 0.f && Duration > 0.f;
+	UE_MVVM_SET_PROPERTY_VALUE(CooldownPercent, bOnCooldown ? FMath::Clamp(Remaining / Duration, 0.f, 1.f) : 0.f);
 
-void UWHSkillSlotViewModel::ClearCooldown()
-{
-	UE_MVVM_SET_PROPERTY_VALUE(bOnCooldown, false);
-	UE_MVVM_SET_PROPERTY_VALUE(RemainingSeconds, 0);
+	// 텍스트는 초가 바뀔 때만 새로 만든다 (FText는 매번 새 값으로 취급됨)
+	const int32 Seconds = bOnCooldown ? FMath::CeilToInt(Remaining) : 0;
+	if (Seconds != LastRemainingSeconds)
+	{
+		LastRemainingSeconds = Seconds;
+		UE_MVVM_SET_PROPERTY_VALUE(RemainingText, Seconds > 0 ? FText::AsNumber(Seconds) : FText::GetEmpty());
+	}
 }

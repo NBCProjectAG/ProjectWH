@@ -4,6 +4,7 @@
 #include "WHViewModelBase.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "TimerManager.h"
+#include "Components/SlateWrapperTypes.h"
 #include "WH/AbilitySystem/Component/WHAugmentTypes.h"
 #include "WHAugmentSelectViewModel.generated.h"
 
@@ -73,6 +74,17 @@ protected:
 	/** 마감까지 남은 초. -1이면 마감 없음 (원소 선택) */
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
 	int32 RemainingSeconds = -1;
+
+	/** "증강 선택" / "원소 선택" */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	FText TitleText;
+
+	/** "30초 안에 고르지 않으면 무작위로 선택됩니다" (원소 선택이면 TimerVisibility = Collapsed) */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	FText TimerText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	ESlateVisibility TimerVisibility = ESlateVisibility::Collapsed;
 
 private:
 	static constexpr int32 CardCount = 3;

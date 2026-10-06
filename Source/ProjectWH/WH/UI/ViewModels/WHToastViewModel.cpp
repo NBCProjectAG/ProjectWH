@@ -24,13 +24,27 @@ void UWHToastViewModel::Unbind()
 	GoldListener.Unregister();
 	InventoryListener.Unregister();
 	PayloadListener.Unregister();
+	if (APlayerController* PC = GetController())
+	{
+		PC->GetWorldTimerManager().ClearTimer(HideTimer);
+	}
+	HideToast();
 	Super::Unbind();
 }
 
 void UWHToastViewModel::ShowToast(const FText& InText)
 {
 	UE_MVVM_SET_PROPERTY_VALUE(ToastText, InText);
-	UE_MVVM_SET_PROPERTY_VALUE(ToastSerial, ToastSerial + 1);
+	UE_MVVM_SET_PROPERTY_VALUE(ToastVisibility, ESlateVisibility::HitTestInvisible);
+	if (APlayerController* PC = GetController())
+	{
+		PC->GetWorldTimerManager().SetTimer(HideTimer, this, &ThisClass::HideToast, ShowSeconds, false);
+	}
+}
+
+void UWHToastViewModel::HideToast()
+{
+	UE_MVVM_SET_PROPERTY_VALUE(ToastVisibility, ESlateVisibility::Collapsed);
 }
 
 void UWHToastViewModel::HandleGoldNotEnough(FGameplayTag Channel, const FWHGoldNotEnoughMessageStruct& Message)

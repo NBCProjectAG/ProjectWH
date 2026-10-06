@@ -6,6 +6,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/Texture2D.h"
 #include "InputAction.h"
 #include "WH/UI/Core/WHUISettings.h"
 
@@ -32,6 +33,7 @@ void UWHSkillBarViewModel::Bind(APlayerController* InController)
 		SetPawn(InController->GetPawn());
 	}
 	RefreshKeyTexts();
+	RefreshIcons();
 }
 
 void UWHSkillBarViewModel::Unbind()
@@ -39,7 +41,7 @@ void UWHSkillBarViewModel::Unbind()
 	if (APlayerController* PC = GetController())
 	{
 		PC->OnPossessedPawnChanged.RemoveDynamic(this, &ThisClass::HandlePossessedPawnChanged);
-		PC->GetWorldTimerManager().ClearTimer(RemainingTimer);
+		PC->GetWorldTimerManager().ClearTimer(CooldownTimer);
 	}
 	UnbindAbilitySystem();
 	Super::Unbind();
@@ -158,25 +160,22 @@ void UWHSkillBarViewModel::RefreshCooldown(int32 SlotIndex)
 	if (Remaining <= 0.f)
 	{
 		CooldownEndTimes[SlotIndex] = 0.0;
-		Slot->ClearCooldown();
+		Slot->SetCooldown(0.f, 0.f);
 		return;
 	}
 
-	const double NewEndTime = World->GetTimeSeconds() + Remaining;
-	// 같은 쿨타임에 대해 개수만 바뀐 경우(예측 → 서버 확정)는 애니메이션을 다시 시작하지 않는다
-	if (FMath::Abs(NewEndTime - CooldownEndTimes[SlotIndex]) > 0.2)
-	{
-		CooldownEndTimes[SlotIndex] = NewEndTime;
-		Slot->StartCooldown(Remaining, Duration);
-	}
+	CooldownEndTimes[SlotIndex] = World->GetTimeSeconds() + Remaining;
+	CooldownDurations[SlotIndex] = Duration;
+	Slot->SetCooldown(Remaining, Duration);
 
-	if (!PC->GetWorldTimerManager().IsTimerActive(RemainingTimer))
+	// 원형 마스크가 부드럽게 줄어들도록 쿨타임 동안만 30Hz로 갱신
+	if (!PC->GetWorldTimerManager().IsTimerActive(CooldownTimer))
 	{
-		PC->GetWorldTimerManager().SetTimer(RemainingTimer, this, &ThisClass::UpdateRemainingSeconds, 0.1f, true);
+		PC->GetWorldTimerManager().SetTimer(CooldownTimer, this, &ThisClass::UpdateCooldowns, 1.f / 30.f, true);
 	}
 }
 
-void UWHSkillBarViewModel::UpdateRemainingSeconds()
+void UWHSkillBarViewModel::UpdateCooldowns()
 {
 	APlayerController* PC = GetController();
 	const UWorld* World = PC ? PC->GetWorld() : nullptr;
@@ -193,22 +192,15 @@ void UWHSkillBarViewModel::UpdateRemainingSeconds()
 		{
 			continue;
 		}
-		const double Remaining = CooldownEndTimes[SlotIndex] - Now;
-		if (Remaining > 0.0)
-		{
-			GetSlot(SlotIndex)->SetRemainingSeconds(FMath::CeilToInt(Remaining));
-			bAnyActive = true;
-		}
-		else
-		{
-			// GE 제거 태그 이벤트가 오기 전이라도 숫자는 0에서 멈춘다
-			GetSlot(SlotIndex)->SetRemainingSeconds(0);
-		}
+		const float Remaining = static_cast<float>(CooldownEndTimes[SlotIndex] - Now);
+		// GE 제거 태그 이벤트가 오기 전이라도 0에서 멈춘다
+		GetSlot(SlotIndex)->SetCooldown(Remaining, CooldownDurations[SlotIndex]);
+		bAnyActive |= Remaining > 0.f;
 	}
 
 	if (!bAnyActive)
 	{
-		PC->GetWorldTimerManager().ClearTimer(RemainingTimer);
+		PC->GetWorldTimerManager().ClearTimer(CooldownTimer);
 	}
 }
 
@@ -243,6 +235,13 @@ void UWHSkillBarViewModel::RefreshKeyTexts()
 		}
 		GetSlot(SlotIndex)->SetKeyText(KeyText);
 	}
+}
+
+void UWHSkillBarViewModel::RefreshIcons()
+{
+	const UWHUISettings* Settings = GetDefault<UWHUISettings>();
+	Skill1->SetIcon(Settings->Skill1Icon.LoadSynchronous());
+	Skill2->SetIcon(Settings->Skill2Icon.LoadSynchronous());
 }
 
 UWHSkillSlotViewModel* UWHSkillBarViewModel::GetSlot(int32 SlotIndex) const

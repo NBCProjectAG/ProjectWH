@@ -99,5 +99,17 @@ void UWHCharacterStatusViewModel::Refresh()
 	UE_MVVM_SET_PROPERTY_VALUE(Health, NewHealth);
 	UE_MVVM_SET_PROPERTY_VALUE(MaxHealth, NewMaxHealth);
 	UE_MVVM_SET_PROPERTY_VALUE(HealthPercent, NewMaxHealth > 0.f ? FMath::Clamp(NewHealth / NewMaxHealth, 0.f, 1.f) : 0.f);
-	UE_MVVM_SET_PROPERTY_VALUE(bIsDead, ASC && DeadTag.IsValid() && ASC->HasMatchingGameplayTag(DeadTag));
+	const bool bNewDead = ASC && DeadTag.IsValid() && ASC->HasMatchingGameplayTag(DeadTag);
+	UE_MVVM_SET_PROPERTY_VALUE(bIsDead, bNewDead);
+	UE_MVVM_SET_PROPERTY_VALUE(DisplayOpacity, bNewDead ? 0.5f : 1.f);
+
+	// 텍스트는 정수 값이 바뀔 때만 새로 만든다
+	const int32 HealthInt = FMath::CeilToInt(NewHealth);
+	const int32 MaxHealthInt = FMath::CeilToInt(NewMaxHealth);
+	if (HealthInt != LastHealthInt || MaxHealthInt != LastMaxHealthInt || HealthText.IsEmpty())
+	{
+		LastHealthInt = HealthInt;
+		LastMaxHealthInt = MaxHealthInt;
+		UE_MVVM_SET_PROPERTY_VALUE(HealthText, FText::Format(INVTEXT("{0} / {1}"), FText::AsNumber(HealthInt), FText::AsNumber(MaxHealthInt)));
+	}
 }

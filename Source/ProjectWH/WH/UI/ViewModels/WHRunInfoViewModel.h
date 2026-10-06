@@ -4,6 +4,7 @@
 #include "WHViewModelBase.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "TimerManager.h"
+#include "Components/SlateWrapperTypes.h"
 #include "WH/Core/Flow/WHRunPhaseTypes.h"
 #include "WHRunInfoViewModel.generated.h"
 
@@ -46,10 +47,25 @@ protected:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
 	bool bCollapsing = false;
 
+	/** "3층". 런 밖(허브)에서는 FloorVisibility = Collapsed */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	FText FloorText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	ESlateVisibility FloorVisibility = ESlateVisibility::Collapsed;
+
+	/** "남은 시간 4:59" / "붕괴까지 3초" / "다음 방까지 5초". 표시할 게 없으면 TimerVisibility = Collapsed */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	FText TimerText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	ESlateVisibility TimerVisibility = ESlateVisibility::Collapsed;
+
 private:
 	void HandlePayloadUpdated(FGameplayTag Channel, const FWHRunPhasePayloadStruct& Payload);
 	void Refresh();
 	void UpdateCountdowns();
+	void UpdateTimerText();
 
 	float PhaseEndTimeSeconds = -1.f;
 	float RoomAdvanceEndTimeSeconds = -1.f;

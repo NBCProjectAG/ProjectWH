@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "WHViewModelBase.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "Components/SlateWrapperTypes.h"
 #include "WHInteractionViewModel.generated.h"
 
 struct FWHInteractionFocusMessageStruct;
@@ -19,7 +20,7 @@ public:
 
 protected:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
-	bool bVisible = false;
+	ESlateVisibility PromptVisibility = ESlateVisibility::Collapsed;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
 	FText PromptText;

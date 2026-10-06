@@ -120,12 +120,13 @@ UWHCharacterStatusViewModel* UWHPartyViewModel::GetMember(int32 Index) const
 
 void UWHPartyViewModel::SetHasMember(int32 Index, bool bHas)
 {
+	const ESlateVisibility NewVisibility = bHas ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
 	if (Index == 0)
 	{
-		UE_MVVM_SET_PROPERTY_VALUE(bHasMember1, bHas);
+		UE_MVVM_SET_PROPERTY_VALUE(Member1Visibility, NewVisibility);
 	}
 	else
 	{
-		UE_MVVM_SET_PROPERTY_VALUE(bHasMember2, bHas);
+		UE_MVVM_SET_PROPERTY_VALUE(Member2Visibility, NewVisibility);
 	}
 }

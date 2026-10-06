@@ -104,6 +104,7 @@ void UWHAugmentSelectViewModel::SelectCard(int32 CardIndex)
 void UWHAugmentSelectViewModel::Open(bool bInElementMode, float InEndTimeSeconds)
 {
 	UE_MVVM_SET_PROPERTY_VALUE(bElementMode, bInElementMode);
+	UE_MVVM_SET_PROPERTY_VALUE(TitleText, bInElementMode ? LOCTEXT("ElementTitle", "원소 선택") : LOCTEXT("AugmentTitle", "증강 선택"));
 	EndTimeSeconds = InEndTimeSeconds;
 	UpdateRemainingSeconds();
 
@@ -139,11 +140,16 @@ void UWHAugmentSelectViewModel::UpdateRemainingSeconds()
 	if (EndTimeSeconds < 0.f)
 	{
 		UE_MVVM_SET_PROPERTY_VALUE(RemainingSeconds, -1);
+		UE_MVVM_SET_PROPERTY_VALUE(TimerVisibility, ESlateVisibility::Collapsed);
 		return;
 	}
 
 	const int32 Seconds = FMath::Max(0, FMath::CeilToInt(EndTimeSeconds - GetServerTimeSeconds()));
-	UE_MVVM_SET_PROPERTY_VALUE(RemainingSeconds, Seconds);
+	if (UE_MVVM_SET_PROPERTY_VALUE(RemainingSeconds, Seconds) || TimerText.IsEmpty())
+	{
+		UE_MVVM_SET_PROPERTY_VALUE(TimerText, FText::Format(LOCTEXT("Timer", "{0}초 안에 고르지 않으면 무작위로 선택됩니다"), Seconds));
+	}
+	UE_MVVM_SET_PROPERTY_VALUE(TimerVisibility, ESlateVisibility::HitTestInvisible);
 	if (Seconds <= 0)
 	{
 		// 서버가 후보 중 하나를 무작위로 적용한다

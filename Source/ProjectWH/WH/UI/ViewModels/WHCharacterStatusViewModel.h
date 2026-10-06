@@ -44,6 +44,14 @@ protected:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
 	bool bIsDead = false;
 
+	/** "2,840 / 3,687" */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	FText HealthText;
+
+	/** 살아 있으면 1, 죽었으면 흐리게 */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	float DisplayOpacity = 1.f;
+
 private:
 	UFUNCTION()
 	void HandlePossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
@@ -57,4 +65,6 @@ private:
 	FDelegateHandle HealthChangedHandle;
 	FDelegateHandle MaxHealthChangedHandle;
 	FDelegateHandle DeadTagHandle;
+	int32 LastHealthInt = -1;
+	int32 LastMaxHealthInt = -1;
 };

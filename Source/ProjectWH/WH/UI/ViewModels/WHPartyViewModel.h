@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "WHViewModelBase.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "Components/SlateWrapperTypes.h"
 #include "WHPartyViewModel.generated.h"
 
 class APawn;
@@ -28,7 +29,7 @@ public:
 	virtual void Unbind() override;
 
 protected:
-	/** 비어 있으면 PlayerState가 없는 칸 (bHasMember1 = false) */
+	/** 파티원이 없는 칸은 Member1Visibility = Collapsed */
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
 	TObjectPtr<UWHCharacterStatusViewModel> Member1;
 
@@ -36,10 +37,10 @@ protected:
 	TObjectPtr<UWHCharacterStatusViewModel> Member2;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
-	bool bHasMember1 = false;
+	ESlateVisibility Member1Visibility = ESlateVisibility::Collapsed;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
-	bool bHasMember2 = false;
+	ESlateVisibility Member2Visibility = ESlateVisibility::Collapsed;
 
 private:
 	static constexpr int32 MaxMembers = 2;

@@ -5,6 +5,7 @@
 #include "WHUISettings.generated.h"
 
 class UInputAction;
+class UTexture2D;
 class UUserWidget;
 
 /**
@@ -33,4 +34,11 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Input")
 	TSoftObjectPtr<UInputAction> Skill2InputAction;
+
+	/** 스킬 슬롯 아이콘 (TODO: 원소별 아이콘이 생기면 원소에 따라 바꾸기) */
+	UPROPERTY(Config, EditAnywhere, Category = "Icons")
+	TSoftObjectPtr<UTexture2D> Skill1Icon;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Icons")
+	TSoftObjectPtr<UTexture2D> Skill2Icon;
 };

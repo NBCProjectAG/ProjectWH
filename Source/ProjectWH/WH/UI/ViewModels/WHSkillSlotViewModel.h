@@ -2,12 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "MVVMViewModelBase.h"
+#include "Components/SlateWrapperTypes.h"
 #include "WHSkillSlotViewModel.generated.h"
+
+class UTexture2D;
 
 /**
  * 스킬 슬롯 하나. UWHSkillBarViewModel이 만들고 값을 채운다.
- * 쿨타임 게이지: 쿨타임이 시작되면 CooldownSerial이 1 늘어난다. WBP는 이 값이 바뀔 때
- * 남은 시간/전체 시간으로 원형 마스크 애니메이션을 한 번 재생한다 (매 프레임 계산 없음).
+ * WBP에서 바로 꽂을 수 있는 값(텍스트, 표시 여부)으로 내보낸다.
  */
 UCLASS()
 class PROJECTWH_API UWHSkillSlotViewModel : public UMVVMViewModelBase
@@ -15,39 +17,33 @@ class PROJECTWH_API UWHSkillSlotViewModel : public UMVVMViewModelBase
 	GENERATED_BODY()
 
 public:
+	void SetIcon(UTexture2D* InIcon) { UE_MVVM_SET_PROPERTY_VALUE(Icon, InIcon); }
 	void SetKeyText(const FText& InKeyText) { UE_MVVM_SET_PROPERTY_VALUE(KeyText, InKeyText); }
-	void SetLocked(bool bInLocked) { UE_MVVM_SET_PROPERTY_VALUE(bLocked, bInLocked); }
+	void SetLocked(bool bLocked) { UE_MVVM_SET_PROPERTY_VALUE(LockVisibility, bLocked ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
 
-	/** 새 쿨타임 시작 (또는 서버 보정으로 남은 시간이 바뀜) */
-	void StartCooldown(float InRemaining, float InDuration);
-	void ClearCooldown();
-	void SetRemainingSeconds(int32 InSeconds) { UE_MVVM_SET_PROPERTY_VALUE(RemainingSeconds, InSeconds); }
+	/** 쿨타임 진행 갱신. Remaining <= 0이면 쿨타임 끝 */
+	void SetCooldown(float Remaining, float Duration);
 
 protected:
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	TObjectPtr<UTexture2D> Icon;
+
 	/** 조작 키 표시 (예: "1") */
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
 	FText KeyText;
 
-	/** 원소를 아직 안 골라서 못 쓰는 상태 */
+	/** 원소를 아직 안 골라서 못 쓰는 상태면 어둡게 덮는 이미지 표시 */
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
-	bool bLocked = false;
+	ESlateVisibility LockVisibility = ESlateVisibility::Collapsed;
 
+	/** 0~1. 아직 남은 비율 (원형 마스크) */
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
-	bool bOnCooldown = false;
+	float CooldownPercent = 0.f;
 
-	/** 쿨타임이 시작된 순간의 남은 시간 (초) */
+	/** 남은 초 (올림). 쿨타임이 아니면 빈 문자열 */
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
-	float CooldownRemaining = 0.f;
+	FText RemainingText;
 
-	/** 쿨타임 전체 길이 (초) */
-	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
-	float CooldownDuration = 0.f;
-
-	/** 쿨타임이 시작될 때마다 1씩 증가. WBP는 이 값이 바뀌면 게이지 애니메이션을 재생한다 */
-	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
-	int32 CooldownSerial = 0;
-
-	/** 남은 초 (올림). 0이면 숫자 숨김 */
-	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
-	int32 RemainingSeconds = 0;
+private:
+	int32 LastRemainingSeconds = 0;
 };
