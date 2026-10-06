@@ -28,6 +28,11 @@ bool UWHBonfireComponent::CanInteract(const APawn* Instigator) const
 		return ASC && SelectedTag.IsValid() && !ASC->HasMatchingGameplayTag(SelectedTag);
 	}
 
+	if (BonfireType == EWHBonfireType::AugmentTest)
+	{
+		return true;
+	}
+
 	// 휴식 화톳불은 화톳불 방 페이즈에서만 (붕괴 중 제외). 페이즈는 복제되므로 클라/서버 같은 판정.
 	const AWHGameState* GS = GetWorld()->GetGameState<AWHGameState>();
 	const UWHRunStateManagerComponent* Manager = GS ? GS->GetRunStateManagerComponent() : nullptr;
@@ -51,8 +56,37 @@ void UWHBonfireComponent::Interact(APawn* Instigator)
 		return;
 	}
 
+	if (BonfireType == EWHBonfireType::AugmentTest)
+	{
+		ShowTestAugmentOffer(Instigator);
+		return;
+	}
+
 	if (AWHGameMode* GameMode = GetWorld()->GetAuthGameMode<AWHGameMode>())
 	{
 		GameMode->NotifyBonfireInteracted(Instigator->GetPlayerState());
 	}
+}
+
+void UWHBonfireComponent::ShowTestAugmentOffer(APawn* Instigator)
+{
+	const AWHCharacter* Character = Cast<AWHCharacter>(Instigator);
+	UWHAugmentComponent* AugmentComponent = Character ? Character->GetAugmentComponent() : nullptr;
+	const AWHGameMode* GameMode = GetWorld()->GetAuthGameMode<AWHGameMode>();
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	if (!AugmentComponent || !GameMode || !GameState)
+	{
+		return;
+	}
+
+	// 실제 화톳불 페이즈와 같은 순서: 후보 뽑기 → 보여주기 → 마감되면 무작위 적용
+	AugmentComponent->ServerRollAugmentChoices(GameMode->GetAugmentChoiceCount());
+	const float SelectSeconds = GameMode->GetAugmentSelectSeconds();
+	AugmentComponent->ServerShowPendingOffer(GameState->GetServerWorldTimeSeconds() + SelectSeconds);
+
+	FTimerHandle TimeoutHandle;
+	GetWorld()->GetTimerManager().SetTimer(TimeoutHandle, FTimerDelegate::CreateWeakLambda(AugmentComponent, [AugmentComponent]()
+	{
+		AugmentComponent->ForceSelectRandomPendingOffer();
+	}), SelectSeconds, false);
 }

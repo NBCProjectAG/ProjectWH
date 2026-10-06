@@ -130,6 +130,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Bonfire", meta = (ClampMin = "1"))
 	float AugmentSelectSeconds = 30.0f;
 
+	/** false면 데디서버에서도 런(층 생성/페이즈)을 시작하지 않는다. 테스트 맵 전용 게임모드에서 끈다 */
+	UPROPERTY(EditDefaultsOnly, Category = "RunPhase")
+	bool bStartRunFlow = true;
+
 private:
 	UWHRunStateBase* GetCurrentRunState() const;
 	void HandleAllPlayersLoaded();
