@@ -11,6 +11,7 @@
 class UAIPerceptionComponent;
 class UAISenseConfig_Sight;
 class UAISenseConfig_Hearing;
+class AWHMonsterCharacterBase;
 class UBehaviorTree;
 
 // 접근을 포기한 타깃의 재시도 정보
@@ -39,6 +40,12 @@ public:
 	
 	// 접근 실패한 타깃을 내려놓고 복귀 요청
 	void AbandonUnreachableTarget(AActor* Target);
+	
+	// 현재 직접 추적 중인 플레이어 조회
+	AActor* GetCombatTarget() const;
+
+	// 동료 지원을 끝내고 마지막 지원 위치 조사
+	void FinishSupport();
 
 protected:
 	// 몬스터 제어를 시작할 때 호출
@@ -86,6 +93,9 @@ protected:
 	
 	// 현재 보이는 플레이어 중 타깃 선택
 	void RefreshVisibleTarget();
+	
+	// 살아 있는 플레이어인지 확인
+	bool IsValidCombatTarget(const AActor* TargetActor) const;
 		
 	// 근접 타깃의 거리와 가림 여부 확인
 	bool CanKeepCloseTarget(AActor* TargetActor) const;
@@ -102,5 +112,27 @@ protected:
 
 	// 아직 재추격을 보류해야 하는지 확인
 	bool ShouldSkipUnreachableTarget(AActor* Target);
+	
+	// 주변 동료에게 지원 요청
+	void BroadcastSupportRequest();
+
+	// 지원 요청한 동료를 따라갈 수 있는지 확인
+	bool TryStartSupport(AWHMonsterCharacterBase* Ally);
+
+	// 지원 대상의 사망·추격 종료 등을 확인
+	void UpdateSupport();
+
+	// 이번 교전에서 지원 알림을 처리했는지
+	bool bSupportAlertHandled = false;
+
+	// 지원 종료 후 조사할 동료의 마지막 위치
+	FVector LastSupportLocation = FVector::ZeroVector;
+
+	// 지원 시작 시간
+	// 음수면 지원 중이 아님
+	double SupportStartTime = -1.0;
+	
+	// 지원 요청의 최소 간격 제한
+	double NextSupportRequestTime = 0.0;
 	
 };

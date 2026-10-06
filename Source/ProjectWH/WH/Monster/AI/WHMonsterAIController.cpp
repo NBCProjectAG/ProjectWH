@@ -4,6 +4,7 @@
 #include "WHMonsterAIController.h"
 
 #include "GameFramework/Pawn.h"
+#include "WH/Characters/WHCharacter.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Sight.h"
@@ -23,6 +24,7 @@ namespace WHMonsterBB
 	const FName HasInvestigateLocation(TEXT("HasInvestigateLocation"));
 	const FName HomeLocation(TEXT("HomeLocation"));
 	const FName ShouldReturnHome(TEXT("ShouldReturnHome"));
+	const FName SupportActor(TEXT("SupportActor"));
 }
 
 AWHMonsterAIController::AWHMonsterAIController()
@@ -89,6 +91,17 @@ void AWHMonsterAIController::OnPossess(APawn* InPawn)
 	GetWorldTimerManager().ClearTimer(TargetRefreshTimerHandle);
 	
 	UnreachableTargets.Empty();
+	
+	// 이전 교전의 지원 상태 초기화
+	bSupportAlertHandled = false;
+	SupportStartTime = -1.0;
+	LastSupportLocation = FVector::ZeroVector;
+	NextSupportRequestTime = 0.0;
+
+	if (UBlackboardComponent* SupportBB = GetBlackboardComponent())
+	{
+		SupportBB->ClearValue(WHMonsterBB::SupportActor);
+	}
 	
 	// 이전 타깃의 위치 기억 정리
 	LastKnownTarget.Reset();
@@ -167,6 +180,17 @@ void AWHMonsterAIController::OnUnPossess()
 	
 	UnreachableTargets.Empty();
 	
+	// 이전 교전의 지원 상태 초기화
+	bSupportAlertHandled = false;
+	SupportStartTime = -1.0;
+	LastSupportLocation = FVector::ZeroVector;
+	NextSupportRequestTime = 0.0;
+
+	if (UBlackboardComponent* SupportBB = GetBlackboardComponent())
+	{
+		SupportBB->ClearValue(WHMonsterBB::SupportActor);
+	}
+	
 	// 이전 타깃의 위치 기억 정리
 	LastKnownTarget.Reset();
 	LastKnownTargetLocation = FVector::ZeroVector;
@@ -231,10 +255,28 @@ void AWHMonsterAIController::HandleTargetPerceptionUpdated(
 			return;
 		}
 
-		const AWHMonsterCharacterBase* SourceMonster =
+		AWHMonsterCharacterBase* SourceMonster =
 			Cast<AWHMonsterCharacterBase>(Actor);
 
 		if (!SourceMonster)
+		{
+			return;
+		}
+		
+		// 지원 요청은 일반 소음과 별도로 처리
+		if (Stimulus.Tag == FName(TEXT("MonsterAlert")))
+		{
+			UE_LOG(LogTemp, Log,
+			TEXT("[MonsterSupport] %s heard alert from %s"),
+			*GetNameSafe(GetPawn()),
+			*GetNameSafe(SourceMonster));
+
+			TryStartSupport(SourceMonster);
+			return;
+		}
+
+		// 지원 중에는 다른 소음으로 조사 위치를 바꾸지 않음
+		if (SupportStartTime >= 0.0)
 		{
 			return;
 		}
@@ -248,6 +290,19 @@ void AWHMonsterAIController::HandleTargetPerceptionUpdated(
 		if (!bIsCombatNoise)
 		{
 			return;
+		}
+		
+		// 플레이어 추적 중에는 동료 소음으로 조사하지 않음
+		if (const UBlackboardComponent* HearingBB =
+			GetBlackboardComponent())
+		{
+			const AActor* CurrentTarget = Cast<AActor>(
+				HearingBB->GetValueAsObject(WHMonsterBB::TargetActor));
+
+			if (IsValid(CurrentTarget))
+			{
+				return;
+			}
 		}
 
 		// 소음 발생 위치 저장
@@ -318,6 +373,19 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 		LastKnownTarget = CurrentTarget;
 		LastKnownTargetLocation = CurrentTarget->GetActorLocation();
 		bHasLastKnownTargetLocation = true;
+		
+		// 플레이어 추적이 우선이므로 이전 조사 요청 정리
+		bHasHeardLocation = false;
+		LastHeardLocation = FVector::ZeroVector;
+
+		BB->SetValueAsBool(
+			WHMonsterBB::HasInvestigateLocation, false);
+
+		BB->ClearValue(WHMonsterBB::InvestigateLocation);
+		
+		// 직접 추격을 우선하고 필요한 경우 지원 요청
+		UpdateSupport();
+		BroadcastSupportRequest();
 
 		return;
 	}
@@ -329,7 +397,7 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 	{
 		APawn* PlayerPawn = Cast<APawn>(Actor);
 
-		if (!IsValid(PlayerPawn) || !PlayerPawn->IsPlayerControlled())
+		if (!IsValidCombatTarget(PlayerPawn))
 		{
 			continue;
 		}
@@ -365,24 +433,61 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 		LastKnownTarget = SelectedTarget;
 		LastKnownTargetLocation = SelectedTarget->GetActorLocation();
 		bHasLastKnownTargetLocation = true;
+		
+		// 플레이어 추적이 우선이므로 이전 조사 요청 정리
+		bHasHeardLocation = false;
+		LastHeardLocation = FVector::ZeroVector;
+
+		BB->SetValueAsBool(
+			WHMonsterBB::HasInvestigateLocation, false);
+
+		BB->ClearValue(WHMonsterBB::InvestigateLocation);
 
 		BB->SetValueAsObject(
 			WHMonsterBB::TargetActor, SelectedTarget);
 	}
 	else
 	{
-		// 놓친 타깃의 저장된 위치로 조사
 		if (IsValid(CurrentTarget)
+			&& !IsValidCombatTarget(CurrentTarget))
+		{
+			// 사망 등으로 전투 대상에서 제외되면 복귀
+			bSupportAlertHandled = false;
+			bHasHeardLocation = false;
+			LastHeardLocation = FVector::ZeroVector;
+
+			SupportStartTime = -1.0;
+			BB->ClearValue(WHMonsterBB::SupportActor);
+
+			BB->SetValueAsBool(
+				WHMonsterBB::HasInvestigateLocation, false);
+			BB->ClearValue(WHMonsterBB::InvestigateLocation);
+
+			const FVector HomeLocation =
+				BB->GetValueAsVector(WHMonsterBB::HomeLocation);
+
+			BB->SetValueAsBool(
+				WHMonsterBB::ShouldReturnHome,
+				FAISystem::IsValidLocation(HomeLocation));
+
+			UE_LOG(LogTemp, Log,
+				TEXT("[MonsterAI] %s dropped invalid target: %s"),
+				*GetNameSafe(GetPawn()),
+				*GetNameSafe(CurrentTarget));
+		}
+		else if (IsValidCombatTarget(CurrentTarget)
 			&& bHasLastKnownTargetLocation
 			&& LastKnownTarget.Get() == CurrentTarget)
 		{
+			// 살아 있는 타깃을 놓쳤을 때만 마지막 위치 조사
+			bSupportAlertHandled = false;
+
 			BB->SetValueAsVector(
 				WHMonsterBB::InvestigateLocation,
 				LastKnownTargetLocation);
 
 			BB->SetValueAsBool(
-				WHMonsterBB::HasInvestigateLocation,
-				true);
+				WHMonsterBB::HasInvestigateLocation, true);
 
 			UE_LOG(LogTemp, Log,
 				TEXT("[MonsterAI] %s investigate last target location: %s"),
@@ -390,14 +495,18 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 				*LastKnownTargetLocation.ToString());
 		}
 
-		// 같은 위치로 조사를 반복하지 않도록 기억 소모
+		// 이전 타깃 기억 정리
 		LastKnownTarget.Reset();
 		LastKnownTargetLocation = FVector::ZeroVector;
 		bHasLastKnownTargetLocation = false;
 
-		// 조사 위치를 준비한 뒤 추격 종료
 		BB->ClearValue(WHMonsterBB::TargetActor);
 	}
+	
+	// 타깃 선택 결과에 따라 지원 상태 갱신
+	UpdateSupport();
+	BroadcastSupportRequest();
+	
 }
 
 void AWHMonsterAIController::FinishInvestigation()
@@ -426,6 +535,7 @@ void AWHMonsterAIController::FinishInvestigation()
 		IsValid(Monster)
 		&& !Monster->IsDead()
 		&& !IsValid(Target)
+		&& SupportStartTime < 0.0
 		&& FAISystem::IsValidLocation(HomeLocation);
 
 	BB->SetValueAsBool(
@@ -440,6 +550,9 @@ void AWHMonsterAIController::FinishInvestigation()
 
 	if (bShouldReturn)
 	{
+		// 교전과 조사가 끝났으므로 다음 지원 요청 허용
+		bSupportAlertHandled = false;
+		
 		UE_LOG(LogTemp, Log,
 			TEXT("[MonsterAI] %s return home requested: %s"),
 			*GetNameSafe(GetPawn()),
@@ -455,6 +568,13 @@ void AWHMonsterAIController::FinishReturnHome()
 		BB->SetValueAsBool(
 			WHMonsterBB::ShouldReturnHome, false);
 	}
+	
+	// 접근 포기 후 복귀한 경우에도 다음 교전 준비
+	if (!IsValid(GetCombatTarget()) && SupportStartTime < 0.0)
+	{
+		bSupportAlertHandled = false;
+	}
+	
 }
 
 bool AWHMonsterAIController::CanKeepCloseTarget(
@@ -466,8 +586,7 @@ bool AWHMonsterAIController::CanKeepCloseTarget(
 	const APawn* TargetPawn = Cast<APawn>(TargetActor);
 
 	if (!IsValid(Monster) || Monster->IsDead()
-		|| !IsValid(TargetPawn)
-		|| !TargetPawn->IsPlayerControlled())
+	|| !IsValidCombatTarget(TargetPawn))
 	{
 		return false;
 	}
@@ -520,8 +639,7 @@ void AWHMonsterAIController::NotifyAttackedBy(AActor* Attacker)
 
 	// 살아 있는 몬스터가 플레이어에게 맞았을 때만 처리
 	if (!IsValid(Monster) || Monster->IsDead()
-		|| !IsValid(AttackerPawn)
-		|| !AttackerPawn->IsPlayerControlled())
+	|| !IsValidCombatTarget(AttackerPawn))
 	{
 		return;
 	}
@@ -562,6 +680,10 @@ void AWHMonsterAIController::NotifyAttackedBy(AActor* Attacker)
 	// 복귀 중이었다면 조사를 우선
 	BB->SetValueAsBool(
 		WHMonsterBB::ShouldReturnHome, false);
+	
+	// 직접 피격된 위치 조사를 동료 지원보다 우선
+	SupportStartTime = -1.0;
+	BB->ClearValue(WHMonsterBB::SupportActor);
 
 	UE_LOG(LogTemp, Log,
 		TEXT("[MonsterAI] %s investigate attacker: %s at %s"),
@@ -629,6 +751,7 @@ void AWHMonsterAIController::AbandonUnreachableTarget(
         TEXT("[MonsterAI] %s abandoned unreachable target: %s"),
         *GetNameSafe(Monster),
         *GetNameSafe(Target));
+	
 }
 
 bool AWHMonsterAIController::ShouldSkipUnreachableTarget(
@@ -671,4 +794,276 @@ bool AWHMonsterAIController::ShouldSkipUnreachableTarget(
     }
 
     return true;
+}
+
+AActor* AWHMonsterAIController::GetCombatTarget() const
+{
+	const AWHMonsterCharacterBase* Monster =
+		Cast<AWHMonsterCharacterBase>(GetPawn());
+
+	const UBlackboardComponent* BB = GetBlackboardComponent();
+
+	if (!IsValid(Monster) || Monster->IsDead() || !BB)
+	{
+		return nullptr;
+	}
+
+	AActor* Target = Cast<AActor>(
+		BB->GetValueAsObject(WHMonsterBB::TargetActor));
+
+	return IsValidCombatTarget(Target) ? Target : nullptr;
+}
+
+void AWHMonsterAIController::BroadcastSupportRequest()
+{
+	if (!HasAuthority() || bSupportAlertHandled
+		|| !IsValid(GetCombatTarget()))
+	{
+		return;
+	}
+
+	AWHMonsterCharacterBase* Monster =
+		Cast<AWHMonsterCharacterBase>(GetPawn());
+
+	UWorld* World = GetWorld();
+
+	if (!IsValid(Monster) || Monster->IsDead() || !World)
+	{
+		return;
+	}
+
+	const double CurrentTime = World->GetTimeSeconds();
+
+	// 놓침·재발견이 반복돼도 요청이 쏟아지지 않도록 제한
+	if (CurrentTime < NextSupportRequestTime)
+	{
+		return;
+	}
+
+	bSupportAlertHandled = true;
+	NextSupportRequestTime = CurrentTime + 3.0;
+
+	Monster->ReportMonsterNoise(FName(TEXT("MonsterAlert")));
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[MonsterAI] %s requested support"),
+		*GetNameSafe(Monster));
+}
+
+bool AWHMonsterAIController::TryStartSupport(
+	AWHMonsterCharacterBase* Ally)
+{
+	AWHMonsterCharacterBase* Monster =
+		Cast<AWHMonsterCharacterBase>(GetPawn());
+
+	UBlackboardComponent* BB = GetBlackboardComponent();
+	UWorld* World = GetWorld();
+
+	if (!HasAuthority() || !BB || !World
+	|| !IsValid(Monster) || Monster->IsDead()
+	|| !IsValid(Ally) || Ally->IsDead()
+	|| Ally == Monster)
+	{
+		UE_LOG(LogTemp, Log,
+			TEXT("[MonsterSupport] %s rejected %s: invalid support state"),
+			*GetNameSafe(Monster),
+			*GetNameSafe(Ally));
+
+		return false;
+	}
+
+	// 직접 추격 중이면 기존 타깃 유지
+	AActor* CurrentTarget = GetCombatTarget();
+
+	if (IsValid(CurrentTarget))
+	{
+		UE_LOG(LogTemp, Log,
+			TEXT("[MonsterSupport] %s rejected %s: already chasing %s"),
+			*GetNameSafe(Monster),
+			*GetNameSafe(Ally),
+			*GetNameSafe(CurrentTarget));
+
+		return false;
+	}
+
+	// 이미 지원 중이면 기존 동료 유지
+	if (SupportStartTime >= 0.0)
+	{
+		UE_LOG(LogTemp, Log,
+			TEXT("[MonsterSupport] %s rejected %s: already supporting %s"),
+			*GetNameSafe(Monster),
+			*GetNameSafe(Ally),
+			*GetNameSafe(BB->GetValueAsObject(
+				WHMonsterBB::SupportActor)));
+
+		return false;
+	}
+
+	const AWHMonsterAIController* AllyAI =
+		Cast<AWHMonsterAIController>(Ally->GetController());
+
+	if (!AllyAI)
+	{
+		UE_LOG(LogTemp, Log,
+			TEXT("[MonsterSupport] %s rejected %s: missing ally AI"),
+			*GetNameSafe(Monster),
+			*GetNameSafe(Ally));
+
+		return false;
+	}
+
+	// 요청한 동료가 아직 추격 중인지 확인
+	if (!IsValid(AllyAI->GetCombatTarget()))
+	{
+		UE_LOG(LogTemp, Log,
+			TEXT("[MonsterSupport] %s rejected %s: ally has no target"),
+			*GetNameSafe(Monster),
+			*GetNameSafe(Ally));
+
+		return false;
+	}
+
+	LastSupportLocation = Ally->GetActorLocation();
+	SupportStartTime = World->GetTimeSeconds();
+
+	// 지원받아 합류한 몬스터는 요청을 재전파하지 않음
+	bSupportAlertHandled = true;
+
+	bHasHeardLocation = false;
+	LastHeardLocation = FVector::ZeroVector;
+
+	// 지원 대상을 먼저 지정해서 지원 행동으로 전환
+	BB->SetValueAsObject(WHMonsterBB::SupportActor, Ally);
+
+	BB->SetValueAsBool(
+		WHMonsterBB::HasInvestigateLocation, false);
+	BB->ClearValue(WHMonsterBB::InvestigateLocation);
+
+	BB->SetValueAsBool(
+		WHMonsterBB::ShouldReturnHome, false);
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[MonsterAI] %s supports %s"),
+		*GetNameSafe(Monster),
+		*GetNameSafe(Ally));
+
+	return true;
+}
+
+void AWHMonsterAIController::UpdateSupport()
+{
+	if (!HasAuthority() || SupportStartTime < 0.0)
+	{
+		return;
+	}
+
+	UBlackboardComponent* BB = GetBlackboardComponent();
+	if (!BB)
+	{
+		return;
+	}
+
+	const AWHMonsterCharacterBase* Monster =
+		Cast<AWHMonsterCharacterBase>(GetPawn());
+
+	if (!IsValid(Monster) || Monster->IsDead())
+	{
+		SupportStartTime = -1.0;
+		BB->ClearValue(WHMonsterBB::SupportActor);
+		return;
+	}
+
+	// 직접 발견한 플레이어 추격이 우선
+	if (IsValid(GetCombatTarget()))
+	{
+		SupportStartTime = -1.0;
+		BB->ClearValue(WHMonsterBB::SupportActor);
+		return;
+	}
+
+	AWHMonsterCharacterBase* Ally =
+		Cast<AWHMonsterCharacterBase>(
+			BB->GetValueAsObject(WHMonsterBB::SupportActor));
+
+	// 동료가 죽거나 사라지면 기억한 위치 조사
+	if (!IsValid(Ally) || Ally->IsDead())
+	{
+		FinishSupport();
+		return;
+	}
+
+	// 동료가 너무 멀어지면 지원 종료
+	const float MaxSupportDistance = HearingConfig
+		? FMath::Max(0.f, HearingConfig->HearingRange)
+		: 1500.f;
+
+	if (FVector::DistSquared(
+			Monster->GetActorLocation(), Ally->GetActorLocation())
+		> FMath::Square(MaxSupportDistance))
+	{
+		FinishSupport();
+		return;
+	}
+
+	LastSupportLocation = Ally->GetActorLocation();
+
+	const AWHMonsterAIController* AllyAI =
+		Cast<AWHMonsterAIController>(Ally->GetController());
+
+	// 동료도 플레이어를 놓쳤다면 지원 종료
+	if (!AllyAI || !IsValid(AllyAI->GetCombatTarget()))
+	{
+		FinishSupport();
+	}
+}
+
+void AWHMonsterAIController::FinishSupport()
+{
+	if (!HasAuthority() || SupportStartTime < 0.0)
+	{
+		return;
+	}
+
+	SupportStartTime = -1.0;
+
+	UBlackboardComponent* BB = GetBlackboardComponent();
+	if (!BB)
+	{
+		return;
+	}
+
+	const AWHMonsterCharacterBase* Monster =
+		Cast<AWHMonsterCharacterBase>(GetPawn());
+
+	// 직접 추적할 타깃이 없을 때만 조사로 전환
+	if (IsValid(Monster) && !Monster->IsDead()
+		&& !IsValid(GetCombatTarget()))
+	{
+		bSupportAlertHandled = false;
+		
+		BB->SetValueAsVector(
+			WHMonsterBB::InvestigateLocation,
+			LastSupportLocation);
+
+		BB->SetValueAsBool(
+			WHMonsterBB::HasInvestigateLocation, true);
+
+		BB->SetValueAsBool(
+			WHMonsterBB::ShouldReturnHome, false);
+	}
+
+	// 다음 행동을 준비한 뒤 지원 해제
+	BB->ClearValue(WHMonsterBB::SupportActor);
+}
+
+bool AWHMonsterAIController::IsValidCombatTarget(
+	const AActor* TargetActor) const
+{
+	const AWHCharacter* Player =
+		Cast<AWHCharacter>(TargetActor);
+
+	// 살아 있고 플레이어가 조종하는 캐릭터만 허용
+	return IsValid(Player)
+		&& Player->IsPlayerControlled()
+		&& !Player->IsDead();
 }
