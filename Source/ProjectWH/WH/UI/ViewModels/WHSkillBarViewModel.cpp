@@ -31,6 +31,11 @@ void UWHSkillBarViewModel::Bind(APlayerController* InController)
 	{
 		InController->OnPossessedPawnChanged.AddUniqueDynamic(this, &ThisClass::HandlePossessedPawnChanged);
 		SetPawn(InController->GetPawn());
+
+		if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(InController->GetLocalPlayer()))
+		{
+			InputSubsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::HandleControlMappingsRebuilt);
+		}
 	}
 	RefreshKeyTexts();
 	RefreshIcons();
@@ -42,6 +47,10 @@ void UWHSkillBarViewModel::Unbind()
 	{
 		PC->OnPossessedPawnChanged.RemoveDynamic(this, &ThisClass::HandlePossessedPawnChanged);
 		PC->GetWorldTimerManager().ClearTimer(CooldownTimer);
+		if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
+		{
+			InputSubsystem->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &ThisClass::HandleControlMappingsRebuilt);
+		}
 	}
 	UnbindAbilitySystem();
 	Super::Unbind();
@@ -50,6 +59,11 @@ void UWHSkillBarViewModel::Unbind()
 void UWHSkillBarViewModel::HandlePossessedPawnChanged(APawn* OldPawn, APawn* NewPawn)
 {
 	SetPawn(NewPawn);
+}
+
+void UWHSkillBarViewModel::HandleControlMappingsRebuilt()
+{
+	RefreshKeyTexts();
 }
 
 void UWHSkillBarViewModel::SetPawn(APawn* InPawn)

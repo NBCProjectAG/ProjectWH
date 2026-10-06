@@ -16,6 +16,7 @@ class UWHSkillSlotViewModel;
  * - 잠김: State.Element.Selected 태그가 없으면 잠김.
  * - 원형 마스크와 남은 초: 쿨타임 중일 때만 짧은 타이머로 갱신 (쿨타임이 없으면 타이머도 없음).
  * - 아이콘: 프로젝트 설정(WH UI)의 Skill1Icon/Skill2Icon.
+ * - 키 표시: 입력 매핑이 다시 만들어질 때마다 다시 조회 (HUD가 캐릭터의 매핑 등록보다 먼저 뜰 수 있고, 키 변경도 따라감).
  */
 UCLASS()
 class PROJECTWH_API UWHSkillBarViewModel : public UWHViewModelBase
@@ -40,6 +41,9 @@ private:
 
 	UFUNCTION()
 	void HandlePossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
+
+	UFUNCTION()
+	void HandleControlMappingsRebuilt();
 
 	void SetPawn(APawn* InPawn);
 	void UnbindAbilitySystem();
