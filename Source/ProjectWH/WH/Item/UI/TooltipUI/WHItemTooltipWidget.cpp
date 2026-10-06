@@ -340,11 +340,11 @@ void UWHItemTooltipWidget::RefreshStatText()
 			? NSLOCTEXT(
 				"WHItemTooltip",
 				"PositiveBonusRichText",
-				"{0} {1}(<StatBonusPositive>+{2}</>)")
+				"{0} {1} <StatBonusPositive>+ {2}</>")
 			: NSLOCTEXT(
 				"WHItemTooltip",
 				"NegativeBonusRichText",
-				"{0} {1}(<StatBonusNegative>{2}</>)");
+				"{0} {1} <StatBonusNegative>{2}</>");
 
 		Lines.Add(
 			FText::Format(
