@@ -1,5 +1,6 @@
 #include "WHRoomClearRule.h"
 #include "WHRoomComponent.h"
+#include "WHRoomMonsterSpawnerComponent.h"
 #include "WHRoomSpotComponent.h"
 #include "Rooms/DungeonRoomBase.h"
 #include "WH/Core/WHGameMode.h"
@@ -45,12 +46,6 @@ UWorld* UWHRoomClearRule::GetWorld() const
 
 void UWHRoomClearRule_KillAll::BeginRule_Implementation()
 {
-	Monsters.Reset();
-	for (AActor* Monster : GetRoom()->GetRoomMonsters())
-	{
-		Monsters.Add(Monster);
-	}
-
 	GetWorld()->GetTimerManager().SetTimer(CheckTimerHandle, this, &UWHRoomClearRule_KillAll::CheckMonsters, RuleCheckInterval, true);
 	CheckMonsters();
 }
@@ -65,14 +60,21 @@ void UWHRoomClearRule_KillAll::EndRule_Implementation()
 
 void UWHRoomClearRule_KillAll::CheckMonsters()
 {
-	for (const TWeakObjectPtr<AActor>& Monster : Monsters)
+	UWHRoomComponent* Room = GetRoom();
+	if (Room->GetLivingRoomMonsters().Num() > 0)
 	{
-		if (IsMonsterAlive(Monster.Get()))
+		return;
+	}
+	TArray<UWHRoomMonsterSpawnerComponent*> Spawners;
+	Room->GetOwner()->GetComponents<UWHRoomMonsterSpawnerComponent>(Spawners);
+	for (const UWHRoomMonsterSpawnerComponent* Spawner : Spawners)
+	{
+		if (Spawner->HasPendingWaves())
 		{
 			return;
 		}
 	}
-	GetRoom()->ClearRoom();
+	Room->ClearRoom();
 }
 
 // ── KillBoss ──
@@ -98,7 +100,7 @@ void UWHRoomClearRule_KillBoss::BeginRule_Implementation()
 	AWHMonsterCharacterBase* SpawnedBoss = GetWorld()->SpawnActor<AWHMonsterCharacterBase>(BossClass,
 		SpawnTransform.GetLocation() + FVector(0.f, 0.f, 100.f), SpawnTransform.Rotator(), Params);
 	Boss = SpawnedBoss;
-	Room->AddRoomActor(SpawnedBoss);
+	Room->RegisterRoomMonster(SpawnedBoss);
 	UE_LOG(LogTemp, Log, TEXT("[WHRoom] %s: boss %s appeared"), *GetNameSafe(RoomActor), *GetNameSafe(SpawnedBoss));
 
 	GetWorld()->GetTimerManager().SetTimer(CheckTimerHandle, this, &UWHRoomClearRule_KillBoss::CheckBoss, RuleCheckInterval, true);

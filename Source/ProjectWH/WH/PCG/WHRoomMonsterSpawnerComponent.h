@@ -1,0 +1,94 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "WHRoomMonsterSpawnerComponent.generated.h"
+
+class UDungeonContentSet;
+class UDungeonContentZoneComponent;
+class UWHRoomComponent;
+class AWHMonsterCharacterBase;
+
+/** Server-side monster spawner for a dungeon room. Add several to a room BP for different gimmick choices. */
+UCLASS(ClassGroup = (WH), meta = (BlueprintSpawnableComponent))
+class PROJECTWH_API UWHRoomMonsterSpawnerComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UWHRoomMonsterSpawnerComponent();
+
+	/** Start with one wave when the room becomes active. Turn off for choice/trap-triggered spawners. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner")
+	bool bSpawnOnRoomStart = true;
+
+	/** Weighted monster classes. Every entry must derive from AWHMonsterCharacterBase. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner")
+	TObjectPtr<UDungeonContentSet> MonsterSet;
+
+	/** Only Monster zones with this Component Tag are used. None uses every Monster zone in the room. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner")
+	FName ZoneTag = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Wave", meta = (ClampMin = "0"))
+	int32 MinSpawnCount = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Wave", meta = (ClampMin = "0"))
+	int32 MaxSpawnCount = 1;
+
+	/** 0: one wave. Positive: repeat after this many seconds until MaxWaveCount, StopSpawning, or room completion. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Wave", meta = (ClampMin = "0.0"))
+	float RepeatInterval = 0.f;
+
+	/** Total waves including the immediate first wave. 0 repeats without a count limit. Requires RepeatInterval > 0. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Wave", meta = (ClampMin = "0"))
+	int32 MaxWaveCount = 0;
+
+	/** Maximum living monsters created by this spawner. 0 means no limit. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Wave", meta = (ClampMin = "0"))
+	int32 MaxLivingMonsters = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Placement", meta = (ClampMin = "1.0"))
+	float ClearanceRadius = 60.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Placement", meta = (ClampMin = "1"))
+	int32 MaxPlacementAttempts = 8;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Placement", meta = (ClampMin = "0.0"))
+	float FloorSearchDepth = 200.f;
+
+	/** Server: spawn now, then repeat if RepeatInterval > 0. Can be called by a room gimmick. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Spawner")
+	void StartSpawning();
+
+	/** Server: spawn one wave, without changing the repeat timer. Returns the number actually spawned. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Spawner")
+	int32 SpawnWave();
+
+	/** Server: stop future waves. Already spawned monsters remain registered with their room. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Spawner")
+	void StopSpawning();
+
+	/** True while this spawner has another scheduled wave. Used by Kill All Monsters. */
+	bool HasPendingWaves() const { return bSpawning; }
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	void HandleRoomStateChanged(UWHRoomComponent* Room);
+	void SpawnTimedWave();
+	void SpawnSequenceWave();
+	TArray<UDungeonContentZoneComponent*> GetEligibleZones() const;
+	int32 CountLivingSpawnedMonsters() const;
+	bool CanSpawn() const;
+
+	TWeakObjectPtr<UWHRoomComponent> RoomComponent;
+	TArray<TWeakObjectPtr<AWHMonsterCharacterBase>> SpawnedMonsters;
+	FRandomStream RandomStream;
+	FTimerHandle RepeatTimerHandle;
+	int32 CompletedWaveCount = 0;
+	bool bHasStarted = false;
+	bool bSpawning = false;
+};

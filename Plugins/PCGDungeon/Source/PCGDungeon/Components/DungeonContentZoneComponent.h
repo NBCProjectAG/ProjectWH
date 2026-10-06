@@ -32,4 +32,8 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Monster", meta = (ClampMin = "0", EditCondition = "Category == EDungeonContentCategoryType::Monster", EditConditionHides))
 	int32 MaxSpawnCount = 1;
+
+	/** Find a clear floor point in this zone for both generation and room-driven spawning. */
+	bool FindSpawnPoint(const FRandomStream& RandomStream, float ClearanceRadius, int32 MaxAttempts,
+		float FloorSearchDepth, FVector& OutPoint) const;
 };

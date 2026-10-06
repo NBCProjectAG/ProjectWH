@@ -28,7 +28,7 @@ namespace WHMessageTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Character_DeathPrevented, "Message.Character.DeathPrevented", "Server only: lethal damage was negated by State.Buff.Revive; item side consumes the relic (FWHRunPlayerMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Room_Entered, "Message.Room.Entered", "Server only: a player entered a PCG room (FWHRoomEnteredMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Room_Started, "Message.Room.Started", "Server only: the party is in and the room's clear rule started (FWHRoomMessageStruct)");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Room_Cleared, "Message.Room.Cleared", "Server only: a room's clear condition was met (FWHRoomMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Room_Cleared, "Message.Room.Cleared", "Server only: a room completed with a result (FWHRoomMessageStruct)");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Stat_Report, "Message.Stat.Report", "Server only: add to a player's run stat from another team's actor (trap, mimic, parry telegraph) (FWHStatReportMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Record_ResultReady, "Message.Record.ResultReady", "Client-local: run result screen data is ready (FWHRecordResultReadyMessageStruct)");

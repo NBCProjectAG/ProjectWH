@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "GameplayTagContainer.h"
+#include "WHRoomCompletionTypes.h"
 #include "WHRoomComponent.generated.h"
 
 class APlayerState;
@@ -63,9 +64,14 @@ struct PROJECTWH_API FWHRoomMessageStruct
 	/** 그 순간 방 안에 있던 살아 있는 플레이어 (돌파한 방 통계) */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Room")
 	TArray<TObjectPtr<APlayerState>> Players;
+
+	/** Room.Cleared에서만 유효하다. Room.Started에서는 None. */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Room")
+	EWHRoomCompletionResultType CompletionResult = EWHRoomCompletionResultType::None;
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomStateChanged, UWHRoomComponent* /*Room*/);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FWHOnRoomCompleted, UWHRoomComponent*, Room, EWHRoomCompletionResultType, Result);
 
 /**
  * UWHRoomComponent — PCG 방(ADungeonRoomBase) BP에 붙여 방 종류와 클리어 조건을 지정한다.
@@ -88,6 +94,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WH|Room")
 	EWHRoomStateType GetRoomState() const { return RoomState; }
 
+	/** 서버 값. 클리어되기 전에는 None. */
+	UFUNCTION(BlueprintPure, Category = "WH|Room")
+	EWHRoomCompletionResultType GetCompletionResult() const { return CompletionResult; }
+
 	/** 서버: 층 생성 직후 방 진행이 호출. bLockedRooms = 문 있는 층, Monsters = 이 방에 생성된 몬스터 */
 	void InitRoom(bool bInLockedRooms, const TArray<AActor*>& InMonsters);
 
@@ -98,9 +108,25 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room")
 	void ClearRoom();
 
-	/** 이 방에 생성된 몬스터 (죽거나 사라진 것 포함) */
+	/** 서버: 초기 배치/방 기믹/스포너가 만든 몬스터를 방에 등록한다. 방이 사라질 때도 정리한다. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room")
+	void RegisterRoomMonster(AActor* Monster);
+
+	/** 서버: 살아 있는 방 소속 몬스터만 보상/처치 기록 없이 제거한 뒤 방을 클리어한다. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room")
+	void ClearRoomAndDespawnMonsters();
+
+	/** 서버: 성공/포기/시간 종료를 기록하고 살아 있는 몬스터를 보상 없이 제거한 뒤 클리어한다. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room")
+	void CompleteRoom(EWHRoomCompletionResultType Result);
+
+	/** 이 방에 등록된 유효한 몬스터 (사망한 시체 포함). 서버 값이다. */
 	UFUNCTION(BlueprintPure, Category = "WH|Room")
 	TArray<AActor*> GetRoomMonsters() const;
+
+	/** 살아 있는 방 소속 몬스터. 스포너의 동시 생존 수 제한에도 사용한다. 서버 값이다. */
+	UFUNCTION(BlueprintPure, Category = "WH|Room")
+	TArray<AActor*> GetLivingRoomMonsters() const;
 
 	/** 서버: 규칙/방 BP가 스폰한 액터(보스 등). 방이 사라질 때(다음 층) 같이 치운다 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room")
@@ -111,6 +137,10 @@ public:
 
 	/** 서버: 방 상태가 바뀔 때 (방 진행이 문을 연다) */
 	FWHOnRoomStateChanged OnRoomStateChanged;
+
+	/** 서버 전용. 방 BP의 보상 기믹은 Result == Success일 때만 보상을 지급한다. */
+	UPROPERTY(BlueprintAssignable, Category = "WH|Room")
+	FWHOnRoomCompleted OnRoomCompleted;
 
 protected:
 	virtual void BeginPlay() override;
@@ -129,6 +159,7 @@ private:
 		UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 
 	void BroadcastRoomMessage(FGameplayTag Channel) const;
+	void FinishRoom(EWHRoomCompletionResultType Result, bool bDespawnLivingMonsters);
 
 	/** 이 방에 한 번이라도 들어온 플레이어 */
 	TSet<TWeakObjectPtr<APlayerState>> VisitedPlayers;
@@ -136,6 +167,7 @@ private:
 	bool bInitialized = false;
 	bool bLockedRooms = true;
 	EWHRoomStateType RoomState = EWHRoomStateType::Unvisited;
+	EWHRoomCompletionResultType CompletionResult = EWHRoomCompletionResultType::None;
 	TArray<TWeakObjectPtr<AActor>> Monsters;
 	TArray<TWeakObjectPtr<AActor>> RoomActors;
 };

@@ -77,7 +77,8 @@ bool UWHRunRecordComponent::IsOpenPassageFloor() const
 void UWHRunRecordComponent::HandleRoomCleared(FGameplayTag Channel, const FWHRoomMessageStruct& Message)
 {
 	// 문 있는 층: 방이 클리어되는 순간 그 방에 살아 있는 플레이어 +1. 화톳불 방은 떠날 때 센다.
-	if (IsOpenPassageFloor() || Message.RoomType == EWHRoomType::Bonfire)
+	if (IsOpenPassageFloor() || Message.RoomType == EWHRoomType::Bonfire
+		|| Message.CompletionResult != EWHRoomCompletionResultType::Success)
 	{
 		return;
 	}

@@ -4,12 +4,10 @@
 #include "GameFramework/PlayerController.h"
 #include "WH/Interaction/WHBonfire.h"
 #include "WH/Record/WHRecordTypes.h"
-#include "TimerManager.h"
 #include "WHPlayerController.generated.h"
 
 class ALevelSequenceActor;
 class ULevelSequencePlayer;
-class UWHInGameHUDWidget;
 class UWHPartyBoardWidget;
 class UWHRunResultWidget;
 
@@ -124,23 +122,12 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
-    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-
-	UPROPERTY(EditDefaultsOnly, Category = "WH|UI")
-	TSubclassOf<UWHInGameHUDWidget> InGameHUDWidgetClass;
 
 	/** 런 종료 화면 (결과 + 허브로) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|UI")
 	TSubclassOf<UWHRunResultWidget> RunResultWidgetClass;
 
 private:
-    // Local presentation of replicated/predicted GAS cooldown state.
-    void RefreshHUDGameplayState();
-    FTimerHandle HUDGameplayStateTimer;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UWHInGameHUDWidget> InGameHUDWidget;
-
 	/** 열려 있는 파티 창 (중복 방지) */
 	TWeakObjectPtr<UWHPartyBoardWidget> PartyBoardWidget;
 

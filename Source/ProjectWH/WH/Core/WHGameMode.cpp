@@ -51,7 +51,7 @@ void AWHGameMode::StartPlay()
 
 	// Hub 등 로컬 레벨도 이 GameMode를 쓰므로, 런은 데디서버에서만 시작한다.
 	// (에디터 PIE "Play As Client"도 데디서버로 뜨므로 그대로 테스트 가능)
-	if (GetNetMode() == NM_DedicatedServer)
+	if (bStartRunFlow && GetNetMode() == NM_DedicatedServer)
 	{
 		ChangeRunPhase(UWHRunState_Staging::StaticClass());
 	}

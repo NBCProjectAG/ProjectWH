@@ -11,6 +11,8 @@
 #include "NativeGameplayTags.h"
 #include "WHMonsterCharacterBase.generated.h"
 
+class UBrainComponent;
+
 namespace WHMonsterTags
 {
 	/** 몬스터 종류 태그의 부모 (Monster.Species.<이름>). 보스는 Monster.Species.Boss.<이름> */
@@ -73,6 +75,9 @@ public:
 	{
 		return UnreachableTargetWaitTime;
 	}
+	
+	// 다른 반응으로 넘어갈 때는 AI 재시작 생략 가능
+	void CancelHealthStagger(bool bResumeAI = true);
 
 protected:
 	virtual void BeginPlay() override;
@@ -173,12 +178,24 @@ protected:
 
 	// 반응 시작 시간과 갱신 타이머
 	double HitReactionStartTime = 0.0;
+	
+	// 현재 재생 중인 반응의 실제 지속 시간
+	float ActiveHitReactionDuration = 0.4f;
+	
 	FTimerHandle HitReactionTimerHandle;
 	
 	// 지정한 부위에 충격 적용
     void PlayPhysicalHitReaction(
-        FName HitBoneName,
-        const FVector& HitDirection);
+		FName HitBoneName,
+		const FVector& HitDirection,
+		float ImpulseStrength = -1.f,
+		float ReactionDuration = -1.f);
+	
+	// 서버에서 각 클라이언트에 피격 연출 전달
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayPhysicalHitReaction(
+		FName HitBoneName,
+		const FVector& HitDirection);
 	
 	// 몬스터별 근접 공격 능력
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Combat")
@@ -219,5 +236,81 @@ protected:
 		Category = "Monster|AI",
 		meta = (ClampMin = "0.1"))
 	float UnreachableTargetWaitTime = 5.f;
+	
+	// 체력 구간에 따른 대경직 사용
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|Stagger")
+	bool bEnableHealthStagger = true;
+
+	// 최대 체력 대비 발동 간격
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|Stagger",
+		meta = (ClampMin = "0.01", ClampMax = "1.0"))
+	float HealthStaggerStep = 1.f / 3.f;
+
+	// 행동을 멈추는 시간
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|Stagger",
+		meta = (ClampMin = "0.1"))
+	float StaggerDuration = 0.7f;
+
+	// 대경직의 물리 충격 크기
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|Stagger",
+		meta = (ClampMin = "0.0"))
+	float StaggerImpulseStrength = 900.f;
+
+	// 다음에 검사할 체력 구간 번호
+	int32 NextHealthStaggerStep = 1;
+
+	// 서버에서 관리하는 대경직 상태
+	bool bIsStaggered = false;
+
+	FTimerHandle StaggerTimerHandle;
+	
+	// 넉백·공중 상태 등에서 체력 대경직 차단
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|Stagger",
+		meta = (Categories = "State"))
+	FGameplayTagContainer HealthStaggerBlockedTags;
+
+	// 현재 체력 대경직을 시작할 수 있는지 검사
+	virtual bool CanStartHealthStagger() const;
+	
+	// 지나간 체력 구간을 소모하고 대경직 시도
+	bool TryHealthStagger(float NewHealth);
+
+	// 대경직 시작
+	void StartHealthStagger();
+
+	// 시간이 끝나면 대경직 종료
+	void EndHealthStagger();
+	
+	// 대경직 때문에 중단한 AI
+	TWeakObjectPtr<UBrainComponent> StaggerStoppedBrain;
+	
+	// 각 화면에서 대경직 연출 중인지 확인
+	bool bStaggerVisualActive = false;
+
+	// 대경직·넉백 중에는 소경직 생략
+	bool CanPlaySmallHitReaction() const;
+
+	// 각 화면에 대경직 시작·종료 전달
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_SetHealthStaggerVisual(
+		bool bActive,
+		FName HitBoneName,
+		const FVector& HitDirection,
+		float ImpulseStrength,
+		float ReactionDuration);
+	
+	// 대경직에서 물리 비중을 유지하는 시간
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|Stagger",
+		meta = (ClampMin = "0.0"))
+	float StaggerHoldTime = 0.25f;
+
+	// 현재 반응에 적용할 유지 시간
+	float ActiveHitReactionHoldTime = 0.f;
 
 };
