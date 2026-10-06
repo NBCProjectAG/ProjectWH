@@ -1,0 +1,62 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "WHViewModelBase.h"
+#include "GameplayTagContainer.h"
+#include "TimerManager.h"
+#include "WHSkillBarViewModel.generated.h"
+
+class APawn;
+class UAbilitySystemComponent;
+class UWHSkillSlotViewModel;
+
+/**
+ * 스킬 1·2 슬롯. (전역 이름 "SkillBar")
+ * - 쿨타임: Cooldown.Skill1/2 태그 개수가 바뀔 때만 남은 시간을 한 번 읽는다 (쿨타임 GE는 본인에게 복제).
+ * - 잠김: State.Element.Selected 태그가 없으면 잠김.
+ * - 남은 초 숫자: 쿨타임 중일 때만 짧은 타이머로 갱신.
+ */
+UCLASS()
+class PROJECTWH_API UWHSkillBarViewModel : public UWHViewModelBase
+{
+	GENERATED_BODY()
+
+public:
+	UWHSkillBarViewModel();
+
+	virtual void Bind(APlayerController* InController) override;
+	virtual void Unbind() override;
+
+protected:
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	TObjectPtr<UWHSkillSlotViewModel> Skill1;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	TObjectPtr<UWHSkillSlotViewModel> Skill2;
+
+private:
+	static constexpr int32 SlotCount = 2;
+
+	UFUNCTION()
+	void HandlePossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
+
+	void SetPawn(APawn* InPawn);
+	void UnbindAbilitySystem();
+	void HandleCooldownTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void HandleElementTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void RefreshCooldown(int32 SlotIndex);
+	void RefreshLocked();
+	void RefreshKeyTexts();
+	void UpdateRemainingSeconds();
+
+	UWHSkillSlotViewModel* GetSlot(int32 SlotIndex) const;
+	FGameplayTag GetCooldownTag(int32 SlotIndex) const;
+
+	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
+	FDelegateHandle CooldownTagHandles[SlotCount];
+	FDelegateHandle ElementTagHandle;
+
+	/** 로컬 월드 시계 기준 쿨타임 끝나는 시각. 0 이하면 쿨타임 아님 */
+	double CooldownEndTimes[SlotCount] = {};
+	FTimerHandle RemainingTimer;
+};

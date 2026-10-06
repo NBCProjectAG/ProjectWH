@@ -26,6 +26,8 @@ public class ProjectWH : ModuleRules
 			"OnlineSubsystemUtils",
 			"OnlineSubsystemSteam",
 			"UMG",
+			"ModelViewViewModel",
+			"FieldNotification",
 			"LevelSequence",
 			"MovieScene",
             "GridInventoryRuntime",

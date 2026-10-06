@@ -4,6 +4,7 @@
 #include "Engine/DeveloperSettings.h"
 #include "WHUISettings.generated.h"
 
+class UInputAction;
 class UUserWidget;
 
 /**
@@ -21,4 +22,15 @@ public:
 	/** 상시 HUD (Game 레이어) */
 	UPROPERTY(Config, EditAnywhere, Category = "Widgets")
 	TSoftClassPtr<UUserWidget> HUDWidgetClass;
+
+	/** 증강·원소 선택 카드 (Menu 레이어). 후보가 오면 매니저가 띄운다 */
+	UPROPERTY(Config, EditAnywhere, Category = "Widgets")
+	TSoftClassPtr<UUserWidget> AugmentSelectWidgetClass;
+
+	/** 스킬 슬롯에 조작 키를 표시할 때 찾는 입력 액션 (키 변경을 따라감) */
+	UPROPERTY(Config, EditAnywhere, Category = "Input")
+	TSoftObjectPtr<UInputAction> Skill1InputAction;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Input")
+	TSoftObjectPtr<UInputAction> Skill2InputAction;
 };

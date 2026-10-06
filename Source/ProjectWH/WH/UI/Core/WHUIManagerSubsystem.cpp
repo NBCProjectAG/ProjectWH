@@ -4,8 +4,18 @@
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
+#include "MVVMGameSubsystem.h"
+#include "Types/MVVMViewModelCollection.h"
 #include "WH/Core/Loading/WHLoadingSubsystem.h"
 #include "WH/Core/Message/WHMessageTags.h"
+#include "WH/UI/ViewModels/WHAugmentSelectViewModel.h"
+#include "WH/UI/ViewModels/WHBossViewModel.h"
+#include "WH/UI/ViewModels/WHCharacterStatusViewModel.h"
+#include "WH/UI/ViewModels/WHInteractionViewModel.h"
+#include "WH/UI/ViewModels/WHPartyViewModel.h"
+#include "WH/UI/ViewModels/WHRunInfoViewModel.h"
+#include "WH/UI/ViewModels/WHSkillBarViewModel.h"
+#include "WH/UI/ViewModels/WHToastViewModel.h"
 
 namespace
 {
@@ -30,11 +40,22 @@ void UWHUIManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		LoadingStartedListener = MessageSubsystem->RegisterListener(
 			WHMessageTags::Loading_Started, this, &ThisClass::HandleLoadingStarted);
 	}
+
+	CreateViewModels();
 }
 
 void UWHUIManagerSubsystem::Deinitialize()
 {
 	LoadingStartedListener.Unregister();
+	UnbindViewModels();
+
+	if (UMVVMGameSubsystem* MVVMSubsystem = GetLocalPlayer()->GetGameInstance()->GetSubsystem<UMVVMGameSubsystem>())
+	{
+		for (UWHViewModelBase* ViewModel : ViewModels)
+		{
+			MVVMSubsystem->GetViewModelCollection()->RemoveAllViewModelInstance(ViewModel);
+		}
+	}
 	Super::Deinitialize();
 }
 
@@ -59,6 +80,8 @@ void UWHUIManagerSubsystem::HandleLoadingScreenHidden()
 	{
 		return;
 	}
+
+	BindViewModels(PC);
 
 	// 같은 컨트롤러로 이미 떠 있으면 그대로 둔다. 레벨이 바뀌어 컨트롤러가 달라졌으면 새로 만든다.
 	if (HUDWidget && HUDWidget->GetOwningPlayer() == PC && HUDWidget->IsInViewport())
@@ -134,6 +157,7 @@ void UWHUIManagerSubsystem::ClearAll()
 		}
 	}
 	WidgetStack.Reset();
+	AugmentSelectWidget = nullptr;
 
 	if (HUDWidget)
 	{
@@ -147,6 +171,77 @@ void UWHUIManagerSubsystem::ClearAll()
 void UWHUIManagerSubsystem::HandleLoadingStarted(FGameplayTag Channel, const FWHLoadingMessageStruct& Message)
 {
 	ClearAll();
+	UnbindViewModels();
+}
+
+void UWHUIManagerSubsystem::HandleAugmentSelectVisibilityChanged(bool bVisible)
+{
+	if (bVisible && !AugmentSelectWidget)
+	{
+		AugmentSelectWidget = PushWidget(EWHUILayerType::Menu, GetDefault<UWHUISettings>()->AugmentSelectWidgetClass.LoadSynchronous());
+	}
+	else if (!bVisible && AugmentSelectWidget)
+	{
+		PopWidget(AugmentSelectWidget);
+		AugmentSelectWidget = nullptr;
+	}
+}
+
+void UWHUIManagerSubsystem::CreateViewModels()
+{
+	UMVVMGameSubsystem* MVVMSubsystem = GetLocalPlayer()->GetGameInstance()->GetSubsystem<UMVVMGameSubsystem>();
+
+	auto Add = [this, MVVMSubsystem](TSubclassOf<UWHViewModelBase> Class, FName Name)
+	{
+		UWHViewModelBase* ViewModel = NewObject<UWHViewModelBase>(this, Class);
+		ViewModels.Add(ViewModel);
+		if (MVVMSubsystem)
+		{
+			MVVMSubsystem->GetViewModelCollection()->AddViewModelInstance(FMVVMViewModelContext{ Class, Name }, ViewModel);
+		}
+		return ViewModel;
+	};
+
+	Add(UWHCharacterStatusViewModel::StaticClass(), TEXT("PlayerStatus"));
+	Add(UWHSkillBarViewModel::StaticClass(), TEXT("SkillBar"));
+	Add(UWHPartyViewModel::StaticClass(), TEXT("Party"));
+	Add(UWHRunInfoViewModel::StaticClass(), TEXT("RunInfo"));
+	Add(UWHBossViewModel::StaticClass(), TEXT("Boss"));
+	Add(UWHInteractionViewModel::StaticClass(), TEXT("Interaction"));
+	Add(UWHToastViewModel::StaticClass(), TEXT("Toast"));
+	AugmentSelectViewModel = Cast<UWHAugmentSelectViewModel>(Add(UWHAugmentSelectViewModel::StaticClass(), TEXT("AugmentSelect")));
+	AugmentSelectViewModel->OnVisibilityChanged.AddUObject(this, &ThisClass::HandleAugmentSelectVisibilityChanged);
+}
+
+void UWHUIManagerSubsystem::BindViewModels(APlayerController* PC)
+{
+	if (bViewModelsBound && BoundController.Get() == PC)
+	{
+		return;
+	}
+	UnbindViewModels();
+
+	BoundController = PC;
+	bViewModelsBound = true;
+	for (UWHViewModelBase* ViewModel : ViewModels)
+	{
+		ViewModel->Bind(PC);
+	}
+}
+
+void UWHUIManagerSubsystem::UnbindViewModels()
+{
+	if (!bViewModelsBound)
+	{
+		return;
+	}
+	// 트래블로 컨트롤러가 이미 사라졌어도 GMR 구독(게임 인스턴스 소속)은 풀어야 한다
+	for (UWHViewModelBase* ViewModel : ViewModels)
+	{
+		ViewModel->Unbind();
+	}
+	BoundController.Reset();
+	bViewModelsBound = false;
 }
 
 void UWHUIManagerSubsystem::ApplyInputMode()

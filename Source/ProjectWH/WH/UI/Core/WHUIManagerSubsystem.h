@@ -6,6 +6,8 @@
 #include "WHUIManagerSubsystem.generated.h"
 
 class UUserWidget;
+class UWHAugmentSelectViewModel;
+class UWHViewModelBase;
 struct FWHLoadingMessageStruct;
 
 /** 화면 레이어. 레이어가 Z 순서와 입력 모드를 정한다. */
@@ -34,6 +36,8 @@ struct FWHUIStackEntryStruct
  * - Menu·Modal 위젯을 열린 순서대로 쌓고, 맨 위 위젯의 레이어로 입력 모드를 정한다.
  *   하나가 닫히면 남은 맨 위 위젯 기준으로 되돌리고, 다 닫히면 게임 입력으로 돌아간다.
  * - HUD는 로딩화면이 내려간 뒤에 만들고, 로딩이 시작되면 전부 치운다.
+ * - 뷰모델을 만들어 MVVM 전역 컬렉션에 이름으로 등록한다. WBP는 그 이름으로 찾는다.
+ *   (PlayerStatus, SkillBar, Party, RunInfo, Boss, Interaction, AugmentSelect, Toast)
  */
 UCLASS()
 class PROJECTWH_API UWHUIManagerSubsystem : public ULocalPlayerSubsystem
@@ -62,7 +66,12 @@ private:
 	void HandleLoadingScreenHidden();
 
 	void HandleLoadingStarted(FGameplayTag Channel, const FWHLoadingMessageStruct& Message);
+	void HandleAugmentSelectVisibilityChanged(bool bVisible);
 	void ApplyInputMode();
+
+	void CreateViewModels();
+	void BindViewModels(APlayerController* PC);
+	void UnbindViewModels();
 
 	APlayerController* GetPlayerController() const;
 
@@ -74,4 +83,17 @@ private:
 	TArray<FWHUIStackEntryStruct> WidgetStack;
 
 	FGameplayMessageListenerHandle LoadingStartedListener;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UWHViewModelBase>> ViewModels;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWHAugmentSelectViewModel> AugmentSelectViewModel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> AugmentSelectWidget;
+
+	/** 뷰모델이 지금 연결된 컨트롤러 */
+	TWeakObjectPtr<APlayerController> BoundController;
+	bool bViewModelsBound = false;
 };
