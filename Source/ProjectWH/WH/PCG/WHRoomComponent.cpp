@@ -6,6 +6,20 @@
 #include "Rooms/DungeonRoomBase.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Core/Message/WHMessageTags.h"
+#include "WH/Monster/WHMonsterCharacterBase.h"
+
+namespace
+{
+	bool IsRoomMonsterAlive(const AActor* Monster)
+	{
+		if (!IsValid(Monster))
+		{
+			return false;
+		}
+		const AWHMonsterCharacterBase* WHMonster = Cast<AWHMonsterCharacterBase>(Monster);
+		return !WHMonster || !WHMonster->IsDead();
+	}
+}
 
 UWHRoomComponent::UWHRoomComponent()
 {
@@ -52,10 +66,11 @@ void UWHRoomComponent::InitRoom(bool bInLockedRooms, const TArray<AActor*>& InMo
 	bInitialized = true;
 	bLockedRooms = bInLockedRooms;
 	RoomState = EWHRoomStateType::Unvisited;
+	CompletionResult = EWHRoomCompletionResultType::None;
 	Monsters.Reset();
 	for (AActor* Monster : InMonsters)
 	{
-		Monsters.Add(Monster);
+		RegisterRoomMonster(Monster);
 	}
 }
 
@@ -82,20 +97,67 @@ void UWHRoomComponent::StartRoom()
 
 void UWHRoomComponent::ClearRoom()
 {
+	FinishRoom(EWHRoomCompletionResultType::Success, false);
+}
+
+void UWHRoomComponent::ClearRoomAndDespawnMonsters()
+{
+	FinishRoom(EWHRoomCompletionResultType::Success, true);
+}
+
+void UWHRoomComponent::CompleteRoom(EWHRoomCompletionResultType Result)
+{
+	FinishRoom(Result, true);
+}
+
+void UWHRoomComponent::FinishRoom(EWHRoomCompletionResultType Result, bool bDespawnLivingMonsters)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || Result == EWHRoomCompletionResultType::None)
+	{
+		return;
+	}
+
 	if (RoomState != EWHRoomStateType::Active)
 	{
 		return;
 	}
 
 	RoomState = EWHRoomStateType::Cleared;
+	CompletionResult = Result;
 	if (ClearRule)
 	{
 		ClearRule->EndRule();
 	}
+	if (bDespawnLivingMonsters)
+	{
+		for (AActor* Monster : GetLivingRoomMonsters())
+		{
+			Monster->Destroy(); // 사망/루팅/처치 기록을 발생시키지 않는다
+		}
+	}
 
 	UE_LOG(LogTemp, Log, TEXT("[WHRoom] %s cleared"), *GetNameSafe(GetOwner()));
 	BroadcastRoomMessage(WHMessageTags::Room_Cleared);
+	OnRoomCompleted.Broadcast(this, Result);
 	OnRoomStateChanged.Broadcast(this);
+}
+
+void UWHRoomComponent::RegisterRoomMonster(AActor* Monster)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(Monster))
+	{
+		return;
+	}
+	if (RoomState == EWHRoomStateType::Cleared)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHRoom] %s tried to register %s after the room was cleared"),
+			*GetNameSafe(GetOwner()), *GetNameSafe(Monster));
+		Monster->Destroy();
+		return;
+	}
+
+	Monsters.AddUnique(Monster);
+	AddRoomActor(Monster);
 }
 
 TArray<AActor*> UWHRoomComponent::GetRoomMonsters() const
@@ -103,7 +165,23 @@ TArray<AActor*> UWHRoomComponent::GetRoomMonsters() const
 	TArray<AActor*> Result;
 	for (const TWeakObjectPtr<AActor>& Monster : Monsters)
 	{
-		Result.Add(Monster.Get());
+		if (Monster.IsValid())
+		{
+			Result.Add(Monster.Get());
+		}
+	}
+	return Result;
+}
+
+TArray<AActor*> UWHRoomComponent::GetLivingRoomMonsters() const
+{
+	TArray<AActor*> Result;
+	for (const TWeakObjectPtr<AActor>& Monster : Monsters)
+	{
+		if (AActor* Actor = Monster.Get(); IsRoomMonsterAlive(Actor))
+		{
+			Result.Add(Actor);
+		}
 	}
 	return Result;
 }
@@ -112,7 +190,7 @@ void UWHRoomComponent::AddRoomActor(AActor* Actor)
 {
 	if (Actor)
 	{
-		RoomActors.Add(Actor);
+		RoomActors.AddUnique(Actor);
 	}
 }
 
@@ -143,6 +221,7 @@ void UWHRoomComponent::BroadcastRoomMessage(FGameplayTag Channel) const
 	FWHRoomMessageStruct Message;
 	Message.Room = GetOwner();
 	Message.RoomType = RoomType;
+	Message.CompletionResult = Channel == WHMessageTags::Room_Cleared ? CompletionResult : EWHRoomCompletionResultType::None;
 	for (APlayerState* Player : GetPlayersInRoom())
 	{
 		Message.Players.Add(Player);

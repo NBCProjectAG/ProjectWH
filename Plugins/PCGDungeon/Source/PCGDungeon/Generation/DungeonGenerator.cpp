@@ -622,53 +622,8 @@ void ADungeonGenerator::DespawnContentActor_Implementation(AActor* ContentActor)
 
 bool ADungeonGenerator::FindSpawnPointInZone(const UDungeonContentZoneComponent* Zone, FVector& OutPoint) const
 {
-	const FVector Extent = Zone->GetUnscaledBoxExtent();
-	const FTransform& ZoneTransform = Zone->GetComponentTransform();
-
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(DungeonContentSpawn), false);
-	const FCollisionShape Clearance = FCollisionShape::MakeSphere(ContentClearanceRadius);
-
-	// By default only the room's Z=0 floor is valid. Explicitly raised zones can use a platform
-	// inside (or just below) their vertical bounds without accepting the lower room floor.
-	constexpr float MaxFloorHeightOffset = 30.f;
-	const float RoomFloorZ = Zone->GetOwner()->GetActorLocation().Z;
-	const float MinFloorZ = Zone->bAllowElevatedFloor
-		? Zone->Bounds.Origin.Z - Zone->Bounds.BoxExtent.Z - MaxFloorHeightOffset
-		: RoomFloorZ - MaxFloorHeightOffset;
-	const float MaxFloorZ = Zone->bAllowElevatedFloor
-		? Zone->Bounds.Origin.Z + Zone->Bounds.BoxExtent.Z + MaxFloorHeightOffset
-		: RoomFloorZ + MaxFloorHeightOffset;
-
-	// Only X/Y are random: the point is dropped onto whatever floor is below it, so a tall zone can't
-	// float content in mid-air or bury it. Anything that blocks pawns at that spot (walls, props,
-	// already-spawned content) rejects the point and another is tried.
-	for (int32 Attempt = 0; Attempt < MaxContentPlacementAttempts; ++Attempt)
-	{
-		const FVector Local(RandomStream.FRandRange(-Extent.X, Extent.X), RandomStream.FRandRange(-Extent.Y, Extent.Y), 0.f);
-		const FVector Top = ZoneTransform.TransformPosition(Local + FVector(0.f, 0.f, Extent.Z));
-		const FVector Bottom = ZoneTransform.TransformPosition(Local - FVector(0.f, 0.f, Extent.Z))
-			- FVector(0.f, 0.f, ContentFloorSearchDepth);
-
-		FHitResult FloorHit;
-		if (!GetWorld()->LineTraceSingleByChannel(FloorHit, Top, Bottom, ECC_Visibility, QueryParams)
-			|| FloorHit.ImpactPoint.Z < MinFloorZ || FloorHit.ImpactPoint.Z > MaxFloorZ)
-		{
-			continue;
-		}
-
-		const FVector ClearanceCenter = FloorHit.ImpactPoint + FVector(0.f, 0.f, ContentClearanceRadius + 2.f);
-		if (GetWorld()->OverlapBlockingTestByChannel(ClearanceCenter, FQuat::Identity, ECC_Pawn, Clearance, QueryParams))
-		{
-			continue;
-		}
-
-		OutPoint = FloorHit.ImpactPoint;
-		return true;
-	}
-
-	UE_LOG(LogDungeonGeneration, Warning, TEXT("No clear floor found in content zone %s on %s after %d attempts — skipped"),
-		*Zone->GetName(), *GetNameSafe(Zone->GetOwner()), MaxContentPlacementAttempts);
-	return false;
+	return Zone->FindSpawnPoint(RandomStream, ContentClearanceRadius, MaxContentPlacementAttempts,
+		ContentFloorSearchDepth, OutPoint);
 }
 
 bool ADungeonGenerator::SpawnContentInZone(const UDungeonContentZoneComponent* Zone, EDungeonContentCategoryType Category, TSubclassOf<AActor> ContentClass)
@@ -701,7 +656,10 @@ bool ADungeonGenerator::SpawnContentInZone(const UDungeonContentZoneComponent* Z
 
 void ADungeonGenerator::PopulateLocalContent(ADungeonRoomBase* Room)
 {
-	PopulateRoomContentForCategory(Room, EDungeonContentCategoryType::Monster, Layout.MonsterSet);
+	if (Room->bSpawnMonstersDuringGeneration)
+	{
+		PopulateRoomContentForCategory(Room, EDungeonContentCategoryType::Monster, Layout.MonsterSet);
+	}
 	PopulateRoomContentForCategory(Room, EDungeonContentCategoryType::Treasure, Layout.TreasureSet);
 	PopulateRoomContentForCategory(Room, EDungeonContentCategoryType::Trap, Layout.TrapSet);
 }

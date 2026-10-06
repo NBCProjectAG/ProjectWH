@@ -87,6 +87,10 @@ flowchart TD
 
 방 BP의 `MeshAnchor` 아래에 `Dungeon Content Zone Component`를 추가하고 `Category = Monster`로 설정한다. `Box Extent`를 몬스터가 나올 수 있는 바닥 영역에 맞춘 뒤 `Min Spawn Count`와 `Max Spawn Count`를 지정한다(기본 1~1). 방이 생성될 때 Zone마다 이 범위에서 개수를 한 번 뽑아 소환한다. 0~1이면 몬스터가 없는 경우도 있고, 0~0이면 항상 비어 있다. 몬스터에는 `LocalContentSpawnChance`를 적용하지 않는다. 한 방에 Monster Zone을 여러 개 둘 수 있다.
 
+특수방에서 생성 시 몬스터를 소환하지 않으려면 방 BP의 `Dungeon|Content → Spawn Monsters During Generation`을 끈다(기본값 켜짐). 이 설정은 생성기의 Monster Zone 처리만 건너뛰며 Zone 자체와 보물·함정 생성은 유지한다.
+
+ProjectWH 특수방에서는 방 BP에 `WH Room Monster Spawner Component`를 하나 이상 추가한다. 각 스포너의 `Monster Set`에 몬스터 클래스가 등록된 `DungeonContentSet` DA를 지정하고 `Min/Max Spawn Count`를 설정한다. `Zone Tag`가 비어 있으면 방의 모든 Monster Zone을 사용하고, 지정하면 같은 `Component Tags`를 가진 Monster Zone만 사용한다. Zone의 `Min/Max Spawn Count`는 생성기 전용이며 스포너의 소환 수와 별개다. `Spawn On Room Start`를 켜면 방 시작 시 즉시 첫 Wave를 소환한다. `Repeat Interval`이 0보다 크면 반복하며, `Max Wave Count`가 0보다 크면 첫 Wave를 포함해 해당 횟수에서 멈춘다(0은 무제한). `Kill All Monsters` 규칙은 예약된 Wave가 모두 끝나고 등록된 몬스터가 전멸했을 때 클리어한다. 방 클리어 시 반복 소환은 중지된다. 선택지나 함정으로 소환하려면 `Spawn On Room Start`를 끄고 방 BP의 서버 기믹에서 해당 컴포넌트의 `Spawn Wave`(1회) 또는 `Start Spawning`(즉시 1회 + 설정한 간격으로 반복)을 호출한다. 다른 선택지에는 다른 스포너 컴포넌트/DA를 연결할 수 있다. 나중에 기믹이 시작되는 방은 `Manual` 규칙을 사용한다. 시작 시 실행할 스포너가 없고 등록된 몬스터도 없다면 `Kill All Monsters`는 즉시 클리어한다.
+
 실제 몬스터 클래스는 Layout의 `MonsterSet`에 등록된 `DungeonContentSet`의 `Entries`에서 가중치로 선택한다. ProjectWH에서는 층 모드 DataAsset의 `MonsterSet`이 Layout으로 전달된다. 세트가 비어 있거나, Zone 안에 바닥 또는 여유 공간이 부족하면 최소 수를 채우지 못할 수 있으며 `LogDungeonGeneration`에 경고를 남긴다. 보물과 함정 Zone은 기존처럼 `LocalContentSpawnChance`에 따라 각각 최대 한 액터를 소환한다. 퍼즐과 비밀 상인은 던전 전체에서 정해진 개수의 Zone만 선택한다.
 
 방 바닥보다 높은 단상·벽 위에 배치하려면 해당 Zone의 `Dungeon|Placement → Allow Elevated Floor`를 켠다. 이때 Zone의 수직 범위(아래쪽 30cm 여유 포함)에 걸리는 표면만 바닥으로 인정한다. 표면 메시가 `Visibility` 채널을 막고 스폰 지점에 Pawn 충돌 여유가 있어야 한다. 기본값은 꺼져 있으므로 일반 Zone은 방 바닥 높이만 사용한다.
