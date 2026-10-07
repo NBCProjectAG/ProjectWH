@@ -5,10 +5,13 @@
 
 #include "WH/AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "WH/AbilitySystem/Ability/WHAbility_BasicAttack.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
 #include "WH/Monster/AI/WHMonsterAIController.h"
 #include "WH/Interaction/WHLootComponent.h"
 #include "WH/Core/Message/WHMessageTags.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffect.h"
 #include "GameplayEffectExtension.h"
@@ -150,88 +153,113 @@ void AWHMonsterCharacterBase::GetLifetimeReplicatedProps(
 
 	// 사망 상태를 클라이언트에 전달
 	DOREPLIFETIME(AWHMonsterCharacterBase, bIsDead);
+	DOREPLIFETIME(AWHMonsterCharacterBase, bIsBlocking);
 }
 
 void AWHMonsterCharacterBase::HandleHealthChanged(
-	const FOnAttributeChangeData& Data)
+    const FOnAttributeChangeData& Data)
 {
-	if (!HasAuthority() || bIsDead)
-	{
-		return;
-	}
+    if (!HasAuthority() || bIsDead)
+    {
+        return;
+    }
 
-	// 치명타격에서는 사망 소음만 발생
-	if (Data.NewValue <= 0.f)
-	{
-		HandleDeath();
-		return;
-	}
+    // 사망 처리가 피격 연출보다 우선
+    if (Data.NewValue <= 0.f)
+    {
+        HandleDeath();
+        return;
+    }
 
-	// 체력이 줄었을 때만 피격으로 처리
-	if (Data.NewValue >= Data.OldValue)
-	{
-		return;
-	}
-	
-	// 피해 효과에서 원래 공격자 확인
-	if (Data.GEModData)
-	{
-		const FGameplayEffectContextHandle& Context =
-			Data.GEModData->EffectSpec.GetContext();
+    if (Data.NewValue >= Data.OldValue)
+    {
+        return;
+    }
 
-		AActor* Attacker = nullptr;
+    AActor* Attacker = nullptr;
+    bool bIsBasicMeleeDamage = false;
 
-		if (UAbilitySystemComponent* SourceASC =
-			Context.GetOriginalInstigatorAbilitySystemComponent())
-		{
-			Attacker = SourceASC->GetAvatarActor();
-		}
+    if (Data.GEModData)
+    {
+        const FGameplayEffectSpec& Spec =
+            Data.GEModData->EffectSpec;
 
-		// ASC에서 찾지 못하면 원래 시전자 확인
-		if (!IsValid(Attacker))
-		{
-			Attacker = Context.GetOriginalInstigator();
-		}
+        const FGameplayEffectContextHandle& Context =
+            Spec.GetContext();
 
-		if (IsValid(Attacker) && Attacker != this)
-		{
-			if (AWHMonsterAIController* MonsterAI =
-				Cast<AWHMonsterAIController>(GetController()))
-			{
-				MonsterAI->NotifyAttackedBy(Attacker);
-			}
-		}
-	}
-	
-	// 체력 구간을 넘으면 대경직 시도
-	TryHealthStagger(Data.NewValue);
+        if (UAbilitySystemComponent* SourceASC =
+            Context.GetOriginalInstigatorAbilitySystemComponent())
+        {
+            Attacker = SourceASC->GetAvatarActor();
+        }
 
-	// 대경직이 아니라면 일반 피격 반응
-	if (CanPlaySmallHitReaction())
-	{
-		Multicast_PlayPhysicalHitReaction(
-			BodyHitBoneName,
-			-GetActorForwardVector());
-	}
+        if (!IsValid(Attacker))
+        {
+            Attacker = Context.GetOriginalInstigator();
+        }
 
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
+        // 임시 연결: 근접 기본 공격으로 확인되는 피해만 허용
+        const UGameplayAbility* SourceAbility = Context.GetAbility();
 
-	// 장판 등 반복 피해의 소음 제한
-	const double CurrentTime = World->GetTimeSeconds();
+        FGameplayTagContainer DamageTags;
+        Spec.GetAllAssetTags(DamageTags);
 
-	if (CurrentTime < NextHurtNoiseTime)
-	{
-		return;
-	}
+        const FGameplayTag MeleeTag =
+            FGameplayTag::RequestGameplayTag(
+                TEXT("Combat.Damage.Melee"), false);
 
-	NextHurtNoiseTime =
-		CurrentTime + FMath::Max(0.f, HurtNoiseInterval);
+        bIsBasicMeleeDamage =
+            SourceAbility
+            && SourceAbility->IsA(
+                UWHAbility_BasicAttack::StaticClass())
+            && MeleeTag.IsValid()
+            && DamageTags.HasTagExact(MeleeTag);
 
-	ReportMonsterNoise(FName(TEXT("MonsterHurt")));
+        if (IsValid(Attacker) && Attacker != this)
+        {
+            if (AWHMonsterAIController* MonsterAI =
+                Cast<AWHMonsterAIController>(GetController()))
+            {
+                MonsterAI->NotifyAttackedBy(Attacker);
+            }
+        }
+    }
+
+    // 대경직이 발생하면 방어도 해제됨
+    TryHealthStagger(Data.NewValue);
+
+    if (CanPlaySmallHitReaction())
+    {
+        const bool bHandledAsBlockHit =
+            bIsBasicMeleeDamage
+            && TryPlayBlockHitReaction(Attacker);
+
+        if (!bHandledAsBlockHit)
+        {
+            Multicast_PlayPhysicalHitReaction(
+                BodyHitBoneName,
+                -GetActorForwardVector());
+        }
+    }
+
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
+    // 기존 피격 소음 처리 유지
+    const double CurrentTime = World->GetTimeSeconds();
+
+    if (CurrentTime < NextHurtNoiseTime)
+    {
+        return;
+    }
+
+    NextHurtNoiseTime =
+        CurrentTime + FMath::Max(0.f, HurtNoiseInterval);
+
+    ReportMonsterNoise(FName(TEXT("MonsterHurt")));
 }
 
 void AWHMonsterCharacterBase::HandleDeath()
@@ -243,6 +271,7 @@ void AWHMonsterCharacterBase::HandleDeath()
 	}
 
 	bIsDead = true;
+	StopBlocking();
 	
 	// 사망 시 AI를 재시작하지 않고 경직 정리
 	CancelHealthStagger(false);
@@ -475,6 +504,15 @@ void AWHMonsterCharacterBase::PlayPhysicalHitReaction(
             *HitBoneName.ToString());
         return;
     }
+	
+	// 일반 피격이나 대경직으로 넘어가면 방패 피격 중단
+	if (BlockHitMontage)
+	{
+		if (UAnimInstance* AnimInstance = MonsterMesh->GetAnimInstance())
+		{
+			AnimInstance->Montage_Stop(0.1f, BlockHitMontage);
+		}
+	}
 
     // 한 부위씩 반응 처리
     StopPhysicalHitReaction();
@@ -785,7 +823,8 @@ void AWHMonsterCharacterBase::StartHealthStagger()
 	{
 		return;
 	}
-
+	
+	StopBlocking();
 	bIsStaggered = true;
 
 	const FGameplayTag StaggerTag =
@@ -999,3 +1038,159 @@ void AWHMonsterCharacterBase::Multicast_SetHealthStaggerVisual_Implementation(
 		ReactionDuration);
 }
 
+bool AWHMonsterCharacterBase::CanStartBlocking() const
+{
+	if (!HasAuthority() || !bCanBlock
+		|| bIsDead || bIsStaggered || !AbilitySystemComponent)
+	{
+		return false;
+	}
+
+	const FGameplayTag AttackingTag =
+		FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"));
+
+	const FGameplayTag StaggerTag =
+		FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Staggered"));
+
+	// 공격·경직·추가 제한 상태에서는 방어 불가
+	if (AbilitySystemComponent->HasMatchingGameplayTag(AttackingTag)
+		|| AbilitySystemComponent->HasMatchingGameplayTag(StaggerTag)
+		|| AbilitySystemComponent->HasAnyMatchingGameplayTags(
+			HealthStaggerBlockedTags))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool AWHMonsterCharacterBase::StartBlocking()
+{
+	if (!CanStartBlocking())
+	{
+		return false;
+	}
+
+	if (bIsBlocking)
+	{
+		return true;
+	}
+
+	bIsBlocking = true;
+
+	// 현재 이동 요청과 속도 정리
+	if (AAIController* AI = Cast<AAIController>(GetController()))
+	{
+		AI->StopMovement();
+	}
+
+	if (UCharacterMovementComponent* Movement =
+		GetCharacterMovement())
+	{
+		Movement->StopMovementImmediately();
+	}
+
+	ForceNetUpdate();
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[MonsterGuard] %s started"),
+		*GetNameSafe(this));
+
+	return true;
+}
+
+void AWHMonsterCharacterBase::StopBlocking()
+{
+	if (!HasAuthority() || !bIsBlocking)
+	{
+		return;
+	}
+
+	bIsBlocking = false;
+	ForceNetUpdate();
+
+	UE_LOG(LogTemp, Log,
+		TEXT("[MonsterGuard] %s stopped"),
+		*GetNameSafe(this));
+}
+
+bool AWHMonsterCharacterBase::TryPlayBlockHitReaction(
+	AActor* Attacker)
+{
+	if (!HasAuthority() || !IsBlocking()
+		|| !CanStartBlocking() || !CanPlaySmallHitReaction()
+		|| !BlockHitMontage
+		|| !IsValid(Attacker) || Attacker == this)
+	{
+		return false;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World || !FMath::IsFinite(BlockHitHalfAngle))
+	{
+		return false;
+	}
+
+	// 맞는 순간 공격자가 몬스터 정면에 있는지 확인
+	const FVector ToAttacker =
+		(Attacker->GetActorLocation() - GetActorLocation())
+		.GetSafeNormal2D();
+
+	if (ToAttacker.IsNearlyZero())
+	{
+		return false;
+	}
+
+	const FVector Forward =
+		GetActorForwardVector().GetSafeNormal2D();
+
+	const float MinFacingDot = FMath::Cos(
+		FMath::DegreesToRadians(
+			FMath::Clamp(BlockHitHalfAngle, 0.f, 90.f)));
+
+	if (FVector::DotProduct(Forward, ToAttacker) < MinFacingDot)
+	{
+		return false;
+	}
+
+	const double Now = World->GetTimeSeconds();
+
+	// 재생 제한 중에도 일반 피격으로 바꾸지는 않음
+	if (Now < NextBlockHitTime)
+	{
+		return true;
+	}
+
+	const float Interval = FMath::IsFinite(BlockHitMinInterval)
+		? FMath::Max(0.f, BlockHitMinInterval)
+		: 0.15f;
+
+	NextBlockHitTime = Now + Interval;
+
+	Multicast_PlayBlockHitReaction();
+	return true;
+}
+
+void AWHMonsterCharacterBase::
+Multicast_PlayBlockHitReaction_Implementation()
+{
+	if (GetNetMode() == NM_DedicatedServer
+		|| !BlockHitMontage || !CanPlaySmallHitReaction())
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* MonsterMesh = GetMesh();
+	UAnimInstance* AnimInstance =
+		MonsterMesh ? MonsterMesh->GetAnimInstance() : nullptr;
+
+	if (!AnimInstance)
+	{
+		return;
+	}
+
+	// 물리 피격과 방패 피격 몽타주가 겹치지 않게 정리
+	StopPhysicalHitReaction();
+
+	AnimInstance->Montage_Play(BlockHitMontage, 1.f);
+}

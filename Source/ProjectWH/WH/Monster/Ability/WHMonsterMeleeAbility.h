@@ -12,6 +12,42 @@ class UAnimMontage;
 class UGameplayEffect;
 class AWHMonsterCharacterBase;
 
+USTRUCT(BlueprintType)
+struct FWHMonsterMeleePattern
+{
+    GENERATED_BODY()
+
+    // 패턴 구분용 이름
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    FName PatternName = NAME_None;
+
+    // 공격 모션
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    TObjectPtr<UAnimMontage> Montage = nullptr;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly,
+        meta = (ClampMin = "0.1"))
+    float PlayRate = 1.f;
+
+    // 공격 시작 거리: 두 캐릭터 중심 사이의 수평 거리
+    UPROPERTY(EditAnywhere, BlueprintReadOnly,
+        Category = "Start",
+        meta = (ClampMin = "0.0", Units = "cm"))
+    float StartDistance = 250.f;
+
+    // 현재 구체 판정의 전방 길이
+    UPROPERTY(EditAnywhere, BlueprintReadOnly,
+        Category = "Hit",
+        meta = (ClampMin = "0.0", Units = "cm"))
+    float Range = 150.f;
+
+    // 현재 구체 판정의 반지름
+    UPROPERTY(EditAnywhere, BlueprintReadOnly,
+        Category = "Hit",
+        meta = (ClampMin = "1.0", Units = "cm"))
+    float Radius = 50.f;
+};
+
 UCLASS()
 class PROJECTWH_API UWHMonsterMeleeAbility : public UGameplayAbility
 {
@@ -101,6 +137,11 @@ protected:
         meta = (ClampMin = "0.0"))
     float AttackMaxHeightDifference = 80.f;
     
+    // 비어 있으면 기존 단일 공격 설정 사용
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+        Category = "Monster|Attack")
+    TArray<FWHMonsterMeleePattern> AttackPatterns;
+    
 private:
     // 회전을 고정한 몬스터
     TWeakObjectPtr<AWHMonsterCharacterBase> RotationLockedMonster;
@@ -125,5 +166,20 @@ private:
     // 공격 중 회전 갱신
     FTimerHandle AttackTurnTimerHandle;
     void UpdateAttackRotation();
+    
+    // 공격 시작 시 선택하고 종료까지 유지
+    UPROPERTY(Transient)
+    FWHMonsterMeleePattern ActiveAttackPattern;
+
+    // 현재 대상에게 사용할 수 있는 패턴 선택
+    bool SelectAttackPattern(
+        const AWHMonsterCharacterBase* Monster,
+        const AActor* Target);
+
+    // 거리·높이·가림을 검사
+    bool CanStartMeleeAttackWithDistance(
+        const AWHMonsterCharacterBase* Monster,
+        const AActor* Target,
+        float InStartDistance) const;
     
 };

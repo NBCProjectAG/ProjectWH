@@ -24,6 +24,7 @@ class UWHAbilitySystemComponent;
 class UWHCharacterAttributeSet;
 class UWHMonsterMeleeAbility;
 class UPhysicalAnimationComponent;
+class UAnimMontage;
 
 struct FOnAttributeChangeData;
 struct FWHLootAllLootedMessageStruct;
@@ -78,6 +79,23 @@ public:
 	
 	// 다른 반응으로 넘어갈 때는 AI 재시작 생략 가능
 	void CancelHealthStagger(bool bResumeAI = true);
+	
+	// 현재 방어 상태 조회
+	UFUNCTION(BlueprintPure, Category = "Monster|Guard")
+	bool IsBlocking() const { return bIsBlocking && !bIsDead; }
+
+	// 서버에서 방어 시작
+	bool StartBlocking();
+
+	// 서버에서 방어 해제
+	void StopBlocking();
+	
+	// 상태를 바꾸지 않고 방어 시작 가능 여부만 검사
+	bool CanStartBlocking() const;
+	
+	// 서버에서 방패 피격 연출 처리
+	// true면 일반 피격 생략. 피해량은 변경하지 않음
+	bool TryPlayBlockHitReaction(AActor* Attacker);
 
 protected:
 	virtual void BeginPlay() override;
@@ -312,5 +330,39 @@ protected:
 
 	// 현재 반응에 적용할 유지 시간
 	float ActiveHitReactionHoldTime = 0.f;
+	
+	// 방패를 사용하는 몬스터만 활성화
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|Guard")
+	bool bCanBlock = false;
+
+	// 서버의 방어 상태를 클라이언트에도 전달
+	UPROPERTY(Replicated, BlueprintReadOnly,
+		Category = "Monster|Guard")
+	bool bIsBlocking = false;
+	
+	// 방패에 맞았을 때 재생할 몽타주
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|Guard")
+	TObjectPtr<UAnimMontage> BlockHitMontage;
+
+	// 방패 피격을 인정할 정면 반각
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|Guard",
+		meta = (ClampMin = "0.0", ClampMax = "90.0"))
+	float BlockHitHalfAngle = 60.f;
+
+	// 연속 피격으로 몽타주가 너무 자주 재시작되는 것 방지
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|Guard",
+		meta = (ClampMin = "0.0"))
+	float BlockHitMinInterval = 0.15f;
+
+	// 다음 방패 피격 연출 가능 시간
+	double NextBlockHitTime = 0.0;
+
+	// 각 화면에 방패 피격 연출 전달
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayBlockHitReaction();
 
 };

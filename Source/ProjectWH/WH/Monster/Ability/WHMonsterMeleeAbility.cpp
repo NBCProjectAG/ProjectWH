@@ -77,17 +77,17 @@ void UWHMonsterMeleeAbility::ActivateAbility(
         ? Cast<AActor>(
             AttackBlackboard->GetValueAsObject(TEXT("TargetActor")))
         : nullptr;
-
-    // 몽타주 시작 전에 공격 조건 재확인
-    if (!CanStartMeleeAttack(Monster, AttackTarget))
+    
+    // 공격 시작 시 패턴을 한 번 선택
+    if (!SelectAttackPattern(Monster, AttackTarget))
     {
         EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
         return;
     }
 
     // 몽타주와 애니메이션 인스턴스 확인
-    if (!AttackMontage || !Monster->GetMesh()
-        || !Monster->GetMesh()->GetAnimInstance())
+    if (!ActiveAttackPattern.Montage || !Monster->GetMesh()
+    || !Monster->GetMesh()->GetAnimInstance())
     {
         UE_LOG(LogTemp, Warning,
             TEXT("[MonsterAttack] Missing montage or AnimInstance: %s"),
@@ -115,15 +115,18 @@ void UWHMonsterMeleeAbility::ActivateAbility(
         EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
         return;
     }
+    
+    // 공격할 때는 방어 해제
+    Monster->StopBlocking();
 
     UAbilityTask_PlayMontageAndWait* MontageTask =
         UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-            this,
-            FName(TEXT("MonsterAttackMontage")),
-            AttackMontage.Get(),
-            FMath::Max(0.1f, AttackPlayRate),
-            NAME_None,
-            true); // 능력 종료 시 몽타주도 정지
+        this,
+        FName(TEXT("MonsterAttackMontage")),
+        ActiveAttackPattern.Montage.Get(),
+        FMath::Max(0.1f, ActiveAttackPattern.PlayRate),
+        NAME_None,
+        true);
 
     if (!MontageTask)
     {
@@ -141,8 +144,10 @@ void UWHMonsterMeleeAbility::ActivateAbility(
         this, &UWHMonsterMeleeAbility::OnAttackInterrupted);
 
     UE_LOG(LogTemp, Log,
-        TEXT("[MonsterAttack] Montage requested: %s"),
-        *GetNameSafe(Monster));
+        TEXT("[MonsterAttack] %s Pattern=%s Montage=%s"),
+        *GetNameSafe(Monster),
+        *ActiveAttackPattern.PatternName.ToString(),
+        *GetNameSafe(ActiveAttackPattern.Montage.Get()));
 
     // 몽타주 재생 전에 타격 이벤트부터 대기
     UAbilityTask_WaitGameplayEvent* HitTask =
@@ -350,7 +355,7 @@ void UWHMonsterMeleeAbility::OnMeleeHitEvent(
     const FVector Start = Monster->GetActorLocation();
     const FVector End = Start
         + Monster->GetActorForwardVector()
-        * FMath::Max(0.f, AttackRange);
+        * FMath::Max(0.f, ActiveAttackPattern.Range);
 
     FCollisionQueryParams QueryParams;
     QueryParams.AddIgnoredActor(Monster);
@@ -365,7 +370,7 @@ void UWHMonsterMeleeAbility::OnMeleeHitEvent(
         FQuat::Identity,
         ECC_Pawn,
         FCollisionShape::MakeSphere(
-            FMath::Max(1.f, AttackRadius)),
+        FMath::Max(1.f, ActiveAttackPattern.Radius)),
         QueryParams);
 
     UE_LOG(LogTemp, Log,
@@ -503,9 +508,10 @@ void UWHMonsterMeleeAbility::UpdateAttackRotation()
     Monster->SetActorRotation(Rotation);
 }
 
-bool UWHMonsterMeleeAbility::CanStartMeleeAttack(
+bool UWHMonsterMeleeAbility::CanStartMeleeAttackWithDistance(
     const AWHMonsterCharacterBase* Monster,
-    const AActor* Target) const
+    const AActor* Target,
+    float InStartDistance) const
 {
     if (!IsValid(Monster) || Monster->IsDead()
         || !IsValid(Target) || Monster == Target)
@@ -553,11 +559,14 @@ bool UWHMonsterMeleeAbility::CanStartMeleeAttack(
         return false;
     }
 
-    // 전방 판정 거리와 대상 캡슐 반지름 반영
+    // 패턴에서 지정한 중심 간 수평 거리 사용
+    if (!FMath::IsFinite(InStartDistance))
+    {
+        return false;
+    }
+
     const double MaxDistance =
-        FMath::Max(0.f, AttackRange)
-        + FMath::Max(1.f, AttackRadius)
-        + TargetCapsule->GetScaledCapsuleRadius();
+        FMath::Max(0.f, InStartDistance);
 
     if (FVector::DistSquared2D(MonsterLocation, TargetLocation)
         > FMath::Square(MaxDistance))
@@ -578,3 +587,94 @@ bool UWHMonsterMeleeAbility::CanStartMeleeAttack(
 
     return !bBlocked;
 }
+
+bool UWHMonsterMeleeAbility::CanStartMeleeAttack(
+    const AWHMonsterCharacterBase* Monster,
+    const AActor* Target) const
+{
+    if (!AttackPatterns.IsEmpty())
+    {
+        // 가능한 패턴이 하나라도 있으면 공격 가능
+        for (const FWHMonsterMeleePattern& Pattern : AttackPatterns)
+        {
+            if (IsValid(Pattern.Montage.Get())
+                && CanStartMeleeAttackWithDistance(
+                    Monster, Target, Pattern.StartDistance))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // 배열을 쓰지 않는 몬스터는 기존 거리 계산 유지
+    const ACharacter* TargetCharacter =
+        IsValid(Target) ? Cast<ACharacter>(Target) : nullptr;
+
+    const UCapsuleComponent* TargetCapsule = TargetCharacter
+        ? TargetCharacter->GetCapsuleComponent()
+        : nullptr;
+
+    if (!IsValid(AttackMontage.Get()) || !TargetCapsule)
+    {
+        return false;
+    }
+
+    const float LegacyStartDistance =
+        FMath::Max(0.f, AttackRange)
+        + FMath::Max(1.f, AttackRadius)
+        + TargetCapsule->GetScaledCapsuleRadius();
+
+    return CanStartMeleeAttackWithDistance(
+        Monster, Target, LegacyStartDistance);
+}
+
+bool UWHMonsterMeleeAbility::SelectAttackPattern(
+    const AWHMonsterCharacterBase* Monster,
+    const AActor* Target)
+{
+    // 이전 공격의 설정 정리
+    ActiveAttackPattern = FWHMonsterMeleePattern{};
+
+    if (AttackPatterns.IsEmpty())
+    {
+        if (!CanStartMeleeAttack(Monster, Target))
+        {
+            return false;
+        }
+
+        // 기존 단일 공격을 이번 패턴으로 사용
+        ActiveAttackPattern.PatternName = FName(TEXT("Default"));
+        ActiveAttackPattern.Montage = AttackMontage;
+        ActiveAttackPattern.PlayRate = AttackPlayRate;
+        ActiveAttackPattern.Range = AttackRange;
+        ActiveAttackPattern.Radius = AttackRadius;
+        return true;
+    }
+
+    TArray<int32> Candidates;
+
+    for (int32 Index = 0; Index < AttackPatterns.Num(); ++Index)
+    {
+        const FWHMonsterMeleePattern& Pattern = AttackPatterns[Index];
+
+        if (IsValid(Pattern.Montage.Get())
+            && CanStartMeleeAttackWithDistance(
+                Monster, Target, Pattern.StartDistance))
+        {
+            Candidates.Add(Index);
+        }
+    }
+
+    if (Candidates.IsEmpty())
+    {
+        return false;
+    }
+
+    // 현재 거리에서 가능한 패턴 중 무작위 선택
+    const int32 Choice = FMath::RandRange(0, Candidates.Num() - 1);
+    ActiveAttackPattern = AttackPatterns[Candidates[Choice]];
+    return true;
+}
+
