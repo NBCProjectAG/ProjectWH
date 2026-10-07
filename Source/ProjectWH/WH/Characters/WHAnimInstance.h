@@ -27,6 +27,38 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
 	bool bHasAcceleration = false;
 
+	/** 질주 중. 다른 플레이어도 보이도록 속도로 판정한다 (Speed > SprintSpeedThreshold) */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
+	bool bSprinting = false;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float SprintSpeedThreshold = 1.15f;
+
+	/** 달리기·질주 루프 재생 속도. 이동 속도와 애니 루트 속도의 차이 중 절반(로그 기준)을 재생 속도로 맞춘다 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
+	float RunPlayRate = 1.f;
+
+	/** 스트라이드 워핑 보폭 배율. 재생 속도로 못 맞춘 나머지를 보폭으로 맞춘다. 달리기 중이 아니면 1 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
+	float StrideScale = 1.f;
+
+	/** 달리기 루프 애니메이션의 루트 이동 속도(cm/s) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float RunAnimSpeed = 309.f;
+
+	/** 질주 루프 애니메이션의 루트 이동 속도(cm/s) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float SprintAnimSpeed = 752.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	FVector2D RunPlayRateRange = FVector2D(0.85f, 1.2f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	FVector2D StrideScaleRange = FVector2D(0.75f, 1.3f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float StrideInterpSpeed = 10.f;
+
 	/** 전투 자세(State.Combat). 대기 WZ ↔ BM 전환 */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
 	bool bCombat = false;
@@ -148,6 +180,8 @@ public:
 
 private:
 	void UpdateFootIK(float DeltaSeconds, const ACharacter* Character);
+
+	void UpdateStride(float DeltaSeconds, float GroundSpeed);
 
 	/** 발 아래 지면을 찾아 평지 대비 높이와 기울기 회전을 돌려준다. 못 찾으면 false */
 	bool TraceFoot(const ACharacter* Character, FName FootBone, FName ToeBone, float& OutOffset, FRotator& OutSlope) const;

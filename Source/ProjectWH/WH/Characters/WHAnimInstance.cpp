@@ -26,6 +26,7 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		? Speed > KINDA_SMALL_NUMBER && Speed >= PrevSpeed - KINDA_SMALL_NUMBER
 		: !Movement->GetCurrentAcceleration().IsNearlyZero();
 	PrevSpeed = Speed;
+	bSprinting = Speed > SprintSpeedThreshold;
 
 	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Character);
 	bCombat = ASC && ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false));
@@ -64,7 +65,24 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	// 착지 모션은 선 자세 기준 가산이라 달리기 자세에 그대로 더하면 이미 접힌 무릎이 180도 가까이 꺾인다
 	LandAdditiveAlpha = 1.f - FMath::Clamp(Speed, 0.f, 1.f);
 
+	UpdateStride(DeltaSeconds, Velocity.Size2D());
 	UpdateFootIK(DeltaSeconds, Character);
+}
+
+void UWHAnimInstance::UpdateStride(float DeltaSeconds, float GroundSpeed)
+{
+	float TargetPlayRate = 1.f;
+	float TargetStride = 1.f;
+	// 달리기 루프 중에만 맞춘다. 정지·착지·몽타주는 원래 모션 그대로
+	const float AnimSpeed = bSprinting ? SprintAnimSpeed : RunAnimSpeed;
+	if (bOnGround && bHasAcceleration && !IsAnyMontagePlaying() && AnimSpeed > 0.f && GroundSpeed > KINDA_SMALL_NUMBER)
+	{
+		const float Ratio = GroundSpeed / AnimSpeed;
+		TargetPlayRate = FMath::Clamp(FMath::Sqrt(Ratio), RunPlayRateRange.X, RunPlayRateRange.Y);
+		TargetStride = FMath::Clamp(Ratio / TargetPlayRate, StrideScaleRange.X, StrideScaleRange.Y);
+	}
+	RunPlayRate = FMath::FInterpTo(RunPlayRate, TargetPlayRate, DeltaSeconds, StrideInterpSpeed);
+	StrideScale = FMath::FInterpTo(StrideScale, TargetStride, DeltaSeconds, StrideInterpSpeed);
 }
 
 void UWHAnimInstance::UpdateFootIK(float DeltaSeconds, const ACharacter* Character)

@@ -483,7 +483,17 @@ void AWHCharacter::Input_Move(const FInputActionValue& Value)
 
 	if (!MovementVector.IsNearlyZero())
 	{
-		CancelDashRecovery();
+		// 대쉬 착지 구간을 이동 입력으로 끊으면 질주로 이어진다 (끊기며 깎이는 속도도 질주 기준이 되도록 먼저 켠다)
+		UWHCharacterMovementComponent* WHMove = Cast<UWHCharacterMovementComponent>(GetCharacterMovement());
+		const bool bWasSprinting = WHMove && WHMove->IsSprinting();
+		if (WHMove)
+		{
+			WHMove->SetWantsToSprint(true);
+		}
+		if (!CancelDashRecovery() && WHMove)
+		{
+			WHMove->SetWantsToSprint(bWasSprinting);
+		}
 	}
 
 	if (Controller != nullptr)
@@ -586,7 +596,7 @@ float AWHCharacter::GetDashInputYaw() const
 	return InputDirection.IsNearlyZero() ? GetActorRotation().Yaw : InputDirection.Rotation().Yaw;
 }
 
-void AWHCharacter::CancelDashRecovery()
+bool AWHCharacter::CancelDashRecovery()
 {
 	// 대쉬 착지 구간(과 2번째 대쉬 전체)은 이동·점프로 끊는다 (취소는 서버로도 복제된다)
 	const FGameplayTag RecoveryTag = FGameplayTag::RequestGameplayTag(TEXT("State.DashRecovery"), false);
@@ -594,7 +604,9 @@ void AWHCharacter::CancelDashRecovery()
 	{
 		const FGameplayTagContainer DashTags(FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dash"), false));
 		AbilitySystemComponent->CancelAbilities(&DashTags);
+		return true;
 	}
+	return false;
 }
 
 bool AWHCharacter::CancelBasicAttackInWindow(const TCHAR* WindowTag)

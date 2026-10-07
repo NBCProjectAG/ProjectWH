@@ -337,7 +337,8 @@ protected:
 	virtual void Input_Look(const FInputActionValue& Value);
 	virtual void Input_Dash();
 	void Input_Jump();
-	void CancelDashRecovery();
+	/** 대쉬 착지 구간이면 대쉬를 끊고 true */
+	bool CancelDashRecovery();
 	/** 기본 공격이 캔슬 구간(WindowTag: State.AttackRecovery / State.AttackCancel.Skill)이면 끊는다. 더는 공격 중이 아니면 true */
 	bool CancelBasicAttackInWindow(const TCHAR* WindowTag);
 	/** 기본 공격 중이면 스킬 캔슬 구간부터 끊고 발동한다. 그 전에 누른 스킬은 구간이 열릴 때 발동한다 */
