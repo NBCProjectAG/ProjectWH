@@ -11,6 +11,7 @@ class UWHQuickSlotComponent;
 class UImage;
 class UBorder;
 class UGridInventoryComponent;
+class UWHItemTooltipWidget;
 
 UCLASS(Abstract, Blueprintable)
 class PROJECTWH_API UWHQuickSlotRegisterSlotWidget : public UUserWidget
@@ -27,6 +28,9 @@ public:
 	void SetRegistrationIndex(int32 NewIndex);
 
 protected:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Tooltip")
+	TSubclassOf<UWHItemTooltipWidget> ItemTooltipWidgetClass;
+
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> SlotNumberText;
 
@@ -45,6 +49,8 @@ protected:
 	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeOnMouseEnter(const FGeometry& Geometry, const FPointerEvent& Event) override;
+	virtual void NativeOnMouseLeave(const FPointerEvent& Event) override;
 
 	virtual bool NativeOnDrop(
 		const FGeometry& Geometry,
@@ -56,6 +62,10 @@ protected:
 		const FPointerEvent& Event) override;
 
 private:
+	void BindComponents();
+	void RefreshTooltip();
+	bool bTooltipHovered = false;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UWHQuickSlotComponent> QuickSlots;
 

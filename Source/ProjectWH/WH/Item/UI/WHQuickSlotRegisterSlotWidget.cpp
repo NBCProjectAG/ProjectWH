@@ -14,6 +14,7 @@
 #include "GridInventoryWidgets.h"
 
 #include "WH/Item/Components/WHQuickSlotComponent.h"
+#include "WH/Item/UI/TooltipUI/WHItemTooltipWidget.h"
 
 void UWHQuickSlotRegisterSlotWidget::NativePreConstruct()
 {
@@ -40,32 +41,7 @@ void UWHQuickSlotRegisterSlotWidget::NativeConstruct()
 	// 빈칸 영역도 드롭을 받을 수 있게 한다.
 	SetVisibility(ESlateVisibility::Visible);
 
-	if (APlayerController* PC = GetOwningPlayer())
-	{
-		QuickSlots = PC->FindComponentByClass<UWHQuickSlotComponent>();
-
-		InventoryComponent =
-			PC->PlayerState
-			? PC->PlayerState->FindComponentByClass<UGridInventoryComponent>()
-			: nullptr;
-	}
-
-	if (QuickSlots)
-	{
-		QuickSlots->OnQuickSlotChanged.AddUniqueDynamic(
-			this, &ThisClass::RefreshSlot);
-	}
-
-	if (InventoryComponent)
-	{
-	}
-
-	if (QuickSlots)
-	{
-		QuickSlots->OnQuickSlotChanged.AddUniqueDynamic(
-			this, &ThisClass::RefreshSlot);
-	}
-
+	BindComponents();
 	RefreshSlot();
 }
 
@@ -79,7 +55,10 @@ void UWHQuickSlotRegisterSlotWidget::NativeDestruct()
 	
 	if (InventoryComponent)
 	{
+		InventoryComponent->OnInventoryChanged.RemoveDynamic(this, &ThisClass::RefreshSlot);
 	}
+	bTooltipHovered = false;
+	SetToolTip(nullptr);
 
 	InventoryComponent = nullptr;
 
@@ -95,6 +74,8 @@ void UWHQuickSlotRegisterSlotWidget::SetRegistrationIndex(int32 NewIndex)
 
 void UWHQuickSlotRegisterSlotWidget::RefreshSlot()
 {
+	BindComponents();
+	RefreshTooltip();
 	if (SelectionFrame)
 	{
 		SelectionFrame->SetBrushColor(FLinearColor::Transparent);
@@ -223,19 +204,8 @@ bool UWHQuickSlotRegisterSlotWidget::NativeOnDrop(const FGeometry& Geometry, con
 		return true;
 	}
 
-	// 생성 시점에 준비되지 않았던 참조를 드롭 시점에 갱신합니다.
-	if (QuickSlots != CurrentQuickSlots)
-	{
-		if (QuickSlots)
-		{
-			QuickSlots->OnQuickSlotChanged.RemoveDynamic(this, &ThisClass::RefreshSlot);
-		}
-
-		QuickSlots = CurrentQuickSlots;
-		QuickSlots->OnQuickSlotChanged.AddUniqueDynamic(this, &ThisClass::RefreshSlot);
-	}
-
-	InventoryComponent = CurrentInventory;
+	// 생성 시점에 준비되지 않은 참조와 변경 알림도 다시 연결합니다.
+	BindComponents();
 
 	FGridInventorySlot InventoryEntry;
 
@@ -272,4 +242,78 @@ FReply UWHQuickSlotRegisterSlotWidget::NativeOnMouseButtonDown(
 	}
 
 	return Super::NativeOnMouseButtonDown(Geometry, Event);
+}
+
+void UWHQuickSlotRegisterSlotWidget::BindComponents()
+{
+	APlayerController* PC = GetOwningPlayer();
+	UWHQuickSlotComponent* NewQuickSlots = PC
+		? PC->FindComponentByClass<UWHQuickSlotComponent>() : nullptr;
+	UGridInventoryComponent* NewInventory = PC && PC->PlayerState
+		? PC->PlayerState->FindComponentByClass<UGridInventoryComponent>() : nullptr;
+	if (QuickSlots != NewQuickSlots && IsValid(QuickSlots))
+	{
+		QuickSlots->OnQuickSlotChanged.RemoveDynamic(this, &ThisClass::RefreshSlot);
+	}
+	if (InventoryComponent != NewInventory && IsValid(InventoryComponent))
+	{
+		InventoryComponent->OnInventoryChanged.RemoveDynamic(this, &ThisClass::RefreshSlot);
+	}
+	QuickSlots = NewQuickSlots;
+	InventoryComponent = NewInventory;
+	if (IsValid(QuickSlots))
+	{
+		QuickSlots->OnQuickSlotChanged.AddUniqueDynamic(this, &ThisClass::RefreshSlot);
+	}
+	if (IsValid(InventoryComponent))
+	{
+		InventoryComponent->OnInventoryChanged.AddUniqueDynamic(this, &ThisClass::RefreshSlot);
+	}
+}
+
+void UWHQuickSlotRegisterSlotWidget::NativeOnMouseEnter(
+	const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	Super::NativeOnMouseEnter(Geometry, Event);
+	bTooltipHovered = true;
+	BindComponents();
+	RefreshTooltip();
+}
+
+void UWHQuickSlotRegisterSlotWidget::NativeOnMouseLeave(const FPointerEvent& Event)
+{
+	bTooltipHovered = false;
+	SetToolTip(nullptr);
+	Super::NativeOnMouseLeave(Event);
+}
+
+void UWHQuickSlotRegisterSlotWidget::RefreshTooltip()
+{
+	// 아이템 소진/등록 해제 시 이전 툴팁을 남기지 않습니다.
+	SetToolTip(nullptr);
+	if (!bTooltipHovered || !ItemTooltipWidgetClass || !GetOwningPlayer()
+		|| !IsValid(QuickSlots) || !IsValid(InventoryComponent))
+	{
+		return;
+	}
+	const FName ItemId = QuickSlots->GetRegisteredItemId(RegistrationIndex);
+	if (ItemId.IsNone())
+	{
+		return;
+	}
+	for (const FGridInventorySlot& Entry : InventoryComponent->GetSlotsView())
+	{
+		if (IsValid(Entry.Item.Get()) && !Entry.bDetached
+			&& Entry.EquippedSlot == EGridEquipmentSlot::None
+			&& Entry.Item->GetDefinitionId() == ItemId && Entry.Item->GetQuantity() > 0)
+		{
+			if (UWHItemTooltipWidget* Tooltip = CreateWidget<UWHItemTooltipWidget>(
+				GetOwningPlayer(), ItemTooltipWidgetClass))
+			{
+				Tooltip->SetItem(InventoryComponent, Entry.InstanceId);
+				SetToolTip(Tooltip);
+			}
+			return;
+		}
+	}
 }

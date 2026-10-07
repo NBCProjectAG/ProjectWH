@@ -38,6 +38,17 @@ struct PROJECTWH_API FWHItemDefinitionRowStruct : public FGridItemDefinition
 		Category = "WH|Item", meta = (MultiLine = "true"))
 	FText Description;
 
+	// 선택 대사/인용문. 비워 두면 툴팁에서 줄과 여백을 숨깁니다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Item",
+		meta = (MultiLine = "true", DataTableImportOptional))
+	FText FlavorText;
+
+	// 툴팁 표시 전용 효과/발동 조건. 실제 효과 수치는 기존 효과 데이터에서 관리합니다.
+	// 장비 기본 능력치는 EquipmentStats로 표시하므로 이 문구를 중복 표시하지 않습니다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Item",
+		meta = (MultiLine = "true", DataTableImportOptional))
+	FText EffectDescription;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Item")
 	EWHItemRarityType Rarity = EWHItemRarityType::Common;
 
