@@ -554,7 +554,9 @@ UWHItemInstanceStatsComponent::GetStatDisplay(FGuid InstanceId) const
 			Display.bReady = true;
 
 			// 음수는 AsNumber가 마이너스 기호를 붙이므로 별도 기호가 필요 없습니다.
-			const FText Format = Display.Bonus >= 0
+			const FText Format = Display.Bonus == 0
+				? NSLOCTEXT("WHItemStats", "BaseStatOnly", "{0} {1}")
+				: Display.Bonus > 0
 				? NSLOCTEXT("WHItemStats", "PositiveStat", "{0} {1} + {2}")
 				: NSLOCTEXT("WHItemStats", "NegativeStat", "{0} {1} {2}");
 
