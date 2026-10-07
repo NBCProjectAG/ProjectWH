@@ -199,6 +199,11 @@ void AWHCharacter::PostInitializeComponents()
 			FGameplayTag::RequestGameplayTag(TEXT("State.AttackCancel.Skill"), false), EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &AWHCharacter::OnSkillCancelWindowTagChanged);
 	}
+
+	for (const TPair<FName, float>& Morph : DefaultMorphTargets)
+	{
+		GetMesh()->SetMorphTarget(Morph.Key, Morph.Value);
+	}
 }
 
 bool AWHCharacter::IsAttacking() const

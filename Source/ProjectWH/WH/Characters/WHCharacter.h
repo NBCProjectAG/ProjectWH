@@ -98,6 +98,10 @@ public:
 	UFUNCTION(Exec, BlueprintCallable, Category = "WH|Debug")
 	void Debug_SelectElement(const FString& ElementName);
 
+	/** 메시에 항상 켜 둘 모프 타깃(이름 → 값). 겉모습 전용이라 모든 머신에서 각자 적용한다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Mesh")
+	TMap<FName, float> DefaultMorphTargets;
+
 	/** 임시(스킬 작업 전까지): 빙의할 때 원소가 없으면 화염을 자동 선택한다. 원소 선택 흐름을 다시 쓸 때 끈다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Debug")
 	bool bAutoSelectFireElement = false;
