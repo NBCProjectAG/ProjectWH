@@ -400,6 +400,12 @@ void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 			EnhancedInputComponent->BindAction(IA_Look, ETriggerEvent::Triggered, this, &AWHCharacter::Input_Look);
 		}
 
+		// Zoom (Mouse Wheel)
+		if (IA_Zoom)
+		{
+			EnhancedInputComponent->BindAction(IA_Zoom, ETriggerEvent::Triggered, this, &AWHCharacter::Input_Zoom);
+		}
+
 		// Jumping (Space)
 		if (IA_Jump)
 		{
@@ -534,6 +540,12 @@ void AWHCharacter::Input_Look(const FInputActionValue& Value)
 		AddControllerYawInput(bInvertX ? -LookAxisVector.X : LookAxisVector.X);
 		AddControllerPitchInput(bInvertY ? -LookAxisVector.Y : LookAxisVector.Y);
 	}
+}
+
+void AWHCharacter::Input_Zoom(const FInputActionValue& Value)
+{
+	// 휠을 올리면 가까이
+	CameraBoom->TargetArmLength = FMath::Clamp(CameraBoom->TargetArmLength - Value.Get<float>() * ZoomStep, MinZoomDistance, MaxZoomDistance);
 }
 
 void AWHCharacter::ActivateOrRequestAbility(TSubclassOf<UWHGameplayAbility> InAbilityClass)

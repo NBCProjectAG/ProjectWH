@@ -257,6 +257,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
 	TObjectPtr<UInputAction> IA_Look;
 
+	/** 마우스 휠 카메라 줌 (Axis1D, 휠 위 = +1) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
+	TObjectPtr<UInputAction> IA_Zoom;
+
+	/** 휠 한 칸에 바뀌는 카메라 거리 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Camera", meta = (ClampMin = "1.0"))
+	float ZoomStep = 30.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Camera", meta = (ClampMin = "0.0"))
+	float MinZoomDistance = 60.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Camera", meta = (ClampMin = "0.0"))
+	float MaxZoomDistance = 600.0f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
 	TObjectPtr<UInputAction> IA_Jump;
 
@@ -339,6 +353,7 @@ protected:
 	/** Input Handlers */
 	virtual void Input_Move(const FInputActionValue& Value);
 	virtual void Input_Look(const FInputActionValue& Value);
+	void Input_Zoom(const FInputActionValue& Value);
 	virtual void Input_Dash();
 	void Input_Jump();
 	/** 대쉬 착지 구간이면 대쉬를 끊고 true */
