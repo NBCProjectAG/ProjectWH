@@ -537,6 +537,10 @@ UWHItemInstanceStatsComponent::GetStatDisplay(FGuid InstanceId) const
 			? FText::FromName(Stat.StatTag.GetTagName())
 			: Stat.DisplayName;
 		Display.BaseValue = Stat.BaseValue;
+		const bool bPercent = Stat.StatTag.GetTagName() == FName(TEXT("Data.Equipment.MoveSpeed"));
+		const FText BaseText = bPercent
+			? FText::Format(NSLOCTEXT("WHItemStats", "PercentStatValue", "{0}%"), FText::AsNumber(Display.BaseValue))
+			: FText::AsNumber(Display.BaseValue);
 
 		const FWHItemStatRollStruct* SavedRoll = bHasRecord
 			? ItemStats.Rolls.FindByPredicate(
@@ -563,8 +567,10 @@ UWHItemInstanceStatsComponent::GetStatDisplay(FGuid InstanceId) const
 			Display.Text = FText::Format(
 				Format,
 				Display.DisplayName,
-				FText::AsNumber(Display.BaseValue),
-				FText::AsNumber(Display.Bonus));
+				BaseText,
+				bPercent
+					? FText::Format(NSLOCTEXT("WHItemStats", "PercentStatValue", "{0}%"), FText::AsNumber(Display.Bonus))
+					: FText::AsNumber(Display.Bonus));
 		}
 		else
 		{
@@ -575,7 +581,7 @@ UWHItemInstanceStatsComponent::GetStatDisplay(FGuid InstanceId) const
 					"StatNotReady",
 					"{0} {1}(옵션 미확인)"),
 				Display.DisplayName,
-				FText::AsNumber(Display.BaseValue));
+				BaseText);
 		}
 
 		Result.Add(MoveTemp(Display));

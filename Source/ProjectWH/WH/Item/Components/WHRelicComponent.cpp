@@ -255,6 +255,11 @@ void UWHRelicComponent::ServerEquipRelic_Implementation(
 			UpdatedParts.bEnableFeetSlot = true;
 			break;
 
+		case EWHRelicEquipmentUnlockType::Hands:
+			TargetEquipmentSlot = EGridEquipmentSlot::Hands;
+			UpdatedParts.bEnableHandsSlot = true;
+			break;
+
 		default:
 			UE_LOG(
 				LogTemp,

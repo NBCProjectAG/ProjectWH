@@ -21,7 +21,8 @@ enum class EWHRelicEquipmentUnlockType : uint8
 {
 	None UMETA(DisplayName = "없음"),
 	Accessory UMETA(DisplayName = "악세서리 슬롯"),
-	Feet UMETA(DisplayName = "신발 슬롯")
+	Feet UMETA(DisplayName = "신발 슬롯"),
+	Hands UMETA(DisplayName = "장갑 슬롯")
 };
 
 

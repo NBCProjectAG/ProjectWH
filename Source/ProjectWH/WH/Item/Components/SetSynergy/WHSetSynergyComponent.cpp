@@ -416,7 +416,8 @@ bool UWHSetSynergyComponent::ApplySynergyEffect(
 
 		Spec.Data->SetSetByCallerMagnitude(
 			Magnitude.Key,
-			Magnitude.Value);
+			Magnitude.Key.GetTagName() == FName(TEXT("Data.Equipment.MoveSpeed"))
+				? 1.f + Magnitude.Value * 0.01f : Magnitude.Value);
 	}
 
 	const FActiveGameplayEffectHandle Handle = ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());

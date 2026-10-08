@@ -7,6 +7,8 @@
 #include "Engine/DataTable.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 #include "GridInventoryComponent.h"
 #include "GridInventoryItem.h"
@@ -19,12 +21,51 @@
 
 UWHItemEquipEffectComponent::UWHItemEquipEffectComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.TickInterval = 0.25f;
+}
+
+float UWHItemEquipEffectComponent::GetEquipmentEffectMagnitude(FGameplayTag StatTag, float DisplayValue)
+{
+	// DT/rolls store percentage points (8 means +8%). The GE expects a neutral multiplier of 1.
+	return StatTag.GetTagName() == FName(TEXT("Data.Equipment.MoveSpeed"))
+		? 1.f + DisplayValue * 0.01f : DisplayValue;
+}
+
+void UWHItemEquipEffectComponent::BindMoveSpeed(UAbilitySystemComponent* ASC)
+{
+	if (ASC && !ASC->HasAttributeSetForAttribute(UWHCharacterAttributeSet::GetMoveSpeedAttribute())) ASC = nullptr;
+	if (MoveSpeedASC.Get() == ASC) return;
+	if (MoveSpeedASC.IsValid())
+		MoveSpeedASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetMoveSpeedAttribute()).Remove(MoveSpeedChangedHandle);
+	MoveSpeedChangedHandle.Reset();
+	MoveSpeedASC = ASC;
+	if (!ASC) return;
+	MoveSpeedChangedHandle = ASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetMoveSpeedAttribute())
+		.AddUObject(this, &ThisClass::OnMoveSpeedChanged);
+	UpdateMoveSpeed();
+}
+
+void UWHItemEquipEffectComponent::UpdateMoveSpeed()
+{
+	if (!MoveSpeedASC.IsValid()) return;
+	if (ACharacter* Character = Cast<ACharacter>(MoveSpeedASC->GetAvatarActor()))
+		Character->GetCharacterMovement()->MaxWalkSpeed = FMath::Max(0.f, MoveSpeedASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMoveSpeedAttribute()));
+}
+
+void UWHItemEquipEffectComponent::OnMoveSpeedChanged(const FOnAttributeChangeData& Data) { UpdateMoveSpeed(); }
+
+void UWHItemEquipEffectComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	// Pawn/ASC creation and replacement can occur after controller BeginPlay on both server and owner client.
+	BindMoveSpeed(GetOwnerAbilitySystem());
 }
 
 void UWHItemEquipEffectComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	BindMoveSpeed(GetOwnerAbilitySystem());
 
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
@@ -82,6 +123,7 @@ void UWHItemEquipEffectComponent::EndPlay(
 	}
 
 	InstanceStats = nullptr;
+	BindMoveSpeed(nullptr);
 	
 	if (Inventory)
 	{
@@ -265,7 +307,7 @@ void UWHItemEquipEffectComponent::ApplyEffectsForEquippedSlot(
 				return;
 			}
 
-			EquipmentMagnitudes.Add(Stat.StatTag, FinalMagnitude);
+			EquipmentMagnitudes.Add(Stat.StatTag, GetEquipmentEffectMagnitude(Stat.StatTag, FinalMagnitude));
 
 			UE_LOG(LogTemp, Log,
 				TEXT("[WHItemEquipStats] Item=%s Tag=%s Base=%.1f Bonus=%d Final=%.1f"),

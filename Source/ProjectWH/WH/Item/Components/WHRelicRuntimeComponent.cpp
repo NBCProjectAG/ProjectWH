@@ -117,28 +117,56 @@ void UWHRelicRuntimeComponent::Synchronize(UWHRelicComponent* RelicOwner)
 		UpdateOwnedModifiers();
 		if (OwnerASC->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute()) > OwnerASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute()))
 			ApplyEffect(OwnerASC.Get(), UWHRelicHealthEffect::StaticClass(), 0.f);
-		if (!States.IsEmpty() && !SpawnHandle.IsValid())
-		{
-			SpawnHandle = GetWorld()->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(this, &ThisClass::OnActorSpawned));
-			for (TActorIterator<AWHMonsterCharacterBase> It(GetWorld()); It; ++It) BindMonster(*It);
-		}
-		if (States.IsEmpty())
-		{
-			if (SpawnHandle.IsValid()) GetWorld()->RemoveOnActorSpawnedHandler(SpawnHandle);
-			SpawnHandle.Reset();
-			for (const auto& Pair : HealthListeners)
-				if (Pair.Key.IsValid()) Pair.Key->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetHealthAttribute()).Remove(Pair.Value);
-			HealthListeners.Reset();
-			PendingMonsters.Reset();
-			PendingDamage.Reset();
-		}
+		UpdateDamageMonitoring();
 	}
 	// 마지막 이속 유물을 해제한 때도 감소한 MoveSpeed를 실제 이동에 반영합니다.
 	UpdateMoveSpeed();
 	bNeedsMoveBridge = bNextMoveBridge;
 	UpdateMoveSpeed();
-	SetComponentTickEnabled(!Present.IsEmpty());
+	SetComponentTickEnabled(!Present.IsEmpty() || GetConsumableLifeStealPercent() > 0.f);
 	UpdateAttackBlock(bNextDashOnly);
+}
+
+void UWHRelicRuntimeComponent::RefreshConsumableLifeSteal()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
+	Synchronize(GetOwner()->FindComponentByClass<UWHRelicComponent>());
+}
+
+float UWHRelicRuntimeComponent::GetConsumableLifeStealPercent() const
+{
+	if (!OwnerASC.IsValid()) return 0.f;
+	FGameplayEffectQuery Query;
+	Query.EffectDefinition = UWHConsumableLifeStealEffect::StaticClass();
+	float Percent = 0.f;
+	for (const FActiveGameplayEffectHandle Handle : OwnerASC->GetActiveEffects(Query))
+	{
+		const FActiveGameplayEffect* Effect = OwnerASC->GetActiveGameplayEffect(Handle);
+		if (Effect)
+			Percent = FMath::Max(Percent, FMath::Clamp(Effect->Spec.GetSetByCallerMagnitude(MagnitudeTag(), false), 0.f, 1.f));
+	}
+	return Percent;
+}
+
+void UWHRelicRuntimeComponent::UpdateDamageMonitoring()
+{
+	if (!GetWorld() || !GetOwner() || !GetOwner()->HasAuthority()) return;
+	const bool bNeedMonitoring = !States.IsEmpty() || GetConsumableLifeStealPercent() > 0.f;
+	if (bNeedMonitoring && !SpawnHandle.IsValid())
+	{
+		SpawnHandle = GetWorld()->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(this, &ThisClass::OnActorSpawned));
+		for (TActorIterator<AWHMonsterCharacterBase> It(GetWorld()); It; ++It) BindMonster(*It);
+	}
+	if (!bNeedMonitoring)
+	{
+		if (SpawnHandle.IsValid()) GetWorld()->RemoveOnActorSpawnedHandler(SpawnHandle);
+		SpawnHandle.Reset();
+		for (const auto& Pair : HealthListeners)
+			if (Pair.Key.IsValid()) Pair.Key->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetHealthAttribute()).Remove(Pair.Value);
+		HealthListeners.Reset();
+		PendingMonsters.Reset();
+		PendingDamage.Reset();
+	}
 }
 
 void UWHRelicRuntimeComponent::UpdateAttackBlock(bool bDashOnly)
@@ -284,7 +312,13 @@ void UWHRelicRuntimeComponent::OnMonsterHealthChanged(const FOnAttributeChangeDa
 	const float Damage = WHRelicRuntimeMath::ActualDamage(Data.OldValue, Data.NewValue);
 	if (Damage <= 0.f) return;
 	// 원래 GE의 후처리가 끝난 다음 처리합니다. 콜백 안에서 같은 ASC를 다시 변경하지 않습니다.
-	PendingDamage.Add({Target, Damage, Data.OldValue > 0.f && Data.NewValue <= 0.f});
+	float ConsumablePercent = GetConsumableLifeStealPercent();
+	FGameplayTagContainer AssetTags;
+	Data.GEModData->EffectSpec.GetAllAssetTags(AssetTags);
+	// Passive relic damage must not turn the consumable into an aura/dash effect.
+	for (const TCHAR* TagName : {TEXT("Item.Runtime.AuraDamage"), TEXT("Item.Runtime.DashDamage"), TEXT("Item.Runtime.Recoil")})
+		if (AssetTags.HasTag(FGameplayTag::RequestGameplayTag(TagName))) ConsumablePercent = 0.f;
+	PendingDamage.Add({Target, Damage, Data.OldValue > 0.f && Data.NewValue <= 0.f, ConsumablePercent});
 }
 
 void UWHRelicRuntimeComponent::ProcessDamageEvents()
@@ -294,7 +328,8 @@ void UWHRelicRuntimeComponent::ProcessDamageEvents()
 	if (!IsAlive(OwnerASC.Get())) return;
 	for (const auto& Event : Events)
 	{
-		float Heal = 0.f;
+		const float ConsumableHeal = Event.Damage * Event.ConsumableLifeStealPercent;
+		float Heal = ConsumableHeal;
 		for (auto& State : States)
 		{
 			Heal += Event.Damage * FMath::Max(0.f, State.Settings.LifeStealPercent);
@@ -309,6 +344,8 @@ void UWHRelicRuntimeComponent::ProcessDamageEvents()
 		{
 			ApplyEffect(OwnerASC.Get(), UWHRelicHealthEffect::StaticClass(), Heal);
 			UE_LOG(LogTemp, Log, TEXT("[WHRelicRuntime] LifeSteal Damage=%.2f RequestedHeal=%.2f"), Event.Damage, Heal);
+			if (ConsumableHeal > 0.f)
+				UE_LOG(LogTemp, Log, TEXT("[WHConsumableRuntime] LifeSteal Damage=%.2f Percent=%.2f RequestedHeal=%.2f"), Event.Damage, Event.ConsumableLifeStealPercent, ConsumableHeal);
 		}
 	}
 }
@@ -443,6 +480,12 @@ void UWHRelicRuntimeComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		if (ASC && HealthListeners.Contains(ASC)) PendingMonsters.RemoveAtSwap(Index);
 	}
 	ProcessDamageEvents();
+	UpdateDamageMonitoring();
+	if (States.IsEmpty() && GetConsumableLifeStealPercent() <= 0.f && !bPendingSynchronize)
+	{
+		SetComponentTickEnabled(false);
+		return;
+	}
 	UpdateOwnedModifiers();
 	UpdateDashContacts();
 	if (GetWorld()->GetTimeSeconds() >= NextAuraUpdate)
