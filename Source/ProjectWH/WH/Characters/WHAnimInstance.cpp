@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimStateMachineTypes.h"
 
 void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
@@ -30,6 +32,7 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Character);
 	bCombat = ASC && ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false));
+	StaffRunHeadFixAlpha = FMath::FInterpTo(StaffRunHeadFixAlpha, bCombat ? Speed : 0.f, DeltaSeconds, StaffRunHeadFixInterpSpeed);
 
 	bFalling = Movement->IsFalling();
 	bJumped = Character->JumpCurrentCount > 0;
@@ -57,16 +60,138 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	bToJump = bInAir && bJumped;
 	bToFall = bInAir && !bJumped;
-	bStartDone = FallTime > JumpStartDuration;
+	bStartDone = FallTime > (bCombat ? JumpStartDuration : NonCombatJumpStartDuration);
 	// 이동 입력 중이면 발이 닿자마자 달리기로, 높은 착지는 이동이 풀릴 때까지 착지 모션 유지
 	const AWHCharacter* WHCharacter = Cast<AWHCharacter>(Character);
-	bLandInterrupt = (LandTimer > LandDuration || bHasAcceleration) && !(WHCharacter && WHCharacter->IsHeavyLanding());
+	const float LandTime = bCombat ? LandDuration : NonCombatLandDuration;
+	bLandInterrupt = (LandTimer > LandTime || bHasAcceleration) && !(WHCharacter && WHCharacter->IsHeavyLanding());
 
 	// 착지 모션은 선 자세 기준 가산이라 달리기 자세에 그대로 더하면 이미 접힌 무릎이 180도 가까이 꺾인다
 	LandAdditiveAlpha = 1.f - FMath::Clamp(Speed, 0.f, 1.f);
 
 	UpdateStride(DeltaSeconds, Velocity.Size2D());
+	UpdateRunStart(DeltaSeconds, Velocity.Size2D());
+	UpdateNonCombatStop(DeltaSeconds, Character);
 	UpdateFootIK(DeltaSeconds, Character);
+}
+
+void UWHAnimInstance::UpdateNonCombatStop(float DeltaSeconds, const ACharacter* Character)
+{
+	const bool bJustReleased = bPrevHasAcceleration && !bHasAcceleration;
+	const bool bJustPressed = !bPrevHasAcceleration && bHasAcceleration;
+	bPrevHasAcceleration = bHasAcceleration;
+
+	// 서버와 조종하는 클라이언트만 튼다. 다른 플레이어 화면은 루트 모션 몽타주 복제로 따라온다
+	if (Character->GetLocalRole() == ROLE_SimulatedProxy || !NonCombatStopMontage || !NonCombatStopMirrorMontage)
+	{
+		return;
+	}
+
+	// 다시 누른 순간에만 끊는다. 서버는 RPC가 입력 끊긴 이동보다 먼저 올 수 있어 가속 중이라는 것만으로 끊으면 안 된다
+	if (bJustPressed || bCombat)
+	{
+		for (UAnimMontage* Montage : { NonCombatStopMontage.Get(), NonCombatStopMirrorMontage.Get() })
+		{
+			if (Montage_IsPlaying(Montage))
+			{
+				Montage_Stop(NonCombatStopCancelBlend, Montage);
+			}
+		}
+		return;
+	}
+
+	// 위상은 본인 클라이언트의 달리기 기준으로 고르고 서버에 그대로 보낸다
+	if (!bJustReleased || !bOnGround || IsAnyMontagePlaying() || !Character->IsLocallyControlled())
+	{
+		return;
+	}
+
+	if (GetCurrentStateName(GetStateMachineIndex(TEXT("GroundStance"))) != TEXT("Run"))
+	{
+		return;
+	}
+	const FName MachineName = TEXT("NC_RunStartSM");
+	const int32 MachineIndex = GetStateMachineIndex(MachineName);
+	const FBakedAnimationStateMachine* Machine = GetStateMachineInstanceDesc(MachineName);
+	if (!Machine)
+	{
+		return;
+	}
+	const FName RunState = GetCurrentStateName(MachineIndex);
+	const int32 StateIndex = Machine->FindStateIndex(RunState);
+	float RunTime = GetRelevantAnimTime(MachineIndex, StateIndex);
+	float LoopLength = GetRelevantAnimLength(MachineIndex, StateIndex);
+	// 출발 모션은 NonCombatRunStartLoopTime 만큼 앞당기면 달리기 루프와 같은 위상
+	if (RunState == TEXT("NCStart"))
+	{
+		if (RunTime < NonCombatRunStartStopMinTime)
+		{
+			return;
+		}
+		RunTime -= NonCombatRunStartLoopTime;
+		LoopLength -= NonCombatRunStartLoopTime;
+	}
+	if (LoopLength <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	// 이번 프레임만큼 진행한 달리기 위치와 같은 자세인 지점 중 감속에 가장 가까운 곳. 반전본은 반 바퀴 어긋난 자세
+	RunTime += DeltaSeconds * RunPlayRate;
+	auto LatestEntry = [this, RunTime, LoopLength](float Offset)
+	{
+		const float Phase = FMath::Fmod(FMath::Fmod(RunTime - Offset, LoopLength) + LoopLength, LoopLength);
+		return FMath::Max(Phase + FMath::FloorToFloat((NonCombatStopLatestEntry - Phase) / LoopLength) * LoopLength, 0.f);
+	};
+	const float Entry = LatestEntry(0.f);
+	const float MirrorEntry = LatestEntry(NonCombatStopMirrorPhase);
+	const bool bMirror = MirrorEntry > Entry;
+	const float StartTime = FMath::Max(Entry, MirrorEntry);
+	PlayNonCombatStop(bMirror, RunPlayRate, StartTime);
+	if (!Character->HasAuthority())
+	{
+		if (AWHCharacter* WHCharacter = Cast<AWHCharacter>(TryGetPawnOwner()))
+		{
+			WHCharacter->ServerPlayNonCombatStop(bMirror, RunPlayRate, StartTime);
+		}
+	}
+}
+
+void UWHAnimInstance::UpdateRunStart(float DeltaSeconds, float GroundSpeed)
+{
+	const FName MachineName = TEXT("NC_RunStartSM");
+	const FName StartState = TEXT("NCStart");
+	const int32 MachineIndex = GetStateMachineIndex(MachineName);
+	const FBakedAnimationStateMachine* Machine = GetStateMachineInstanceDesc(MachineName);
+	const bool bInRun = Machine && bOnGround && GetCurrentStateName(GetStateMachineIndex(TEXT("GroundStance"))) == TEXT("Run");
+	const bool bStarting = bInRun && GetCurrentStateName(MachineIndex) == StartState;
+
+	// 달리기에 들어가기 전 속도로 출발 모션을 쓸지 정하고, 출발 중에는 그대로 둔다
+	if (!bStarting)
+	{
+		bSkipRunStart = GroundSpeed > NonCombatRunStartMaxSpeed;
+		bRunStartDone = bSkipRunStart;
+		// 루프에서만 1. 출발 중에 달리기를 벗어나면(짧게 눌렀다 뗌) 빠지는 동안 그대로 둔다. 바로 1로 올리면 한 프레임에 허벅지가 바깥으로 튄다
+		if (bInRun)
+		{
+			RunKneeOutAlpha = 1.f;
+		}
+		return;
+	}
+
+	// 이번 프레임에 출발 모션 끝(= 루프 처음 자세)을 넘으면 루프로
+	const int32 StateIndex = Machine->FindStateIndex(StartState);
+	const float StartTime = GetRelevantAnimTime(MachineIndex, StateIndex);
+	bRunStartDone = bSkipRunStart || StartTime + DeltaSeconds * RunPlayRate >= GetRelevantAnimLength(MachineIndex, StateIndex);
+	RunKneeOutAlpha = bSkipRunStart ? 1.f : FMath::GetMappedRangeValueClamped(NonCombatRunStartKneeOutRange, FVector2D(0.f, 1.f), StartTime);
+}
+
+void UWHAnimInstance::PlayNonCombatStop(bool bMirror, float PlayRate, float StartTime)
+{
+	if (UAnimMontage* Montage = bMirror ? NonCombatStopMirrorMontage : NonCombatStopMontage)
+	{
+		Montage_Play(Montage, PlayRate, EMontagePlayReturnType::MontageLength, StartTime);
+	}
 }
 
 void UWHAnimInstance::UpdateStride(float DeltaSeconds, float GroundSpeed)
@@ -74,7 +199,7 @@ void UWHAnimInstance::UpdateStride(float DeltaSeconds, float GroundSpeed)
 	float TargetPlayRate = 1.f;
 	float TargetStride = 1.f;
 	// 달리기 루프 중에만 맞춘다. 정지·착지·몽타주는 원래 모션 그대로
-	const float AnimSpeed = bSprinting ? SprintAnimSpeed : RunAnimSpeed;
+	const float AnimSpeed = bCombat ? (bSprinting ? SprintAnimSpeed : RunAnimSpeed) : NonCombatRunAnimSpeed;
 	if (bOnGround && bHasAcceleration && !IsAnyMontagePlaying() && AnimSpeed > 0.f && GroundSpeed > KINDA_SMALL_NUMBER)
 	{
 		const float Ratio = GroundSpeed / AnimSpeed;
@@ -93,8 +218,14 @@ void UWHAnimInstance::UpdateFootIK(float DeltaSeconds, const ACharacter* Charact
 		return;
 	}
 
-	// 회피/스킬 몽타주는 발 위치가 모션에 정해져 있어 IK를 끈다
-	const bool bEnable = bOnGround && !IsAnyMontagePlaying();
+	// 회피/스킬 몽타주는 발 위치가 모션에 정해져 있어 IK를 끈다.
+	// 비전투 멈춤은 이동 모션이라 켜 둔다 (끄면 골반이 올라가고 무릎이 벌어졌다가 대기에서 다시 모인다)
+	bool bMontageBlocksIK = false;
+	for (const FAnimMontageInstance* Instance : MontageInstances)
+	{
+		bMontageBlocksIK |= Instance && Instance->Montage != NonCombatStopMontage && Instance->Montage != NonCombatStopMirrorMontage;
+	}
+	const bool bEnable = bOnGround && !bMontageBlocksIK;
 	FootIKAlpha = FMath::FInterpTo(FootIKAlpha, bEnable ? 1.f : 0.f, DeltaSeconds, FootIKAlphaInterpSpeed);
 
 	float LeftTarget = 0.f;
@@ -127,8 +258,11 @@ bool UWHAnimInstance::TraceFoot(const ACharacter* Character, FName FootBone, FNa
 		return false;
 	}
 
-	// 캡슐 바닥이 평지 높이. 발목의 수평 위치에서 위아래로 쏜다
-	const float GroundZ = Character->GetActorLocation().Z - Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	// 캡슐 바닥에서 바닥 간격(이동 컴포넌트가 띄워 두는 ~2cm)을 뺀 높이가 평지. 안 빼면 평지에서도 골반을 내려 무릎이 안쪽으로 모인다.
+	// 발목의 수평 위치에서 위아래로 쏜다
+	const FFindFloorResult& Floor = Character->GetCharacterMovement()->CurrentFloor;
+	const float GroundZ = Character->GetActorLocation().Z - Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()
+		- (Floor.bBlockingHit ? Floor.FloorDist : 0.f);
 	FHitResult Hit;
 	if (!TraceGround(Character, Mesh->GetSocketLocation(FootBone), GroundZ, Hit))
 	{

@@ -1,5 +1,6 @@
 #include "WHCharacter.h"
 #include "WHCharacterMovementComponent.h"
+#include "WHAnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -198,6 +199,13 @@ void AWHCharacter::PostInitializeComponents()
 		AbilitySystemComponent->RegisterGameplayTagEvent(
 			FGameplayTag::RequestGameplayTag(TEXT("State.AttackCancel.Skill"), false), EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &AWHCharacter::OnSkillCancelWindowTagChanged);
+		if (bHideWeaponOutOfCombat)
+		{
+			const FGameplayTag CombatTag = FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false);
+			AbilitySystemComponent->RegisterGameplayTagEvent(CombatTag, EGameplayTagEventType::NewOrRemoved)
+				.AddUObject(this, &AWHCharacter::OnCombatTagChanged);
+			OnCombatTagChanged(CombatTag, AbilitySystemComponent->GetTagCount(CombatTag));
+		}
 	}
 
 	for (const TPair<FName, float>& Morph : DefaultMorphTargets)
@@ -230,6 +238,19 @@ void AWHCharacter::ExitCombatState()
 	{
 		AbilitySystemComponent->SetLooseGameplayTagCount(
 			FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false), 0, EGameplayTagReplicationState::TagOnly);
+	}
+}
+
+void AWHCharacter::OnCombatTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	WeaponMeshComponent->SetVisibility(NewCount > 0);
+}
+
+void AWHCharacter::ServerPlayNonCombatStop_Implementation(bool bMirror, float PlayRate, float StartTime)
+{
+	if (UWHAnimInstance* AnimInstance = Cast<UWHAnimInstance>(GetMesh()->GetAnimInstance()))
+	{
+		AnimInstance->PlayNonCombatStop(bMirror, PlayRate, StartTime);
 	}
 }
 

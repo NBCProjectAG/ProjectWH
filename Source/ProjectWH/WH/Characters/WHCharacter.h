@@ -81,6 +81,10 @@ public:
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 
+	/** 본인 클라이언트가 고른 비전투 멈춤 몽타주를 서버도 같은 위치부터 튼다. 각자 고르면 루트 모션이 어긋나 위치 보정이 튄다 */
+	UFUNCTION(Server, Reliable)
+	void ServerPlayNonCombatStop(bool bMirror, float PlayRate, float StartTime);
+
 	/** 기본 공격을 누른 순간의 조준 방향(Yaw). 본인 클라이언트가 입력에서 정하고, 서버는 어빌리티가 받은 값으로 맞춘다 */
 	float GetAttackFacingYaw() const { return AttackFacingYaw; }
 	void SetAttackFacingYaw(float Yaw) { AttackFacingYaw = Yaw; }
@@ -243,6 +247,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Weapon")
 	TObjectPtr<UStaticMeshComponent> WeaponMeshComponent;
 
+	/** 전투 자세(State.Combat)가 아닐 때 무기를 숨긴다. 겉모습 전용이라 모든 머신에서 각자 적용한다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon")
+	bool bHideWeaponOutOfCombat = false;
+
 	/** Default Input Mapping Context for character control */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
 	TObjectPtr<UInputMappingContext> DefaultMappingContext;
@@ -388,6 +396,9 @@ private:
 	/** State.AttackCancel.Skill이 붙으면 선입력된 스킬을 발동한다 */
 	void OnSkillCancelWindowTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void ActivateBufferedSkill();
+
+	/** State.Combat이 붙으면 무기를 보이고, 떨어지면 숨긴다 (bHideWeaponOutOfCombat일 때만) */
+	void OnCombatTagChanged(const FGameplayTag Tag, int32 NewCount);
 
 	/** 기본 공격 중 스킬 캔슬 구간 전에 누른 스킬 (공격이 끝나면 버린다) */
 	TSubclassOf<UWHGameplayAbility> BufferedSkillClass;
