@@ -1,6 +1,7 @@
 ﻿// WHRelicComponent.cpp
 
 #include "WHRelicComponent.h"
+#include "WHRelicRuntimeComponent.h"
 
 #include "Net/UnrealNetwork.h"
 
@@ -32,14 +33,18 @@ void UWHRelicComponent::BeginPlay()
 
 	APlayerState* PlayerState =	Cast<APlayerState>(GetOwner());
 
-	if (!PlayerState || !PlayerState->HasAuthority())
+	if (!PlayerState)
 	{
 		return;
 	}
+	RuntimeEffects = NewObject<UWHRelicRuntimeComponent>(PlayerState);
+	RuntimeEffects->RegisterComponent();
 
 	PlayerState->OnPawnSet.AddUniqueDynamic(
 		this,
 		&ThisClass::HandlePawnSet);
+	RuntimeEffects->Synchronize(this);
+	if (!PlayerState->HasAuthority()) return;
 
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
@@ -54,6 +59,7 @@ void UWHRelicComponent::BeginPlay()
 void UWHRelicComponent::EndPlay(
 	const EEndPlayReason::Type EndPlayReason)
 {
+	if (RuntimeEffects) RuntimeEffects->ResetRuntime();
 	if (DeathPreventedListenerHandle.IsValid() && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		UGameplayMessageSubsystem::Get(this).UnregisterListener(	DeathPreventedListenerHandle);
@@ -577,6 +583,11 @@ void UWHRelicComponent::HandlePawnSet(
 	APawn* NewPawn,
 	APawn* OldPawn)
 {
+	if (RuntimeEffects)
+	{
+		RuntimeEffects->ResetRuntime();
+		RuntimeEffects->Synchronize(this);
+	}
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return;
@@ -663,6 +674,7 @@ void UWHRelicComponent::RefreshOwnedEffects()
 
 		ApplyOwnedEffectsForRelic(Entry, AbilitySystem);
 	}
+	if (RuntimeEffects) RuntimeEffects->Synchronize(this);
 }
 
 UAbilitySystemComponent*
@@ -725,6 +737,12 @@ void UWHRelicComponent::ApplyOwnedEffectsForRelic(
 
 	if (!ItemRow || !RelicFragment)
 	{
+		return;
+	}
+	if (ItemRow->RelicSettings.Runtime.bReplaceOwnedEffects)
+	{
+		// 이전 스킬 계수/행동 제한 GE를 함께 적용하지 않습니다.
+		ActiveEffectsByInstance.Add(Entry.InstanceId, TArray<FActiveGameplayEffectHandle>());
 		return;
 	}
 
@@ -905,6 +923,7 @@ void UWHRelicComponent::OnCharacterDeathPrevented(
 
 void UWHRelicComponent::OnRep_Relics()
 {
+	if (RuntimeEffects) RuntimeEffects->Synchronize(this);
 	OnRelicsChanged.Broadcast();
 }
 
