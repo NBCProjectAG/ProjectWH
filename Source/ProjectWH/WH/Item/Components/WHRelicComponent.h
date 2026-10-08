@@ -12,6 +12,7 @@ class APawn;
 class APlayerState;
 class UAbilitySystemComponent;
 class UWHItemRelicEffectFragment;
+class UWHRelicRuntimeComponent;
 struct FWHRunPlayerMessageStruct;
 
 	// 유물 한 개의 런타임 상태.
@@ -151,6 +152,9 @@ protected:
 		const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<UWHRelicRuntimeComponent> RuntimeEffects;
+
 	UPROPERTY(ReplicatedUsing = OnRep_Relics)
 	TArray<FWHRelicEntry> Relics;
 	
