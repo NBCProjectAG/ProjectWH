@@ -2,6 +2,18 @@
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Combat/WHCombatStatics.h"
 
+UWHConsumableLifeStealEffect::UWHConsumableLifeStealEffect()
+{
+	DurationPolicy = EGameplayEffectDurationType::HasDuration;
+	FSetByCallerFloat Duration;
+	Duration.DataTag = FGameplayTag::RequestGameplayTag(TEXT("Data.Item.Duration"));
+	DurationMagnitude = FGameplayEffectModifierMagnitude(Duration);
+	StackingType = EGameplayEffectStackingType::AggregateByTarget;
+	StackLimitCount = 1;
+	StackDurationRefreshPolicy = EGameplayEffectStackingDurationPolicy::RefreshOnSuccessfulApplication;
+	StackExpirationPolicy = EGameplayEffectStackingExpirationPolicy::ClearEntireStack;
+}
+
 void UWHRelicAuraDamageExecution::Execute_Implementation(const FGameplayEffectCustomExecutionParameters& Parameters,
 	FGameplayEffectCustomExecutionOutput& Output) const
 {

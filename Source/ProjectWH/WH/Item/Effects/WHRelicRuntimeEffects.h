@@ -5,6 +5,15 @@
 #include "GameplayEffectExecutionCalculation.h"
 #include "WHRelicRuntimeEffects.generated.h"
 
+// Time-limited consumable marker; healing is driven by confirmed damage events.
+UCLASS()
+class PROJECTWH_API UWHConsumableLifeStealEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+public:
+	UWHConsumableLifeStealEffect();
+};
+
 UCLASS()
 class PROJECTWH_API UWHRelicAuraDamageExecution : public UGameplayEffectExecutionCalculation
 {

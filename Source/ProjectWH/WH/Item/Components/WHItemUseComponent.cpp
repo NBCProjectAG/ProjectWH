@@ -19,6 +19,8 @@
 #include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Item/Components/WHRelicComponent.h"
+#include "WH/Item/Components/WHRelicRuntimeComponent.h"
+#include "WH/Item/Effects/WHRelicRuntimeEffects.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -200,6 +202,11 @@ void UWHItemUseComponent::UseItemOnServer(FGuid ItemInstanceId)
 			// Instant GE는 IsValid()가 아니라 이 함수로 적용 여부를 확인.
 		const bool bApplied = AppliedHandle.WasSuccessfullyApplied();
 		AppliedCount += bApplied ? 1 : 0;
+		if (bApplied && SpecHandle.Data->Def->IsA<UWHConsumableLifeStealEffect>())
+		{
+			if (UWHRelicRuntimeComponent* Runtime = PlayerController->PlayerState->FindComponentByClass<UWHRelicRuntimeComponent>())
+				Runtime->RefreshConsumableLifeSteal();
+		}
 
 		UE_LOG(LogTemp, Log,
 			TEXT("[WHItemUse] GE=%s Applied=%s"),
