@@ -207,11 +207,6 @@ void AWHCharacter::PostInitializeComponents()
 			OnCombatTagChanged(CombatTag, AbilitySystemComponent->GetTagCount(CombatTag));
 		}
 	}
-
-	for (const TPair<FName, float>& Morph : DefaultMorphTargets)
-	{
-		GetMesh()->SetMorphTarget(Morph.Key, Morph.Value);
-	}
 }
 
 bool AWHCharacter::IsAttacking() const
