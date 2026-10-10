@@ -1,5 +1,7 @@
 #include "WHRoomComponent.h"
 #include "WHRoomClearRule.h"
+#include "WHRoomMonsterSpawnerComponent.h"
+#include "WH/Interaction/WHRoomSpawnerChoice.h"
 #include "Components/BoxComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
@@ -67,6 +69,7 @@ void UWHRoomComponent::InitRoom(bool bInLockedRooms, const TArray<AActor*>& InMo
 	bLockedRooms = bInLockedRooms;
 	RoomState = EWHRoomStateType::Unvisited;
 	CompletionResult = EWHRoomCompletionResultType::None;
+	SelectedSpawnerNumber = 0;
 	Monsters.Reset();
 	for (AActor* Monster : InMonsters)
 	{
@@ -158,6 +161,74 @@ void UWHRoomComponent::RegisterRoomMonster(AActor* Monster)
 
 	Monsters.AddUnique(Monster);
 	AddRoomActor(Monster);
+}
+
+void UWHRoomComponent::RegisterSpawnerChoice(AWHRoomSpawnerChoice* Choice)
+{
+	if (GetOwner() && GetOwner()->HasAuthority() && IsValid(Choice))
+	{
+		SpawnerChoices.AddUnique(Choice);
+	}
+}
+
+bool UWHRoomComponent::HasPendingSpawnerChoice() const
+{
+	if (SelectedSpawnerNumber > 0)
+	{
+		return false;
+	}
+	for (const TWeakObjectPtr<AWHRoomSpawnerChoice>& Choice : SpawnerChoices)
+	{
+		if (Choice.IsValid())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UWHRoomComponent::TrySelectSpawnerGroup(int32 SpawnerNumber)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || RoomState != EWHRoomStateType::Active
+		|| SpawnerNumber <= 0 || SelectedSpawnerNumber != 0)
+	{
+		return false;
+	}
+
+	TArray<UWHRoomMonsterSpawnerComponent*> Spawners;
+	GetOwner()->GetComponents<UWHRoomMonsterSpawnerComponent>(Spawners);
+	TArray<UWHRoomMonsterSpawnerComponent*> MatchingSpawners;
+	for (UWHRoomMonsterSpawnerComponent* Spawner : Spawners)
+	{
+		if (IsValid(Spawner) && Spawner->GetSpawnerNumber() == SpawnerNumber)
+		{
+			MatchingSpawners.Add(Spawner);
+		}
+	}
+	if (MatchingSpawners.IsEmpty())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHRoom] %s has no spawner for choice number %d"),
+			*GetNameSafe(GetOwner()), SpawnerNumber);
+		return false;
+	}
+
+	if (!MatchingSpawners.ContainsByPredicate([](const UWHRoomMonsterSpawnerComponent* Spawner)
+	{
+		return Spawner->CanStartSpawning();
+	}))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHRoom] %s choice number %d has no usable spawner"),
+			*GetNameSafe(GetOwner()), SpawnerNumber);
+		return false;
+	}
+
+	SelectedSpawnerNumber = SpawnerNumber;
+	OnRoomSpawnerGroupSelected.Broadcast(this, SpawnerNumber);
+	for (UWHRoomMonsterSpawnerComponent* Spawner : MatchingSpawners)
+	{
+		Spawner->StartSpawning();
+	}
+	return true;
 }
 
 TArray<AActor*> UWHRoomComponent::GetRoomMonsters() const
