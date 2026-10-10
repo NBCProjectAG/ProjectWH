@@ -78,6 +78,17 @@ void AWHRoomCompletionButton::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AWHRoomCompletionButton::OnRep_CompletionResult()
 {
+	// BP에 저장된 컴포넌트 참조가 비어 있어도 실제 네이티브 컴포넌트가 남아 있을 수 있다.
+	if (!IsValid(InteractableComponent))
+	{
+		InteractableComponent = FindComponentByClass<UWHRoomCompletionInteractableComponent>();
+	}
+	if (!IsValid(InteractableComponent))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHRoomButton] %s has no completion interactable component"), *GetName());
+		return;
+	}
+
 	InteractableComponent->UpdateInteractionText(CompletionResult);
 }
 
