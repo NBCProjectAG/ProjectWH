@@ -61,6 +61,10 @@ void UWHRoomClearRule_KillAll::EndRule_Implementation()
 void UWHRoomClearRule_KillAll::CheckMonsters()
 {
 	UWHRoomComponent* Room = GetRoom();
+	if (Room->HasPendingSpawnerChoice())
+	{
+		return;
+	}
 	if (Room->GetLivingRoomMonsters().Num() > 0)
 	{
 		return;

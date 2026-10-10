@@ -51,7 +51,7 @@ void UWHRoomMonsterSpawnerComponent::HandleRoomStateChanged(UWHRoomComponent* Ro
 	}
 	if (Room->GetRoomState() == EWHRoomStateType::Active)
 	{
-		if (bSpawnOnRoomStart)
+		if (bSpawnOnRoomStart && SpawnerNumber == 0)
 		{
 			StartSpawning();
 		}
@@ -107,7 +107,7 @@ void UWHRoomMonsterSpawnerComponent::StartSpawning()
 	{
 		return;
 	}
-	if (!CanSpawn() || !MonsterSet || MonsterSet->Entries.IsEmpty() || GetEligibleZones().IsEmpty())
+	if (!CanStartSpawning())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[WHRoomSpawner] %s cannot start: room, MonsterSet, or Monster zones unavailable"), *GetName());
 		return;
@@ -122,6 +122,12 @@ void UWHRoomMonsterSpawnerComponent::StartSpawning()
 		GetWorld()->GetTimerManager().SetTimer(RepeatTimerHandle, this,
 			&UWHRoomMonsterSpawnerComponent::SpawnTimedWave, RepeatInterval, true);
 	}
+}
+
+bool UWHRoomMonsterSpawnerComponent::CanStartSpawning() const
+{
+	return !bHasStarted && CanSpawn() && MonsterSet && !MonsterSet->Entries.IsEmpty()
+		&& !GetEligibleZones().IsEmpty();
 }
 
 void UWHRoomMonsterSpawnerComponent::SpawnTimedWave()
