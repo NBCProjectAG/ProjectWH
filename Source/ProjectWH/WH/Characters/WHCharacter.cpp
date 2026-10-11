@@ -27,6 +27,7 @@
 #include "../AbilitySystem/Ability/WHAbility_HitReact.h"
 #include "../Combat/WHGhostTrail.h"
 #include "Kismet/GameplayStatics.h"
+#include "GameFramework/WorldSettings.h"
 #include "../AbilitySystem/Ability/WHTargetActor_FieldGrid.h"
 #include "ProjectWH.h"
 #include "../Input/WHInputUserSettings.h"
@@ -316,12 +317,8 @@ void AWHCharacter::ExitCombatState()
 
 void AWHCharacter::OnDashingTagChanged(const FGameplayTag Tag, int32 NewCount)
 {
-	// 전투 중 대쉬는 전투 행동으로 친다 (전투 밖에서 대쉬했다고 전투에 들어가진 않는다)
-	const FGameplayTag CombatTag = FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false);
-	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(CombatTag))
-	{
-		EnterCombatState();
-	}
+	// 대쉬는 지팡이를 든 자세로 만든 모션이라 대쉬하면 항상 전투 상태로 들어간다
+	EnterCombatState();
 }
 
 void AWHCharacter::OnCombatTagChanged(const FGameplayTag Tag, int32 NewCount)
@@ -1275,13 +1272,20 @@ void AWHCharacter::PlayDashCameraKick(float Duration)
 		return;
 	}
 
-	CameraFXLastTime = GetWorld()->GetTimeSeconds();
-	DashKickEndTime = CameraFXLastTime + Duration;
-	if (!GetWorldTimerManager().IsTimerActive(CameraFXTimerHandle))
+	DashKickEndTime = GetWorld()->GetTimeSeconds() + Duration;
+	StartCameraFX();
+}
+
+void AWHCharacter::StartCameraFX()
+{
+	if (bCameraFXActive)
 	{
-		BaseFieldOfView = FollowCamera->FieldOfView - DashFOVOffset;
-		GetWorldTimerManager().SetTimer(CameraFXTimerHandle, this, &AWHCharacter::TickCameraFX, 1.f / 60.f, true);
+		return;
 	}
+	bCameraFXActive = true;
+	CameraFXLastTime = GetWorld()->GetTimeSeconds();
+	BaseFieldOfView = FollowCamera->FieldOfView;
+	GetWorldTimerManager().SetTimerForNextTick(this, &AWHCharacter::TickCameraFX);
 }
 
 void AWHCharacter::TickCameraFX()
@@ -1293,7 +1297,6 @@ void AWHCharacter::TickCameraFX()
 	// 대쉬: 시야각은 빠르게 넓히고 천천히 되돌린다. 속도선·블러 세기도 같은 곡선을 따른다
 	const float TargetOffset = Now < DashKickEndTime ? DashFOVAdd : 0.f;
 	DashFOVOffset = FMath::FInterpTo(DashFOVOffset, TargetOffset, DeltaSeconds, TargetOffset > DashFOVOffset ? 25.f : 8.f);
-	FollowCamera->SetFieldOfView(BaseFieldOfView + DashFOVOffset);
 	const float DashAlpha = DashFOVAdd > 0.f ? FMath::Clamp(DashFOVOffset / DashFOVAdd, 0.f, 1.f) : 0.f;
 	if (DashSpeedMaterial)
 	{
@@ -1304,17 +1307,40 @@ void AWHCharacter::TickCameraFX()
 		}
 		DashSpeedMID->SetScalarParameterValue(TEXT("Intensity"), DashAlpha);
 	}
-
-	if (TargetOffset == 0.f && DashFOVOffset < 0.01f)
+	const bool bDashDone = TargetOffset == 0.f && DashFOVOffset < 0.01f;
+	if (bDashDone)
 	{
 		DashFOVOffset = 0.f;
-		FollowCamera->SetFieldOfView(BaseFieldOfView);
-		if (DashSpeedMID)
-		{
-			DashSpeedMID->SetScalarParameterValue(TEXT("Intensity"), 0.f);
-		}
-		GetWorldTimerManager().ClearTimer(CameraFXTimerHandle);
 	}
+
+	// 회피로 씹음: 실제 시간 기준(슬로우와 상관없이). 빠르게 줌인해 슬로우 동안 유지하고 풀리면 되돌린다
+	const float DodgeT = GetWorld()->GetRealTimeSeconds() - DodgeFXStartTime;
+	const float HoldEnd = DodgeSlowDuration;
+	constexpr float ZoomInTime = 0.06f;
+	constexpr float ZoomOutTime = 0.25f;
+	float ZoomAlpha = 0.f;
+	if (DodgeT < ZoomInTime)
+	{
+		ZoomAlpha = FMath::InterpEaseOut(0.f, 1.f, FMath::Max(DodgeT, 0.f) / ZoomInTime, 2.f);
+	}
+	else if (DodgeT < HoldEnd)
+	{
+		ZoomAlpha = 1.f;
+	}
+	else if (DodgeT < HoldEnd + ZoomOutTime)
+	{
+		ZoomAlpha = FMath::InterpEaseInOut(1.f, 0.f, (DodgeT - HoldEnd) / ZoomOutTime, 2.f);
+	}
+	const bool bDodgeDone = DodgeT >= HoldEnd + ZoomOutTime;
+
+	FollowCamera->SetFieldOfView(BaseFieldOfView + DashFOVOffset - DodgeZoomFOV * ZoomAlpha);
+
+	if (bDashDone && bDodgeDone)
+	{
+		bCameraFXActive = false;
+		return;
+	}
+	GetWorldTimerManager().SetTimerForNextTick(this, &AWHCharacter::TickCameraFX);
 }
 
 void AWHCharacter::OnDodgingTagChanged(const FGameplayTag Tag, int32 NewCount)
@@ -1334,20 +1360,70 @@ void AWHCharacter::OnDamageDodged()
 	bDodgeRewarded = true;
 
 	// 화면 전체 슬로우: 월드 시간 배율은 서버가 바꾸면 모든 클라이언트로 복제되어 이동 예측과 어긋나지 않는다
-	// (같은 방의 다른 플레이어 화면도 함께 느려진다). 타이머도 느려진 시간으로 흐르므로 실제 시간으로 맞춰 건다
-	UGameplayStatics::SetGlobalTimeDilation(this, DodgeSlowDilation);
-	GetWorldTimerManager().SetTimer(DodgeSlowTimerHandle, this, &AWHCharacter::EndDodgeSlow, DodgeSlowDuration * DodgeSlowDilation, false);
-	MulticastDamageDodged();
+	// (같은 방의 다른 플레이어 화면도 함께 느려진다)
+	DodgeSlowStartTime = GetWorld()->GetRealTimeSeconds();
+	TickDodgeSlow();
+
+	FName Element;
+	if (const AWHPlayerState* WHPS = GetPlayerState<AWHPlayerState>())
+	{
+		Element = WHPS->GetStartingElement();
+	}
+	MulticastDamageDodged(Element);
 }
 
-void AWHCharacter::MulticastDamageDodged_Implementation()
+void AWHCharacter::TickDodgeSlow()
 {
+	// 슬로우 → 원래 속도로 부드럽게
+	const float T = GetWorld()->GetRealTimeSeconds() - DodgeSlowStartTime;
+	const float SlowEnd = DodgeSlowDuration;
+	float Dilation = 1.f;
+	if (T < SlowEnd)
+	{
+		Dilation = DodgeSlowDilation;
+	}
+	else if (T < SlowEnd + DodgeSlowRecoverTime)
+	{
+		Dilation = FMath::InterpEaseInOut(DodgeSlowDilation, 1.f, (T - SlowEnd) / DodgeSlowRecoverTime, 2.f);
+	}
+
+	if (UGameplayStatics::GetGlobalTimeDilation(this) != Dilation)
+	{
+		UGameplayStatics::SetGlobalTimeDilation(this, Dilation);
+		if (AWorldSettings* WorldSettings = GetWorld()->GetWorldSettings())
+		{
+			// 짧게 바뀌는 값이라 다음 복제 주기를 기다리지 않고 바로 보낸다
+			WorldSettings->ForceNetUpdate();
+		}
+	}
+	if (Dilation < 1.f)
+	{
+		GetWorldTimerManager().SetTimerForNextTick(this, &AWHCharacter::TickDodgeSlow);
+	}
+}
+
+void AWHCharacter::MulticastDamageDodged_Implementation(FName Element)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
 	// 잔상은 보이기만 하는 효과라 서버에선 만들지 않는다
-	if (GetNetMode() != NM_DedicatedServer && DodgeGhostMaterial)
+	const FName GhostElement = DebugGhostElement.IsNone() ? Element : DebugGhostElement;
+	const TObjectPtr<UMaterialInterface>* ElementMaterial = DodgeGhostElementMaterials.Find(GhostElement);
+	ActiveGhostMaterial = ElementMaterial && *ElementMaterial ? ElementMaterial->Get() : DodgeGhostMaterial.Get();
+	if (ActiveGhostMaterial)
 	{
 		DodgeGhostEndTime = GetWorld()->GetTimeSeconds() + DodgeGhostDuration;
 		SpawnDodgeGhost();
 		GetWorldTimerManager().SetTimer(DodgeGhostTimerHandle, this, &AWHCharacter::SpawnDodgeGhost, DodgeGhostInterval, true);
+	}
+
+	if (IsLocallyControlled() && FollowCamera)
+	{
+		DodgeFXStartTime = GetWorld()->GetRealTimeSeconds();
+		StartCameraFX();
 	}
 }
 
@@ -1363,13 +1439,13 @@ void AWHCharacter::SpawnDodgeGhost()
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	if (AWHGhostTrail* Ghost = GetWorld()->SpawnActor<AWHGhostTrail>(AWHGhostTrail::StaticClass(), GetMesh()->GetComponentTransform(), SpawnParams))
 	{
-		Ghost->Init(GetMesh(), DodgeGhostMaterial, DodgeGhostLifetime, DodgeGhostOpacity);
+		Ghost->Init(GetMesh(), ActiveGhostMaterial, DodgeGhostLifetime, DodgeGhostOpacity);
 	}
 }
 
-void AWHCharacter::EndDodgeSlow()
+void AWHCharacter::Debug_GhostElement(const FString& ElementName)
 {
-	UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+	DebugGhostElement = ElementName.IsEmpty() ? NAME_None : FName(*ElementName);
 }
 
 void AWHCharacter::GrantInvulnerability(float Duration)

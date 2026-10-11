@@ -248,16 +248,31 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel")
 	TObjectPtr<UMaterialInterface> DashSpeedMaterial;
 
-	/** 회피로 공격을 씹었을 때 화면 전체(월드) 시간 배율과 지속 시간(실제 초) */
+	/** 회피로 공격을 씹은 순간: 슬로우(배율, 실제 초) → 원래 속도로 부드럽게 복귀(실제 초) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.05", ClampMax = "1.0"))
 	float DodgeSlowDilation = 0.3f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
 	float DodgeSlowDuration = 1.5f;
 
-	/** 회피로 공격을 씹었을 때 남는 잔상 (스칼라 Opacity를 받는 머티리얼) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
+	float DodgeSlowRecoverTime = 0.12f;
+
+	/** 회피로 씹은 순간 본인 화면에서 줄이는 시야각(도) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
+	float DodgeZoomFOV = 6.f;
+
+	/** 회피로 공격을 씹었을 때 남는 잔상 (스칼라 Opacity를 받는 머티리얼). 속성별 머티리얼이 없을 때 쓴다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel")
 	TObjectPtr<UMaterialInterface> DodgeGhostMaterial;
+
+	/** 속성(Fire, Ice, Cosmic ...)별 잔상 머티리얼 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel")
+	TMap<FName, TObjectPtr<UMaterialInterface>> DodgeGhostElementMaterials;
+
+	/** PIE 테스트: 이 화면에서만 잔상 속성을 바꾼다 (Debug_GhostElement Cosmic, 빈 값이면 해제) */
+	UFUNCTION(Exec, BlueprintCallable, Category = "WH|Debug")
+	void Debug_GhostElement(const FString& ElementName);
 
 	/** 잔상을 남기는 시간, 간격, 잔상 하나가 사라지는 시간(초), 처음 진하기(0~1) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
@@ -507,26 +522,38 @@ private:
 	void OnDodgingTagChanged(const FGameplayTag Tag, int32 NewCount);
 	bool bDodgeRewarded = false;
 
-	/** 회피로 씹은 순간의 잔상 (서버 제외 모든 머신) */
+	/** 회피로 씹은 순간의 잔상(서버 제외 모든 머신)과 본인 화면 줌인. Element = 회피한 플레이어의 속성 */
 	UFUNCTION(NetMulticast, Reliable)
-	void MulticastDamageDodged();
-	void EndDodgeSlow();
-	FTimerHandle DodgeSlowTimerHandle;
+	void MulticastDamageDodged(FName Element);
+
+	/** 서버: 실제 시간 기준으로 매 프레임 월드 시간 배율을 정한다 (보통 타이머는 느려진 시간으로 흘러 못 쓴다) */
+	void TickDodgeSlow();
+	float DodgeSlowStartTime = 0.f;
 
 	void SpawnDodgeGhost();
 	FTimerHandle DodgeGhostTimerHandle;
 	float DodgeGhostEndTime = 0.f;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> ActiveGhostMaterial;
+
+	FName DebugGhostElement;
+
 	void EndInvulnerability();
 	FTimerHandle InvulnerabilityTimerHandle;
 
-	/** 본인 화면 대쉬 연출(시야각·속도선). Tick은 근접 회전이 켜고 끄므로 따로 돈다 */
+	/**
+	 * 본인 화면 대쉬·회피 연출(시야각·속도선). Tick은 근접 회전이 켜고 끄므로 따로 돈다.
+	 * 회피 슬로우 중에도 매 프레임 돌도록 다음 틱 타이머를 이어 건다
+	 */
+	void StartCameraFX();
 	void TickCameraFX();
-	FTimerHandle CameraFXTimerHandle;
+	bool bCameraFXActive = false;
 	float BaseFieldOfView = 90.f;
 	float DashFOVOffset = 0.f;
 	float DashKickEndTime = -1.f;
 	float CameraFXLastTime = 0.f;
+	float DodgeFXStartTime = -100.f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> DashSpeedMID;
