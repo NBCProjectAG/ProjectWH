@@ -21,6 +21,10 @@ UWHAbility_Dash::UWHAbility_Dash()
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.HitReact"), false));
+
+	// 점프·낙하 중에는 대쉬하지 않는다
+	bBlockActivationWhileFalling = true;
 }
 
 FGameplayEventData UWHAbility_Dash::MakeActivationPayload(float DashYaw)
@@ -73,7 +77,7 @@ void UWHAbility_Dash::InputPressed(
 
 	// 1번째 대쉬의 End 구간에서만 다음 대쉬로 이어진다
 	const AWHCharacter* Character = GetWHCharacterFromActorInfo();
-	if (!Character || !IsActive() || Phase != EDashPhase::End || DashCount >= MaxDashCount)
+	if (!Character || !IsActive() || Phase != EDashPhase::End || DashCount >= MaxDashCount || Character->GetCharacterMovement()->IsFalling())
 	{
 		return;
 	}
@@ -107,6 +111,8 @@ void UWHAbility_Dash::StartDash(float DashYaw)
 	if (AWHCharacter* Character = GetWHCharacterFromActorInfo())
 	{
 		Character->SetActorRotation(FRotator(0.0f, DashYaw, 0.0f));
+		// 속도감: 본인 화면만 시야각을 살짝 넓힌다
+		Character->PlayDashCameraKick(DashDuration);
 	}
 
 	// 2번째 대쉬는 처음부터 다른 입력으로 끊을 수 있다

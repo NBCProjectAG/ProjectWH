@@ -32,7 +32,6 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Character);
 	bCombat = ASC && ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false));
-	StaffRunHeadFixAlpha = FMath::FInterpTo(StaffRunHeadFixAlpha, bCombat ? Speed : 0.f, DeltaSeconds, StaffRunHeadFixInterpSpeed);
 
 	bFalling = Movement->IsFalling();
 	bJumped = Character->JumpCurrentCount > 0;
@@ -88,7 +87,7 @@ void UWHAnimInstance::UpdateNonCombatStop(float DeltaSeconds, const ACharacter* 
 	}
 
 	// 다시 누른 순간에만 끊는다. 서버는 RPC가 입력 끊긴 이동보다 먼저 올 수 있어 가속 중이라는 것만으로 끊으면 안 된다
-	if (bJustPressed || bCombat)
+	if (bJustPressed)
 	{
 		for (UAnimMontage* Montage : { NonCombatStopMontage.Get(), NonCombatStopMirrorMontage.Get() })
 		{
@@ -199,7 +198,7 @@ void UWHAnimInstance::UpdateStride(float DeltaSeconds, float GroundSpeed)
 	float TargetPlayRate = 1.f;
 	float TargetStride = 1.f;
 	// 달리기 루프 중에만 맞춘다. 정지·착지·몽타주는 원래 모션 그대로
-	const float AnimSpeed = bCombat ? (bSprinting ? SprintAnimSpeed : RunAnimSpeed) : NonCombatRunAnimSpeed;
+	const float AnimSpeed = NonCombatRunAnimSpeed;
 	if (bOnGround && bHasAcceleration && !IsAnyMontagePlaying() && AnimSpeed > 0.f && GroundSpeed > KINDA_SMALL_NUMBER)
 	{
 		const float Ratio = GroundSpeed / AnimSpeed;

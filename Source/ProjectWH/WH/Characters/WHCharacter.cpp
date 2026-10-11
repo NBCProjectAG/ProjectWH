@@ -24,6 +24,9 @@
 #include "../AbilitySystem/Ability/WHGameplayAbility.h"
 #include "../AbilitySystem/Ability/WHAbility_BasicAttack.h"
 #include "../AbilitySystem/Ability/WHAbility_Dash.h"
+#include "../AbilitySystem/Ability/WHAbility_HitReact.h"
+#include "../Combat/WHGhostTrail.h"
+#include "Kismet/GameplayStatics.h"
 #include "../AbilitySystem/Ability/WHTargetActor_FieldGrid.h"
 #include "ProjectWH.h"
 #include "../Input/WHInputUserSettings.h"
@@ -138,6 +141,10 @@ void AWHCharacter::GiveStartupAbilities()
 	{
 		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Skill2AbilityClass, 1, INDEX_NONE, this));
 	}
+	if (HitReactAbilityClass)
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(HitReactAbilityClass, 1, INDEX_NONE, this));
+	}
 
 	// Grant generic startup abilities
 	for (const TSubclassOf<UWHGameplayAbility>& AbilityClass : StartupAbilities)
@@ -199,6 +206,12 @@ void AWHCharacter::PostInitializeComponents()
 		AbilitySystemComponent->RegisterGameplayTagEvent(
 			FGameplayTag::RequestGameplayTag(TEXT("State.AttackCancel.Skill"), false), EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &AWHCharacter::OnSkillCancelWindowTagChanged);
+		AbilitySystemComponent->RegisterGameplayTagEvent(
+			FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false), EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &AWHCharacter::OnDashingTagChanged);
+		AbilitySystemComponent->RegisterGameplayTagEvent(
+			FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false), EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &AWHCharacter::OnDodgingTagChanged);
 		if (bHideWeaponOutOfCombat)
 		{
 			const FGameplayTag CombatTag = FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false);
@@ -227,12 +240,87 @@ void AWHCharacter::EnterCombatState()
 	GetWorldTimerManager().SetTimer(CombatStateTimerHandle, this, &AWHCharacter::ExitCombatState, CombatStateDuration, false);
 }
 
+void AWHCharacter::ReactToHit(const FGameplayEffectContextHandle& Context, float DamageRatio)
+{
+	if (!HasAuthority() || bIsDead || !AbilitySystemComponent || !HitReactAbilityClass)
+	{
+		return;
+	}
+
+	// 대쉬·회피·끊기지 않는 공격 중엔 맞아도 동작을 이어 간다
+	FGameplayTagContainer IgnoreTags;
+	IgnoreTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
+	IgnoreTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.DashRecovery"), false));
+	IgnoreTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
+	IgnoreTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking.Locked"), false));
+	if (AbilitySystemComponent->HasAnyMatchingGameplayTags(IgnoreTags))
+	{
+		return;
+	}
+	if (IsAttacking() && FMath::FRand() >= HitReactAttackInterruptChance)
+	{
+		return;
+	}
+
+	EWHHitReactType Type;
+	if (GetCharacterMovement()->IsFalling())
+	{
+		Type = EWHHitReactType::Air;
+	}
+	else if (DamageRatio >= HeavyHitDamageRatio)
+	{
+		Type = EWHHitReactType::Heavy;
+	}
+	else
+	{
+		// 때린 쪽(투사체면 투사체, 아니면 공격한 액터)이 몸 기준 어느 방향에 있는지
+		const AActor* Source = Context.GetEffectCauser() ? Context.GetEffectCauser() : Context.GetOriginalInstigator();
+		const FHitResult* Hit = Context.GetHitResult();
+		const FVector SourceLocation = Source ? Source->GetActorLocation() : (Hit ? FVector(Hit->TraceStart) : GetActorLocation() + GetActorForwardVector());
+		const FVector ToSource = (SourceLocation - GetActorLocation()).GetSafeNormal2D();
+		const float Forward = FVector::DotProduct(ToSource, GetActorForwardVector());
+		const float Right = FVector::DotProduct(ToSource, GetActorRightVector());
+		if (FMath::Abs(Forward) >= FMath::Abs(Right))
+		{
+			Type = Forward >= 0.f ? EWHHitReactType::Front : EWHHitReactType::Back;
+		}
+		else
+		{
+			Type = Right >= 0.f ? EWHHitReactType::Right : EWHHitReactType::Left;
+		}
+	}
+
+	FGameplayEventData Payload;
+	Payload.EventTag = FGameplayTag::RequestGameplayTag(TEXT("Event.HitReact"), false);
+	Payload.EventMagnitude = static_cast<float>(Type);
+	Payload.Instigator = Context.GetOriginalInstigator();
+	AbilitySystemComponent->HandleGameplayEvent(Payload.EventTag, &Payload);
+}
+
 void AWHCharacter::ExitCombatState()
 {
+	// 전투 중 질주를 이어 가면 풀지 않는다. 질주가 끝난 뒤부터 다시 센다
+	const UWHCharacterMovementComponent* WHMove = Cast<UWHCharacterMovementComponent>(GetCharacterMovement());
+	if (WHMove && WHMove->IsSprinting())
+	{
+		GetWorldTimerManager().SetTimer(CombatStateTimerHandle, this, &AWHCharacter::ExitCombatState, CombatStateDuration, false);
+		return;
+	}
+
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->SetLooseGameplayTagCount(
 			FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false), 0, EGameplayTagReplicationState::TagOnly);
+	}
+}
+
+void AWHCharacter::OnDashingTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	// 전투 중 대쉬는 전투 행동으로 친다 (전투 밖에서 대쉬했다고 전투에 들어가진 않는다)
+	const FGameplayTag CombatTag = FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false);
+	if (AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(CombatTag))
+	{
+		EnterCombatState();
 	}
 }
 
@@ -501,9 +589,11 @@ void AWHCharacter::Input_Move(const FInputActionValue& Value)
 		return;
 	}
 
-	// 대쉬가 튀어나가는 동안은 대쉬로만 움직인다 (이동 입력이 속도·방향에 섞이지 않게)
-	const FGameplayTag DashingTag = FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false);
-	if (AbilitySystemComponent && DashingTag.IsValid() && AbilitySystemComponent->HasMatchingGameplayTag(DashingTag))
+	// 대쉬가 튀어나가는 동안은 대쉬로만 움직인다 (이동 입력이 속도·방향에 섞이지 않게). 피격 반응 중엔 움직이지 않는다
+	FGameplayTagContainer NoMoveTags;
+	NoMoveTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
+	NoMoveTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.HitReact"), false));
+	if (AbilitySystemComponent && AbilitySystemComponent->HasAnyMatchingGameplayTags(NoMoveTags))
 	{
 		return;
 	}
@@ -600,6 +690,12 @@ void AWHCharacter::ServerTryActivateAbilityByClass_Implementation(TSubclassOf<UW
 
 void AWHCharacter::Input_Dash()
 {
+	// 공중에서는 대쉬하지 않는다 (공격 후딜도 끊지 않는다)
+	if (GetCharacterMovement()->IsFalling())
+	{
+		return;
+	}
+
 	// 기본 공격 후딜이면 끊고 대쉬한다
 	CancelBasicAttackInWindow(TEXT("State.AttackRecovery"));
 
@@ -1169,5 +1265,132 @@ void AWHCharacter::InitAbilityActorInfo()
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	}
+}
+
+void AWHCharacter::PlayDashCameraKick(float Duration)
+{
+	if (!IsLocallyControlled() || !FollowCamera)
+	{
+		return;
+	}
+
+	CameraFXLastTime = GetWorld()->GetTimeSeconds();
+	DashKickEndTime = CameraFXLastTime + Duration;
+	if (!GetWorldTimerManager().IsTimerActive(CameraFXTimerHandle))
+	{
+		BaseFieldOfView = FollowCamera->FieldOfView - DashFOVOffset;
+		GetWorldTimerManager().SetTimer(CameraFXTimerHandle, this, &AWHCharacter::TickCameraFX, 1.f / 60.f, true);
+	}
+}
+
+void AWHCharacter::TickCameraFX()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float DeltaSeconds = Now - CameraFXLastTime;
+	CameraFXLastTime = Now;
+
+	// 대쉬: 시야각은 빠르게 넓히고 천천히 되돌린다. 속도선·블러 세기도 같은 곡선을 따른다
+	const float TargetOffset = Now < DashKickEndTime ? DashFOVAdd : 0.f;
+	DashFOVOffset = FMath::FInterpTo(DashFOVOffset, TargetOffset, DeltaSeconds, TargetOffset > DashFOVOffset ? 25.f : 8.f);
+	FollowCamera->SetFieldOfView(BaseFieldOfView + DashFOVOffset);
+	const float DashAlpha = DashFOVAdd > 0.f ? FMath::Clamp(DashFOVOffset / DashFOVAdd, 0.f, 1.f) : 0.f;
+	if (DashSpeedMaterial)
+	{
+		if (!DashSpeedMID)
+		{
+			DashSpeedMID = UMaterialInstanceDynamic::Create(DashSpeedMaterial, this);
+			FollowCamera->PostProcessSettings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, DashSpeedMID));
+		}
+		DashSpeedMID->SetScalarParameterValue(TEXT("Intensity"), DashAlpha);
+	}
+
+	if (TargetOffset == 0.f && DashFOVOffset < 0.01f)
+	{
+		DashFOVOffset = 0.f;
+		FollowCamera->SetFieldOfView(BaseFieldOfView);
+		if (DashSpeedMID)
+		{
+			DashSpeedMID->SetScalarParameterValue(TEXT("Intensity"), 0.f);
+		}
+		GetWorldTimerManager().ClearTimer(CameraFXTimerHandle);
+	}
+}
+
+void AWHCharacter::OnDodgingTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount > 0)
+	{
+		bDodgeRewarded = false;
+	}
+}
+
+void AWHCharacter::OnDamageDodged()
+{
+	if (!HasAuthority() || bDodgeRewarded)
+	{
+		return;
+	}
+	bDodgeRewarded = true;
+
+	// 화면 전체 슬로우: 월드 시간 배율은 서버가 바꾸면 모든 클라이언트로 복제되어 이동 예측과 어긋나지 않는다
+	// (같은 방의 다른 플레이어 화면도 함께 느려진다). 타이머도 느려진 시간으로 흐르므로 실제 시간으로 맞춰 건다
+	UGameplayStatics::SetGlobalTimeDilation(this, DodgeSlowDilation);
+	GetWorldTimerManager().SetTimer(DodgeSlowTimerHandle, this, &AWHCharacter::EndDodgeSlow, DodgeSlowDuration * DodgeSlowDilation, false);
+	MulticastDamageDodged();
+}
+
+void AWHCharacter::MulticastDamageDodged_Implementation()
+{
+	// 잔상은 보이기만 하는 효과라 서버에선 만들지 않는다
+	if (GetNetMode() != NM_DedicatedServer && DodgeGhostMaterial)
+	{
+		DodgeGhostEndTime = GetWorld()->GetTimeSeconds() + DodgeGhostDuration;
+		SpawnDodgeGhost();
+		GetWorldTimerManager().SetTimer(DodgeGhostTimerHandle, this, &AWHCharacter::SpawnDodgeGhost, DodgeGhostInterval, true);
+	}
+}
+
+void AWHCharacter::SpawnDodgeGhost()
+{
+	if (GetWorld()->GetTimeSeconds() > DodgeGhostEndTime)
+	{
+		GetWorldTimerManager().ClearTimer(DodgeGhostTimerHandle);
+		return;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AWHGhostTrail* Ghost = GetWorld()->SpawnActor<AWHGhostTrail>(AWHGhostTrail::StaticClass(), GetMesh()->GetComponentTransform(), SpawnParams))
+	{
+		Ghost->Init(GetMesh(), DodgeGhostMaterial, DodgeGhostLifetime, DodgeGhostOpacity);
+	}
+}
+
+void AWHCharacter::EndDodgeSlow()
+{
+	UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+}
+
+void AWHCharacter::GrantInvulnerability(float Duration)
+{
+	if (!HasAuthority() || !AbilitySystemComponent || Duration <= 0.f)
+	{
+		return;
+	}
+
+	// 회피 등 다른 무적과 개수로 겹치므로 이미 걸어 둔 게 있으면 시간만 늘린다
+	if (!GetWorldTimerManager().IsTimerActive(InvulnerabilityTimerHandle))
+	{
+		AbilitySystemComponent->AddLooseGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Invulnerable"), false));
+	}
+	GetWorldTimerManager().SetTimer(InvulnerabilityTimerHandle, this, &AWHCharacter::EndInvulnerability, Duration, false);
+}
+
+void AWHCharacter::EndInvulnerability()
+{
+	if (AbilitySystemComponent)
+	{
+		AbilitySystemComponent->RemoveLooseGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Invulnerable"), false));
 	}
 }

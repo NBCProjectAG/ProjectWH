@@ -46,15 +46,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
 	float StrideScale = 1.f;
 
-	/** 달리기 루프 애니메이션의 루트 이동 속도(cm/s) */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
-	float RunAnimSpeed = 309.f;
-
-	/** 질주 루프 애니메이션의 루트 이동 속도(cm/s) */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
-	float SprintAnimSpeed = 752.f;
-
-	/** 비전투(맨손) 달리기 루프의 루트 이동 속도(cm/s). 질주도 같은 루프를 빠르게 돌린다 */
+	/** 맨손 달리기 루프의 루트 이동 속도(cm/s). 전투·비전투, 달리기·질주 모두 같은 루프를 속도에 맞춰 돌린다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
 	float NonCombatRunAnimSpeed = 320.f;
 
@@ -116,13 +108,6 @@ public:
 	/** 전투 자세(State.Combat). 대기 WZ ↔ BM 전환 */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
 	bool bCombat = false;
-
-	/** 지팡이 팩 달리기는 고개를 숙이고 있어 ABP(PF_Neck/PF_Head)가 속도만큼 들어 올린다. 맨손(비전투) 모션엔 0 */
-	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
-	float StaffRunHeadFixAlpha = 0.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
-	float StaffRunHeadFixInterpSpeed = 6.f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
 	bool bFalling = false;
