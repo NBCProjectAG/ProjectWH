@@ -292,21 +292,30 @@ void AWHMonsterAIController::HandleTargetPerceptionUpdated(
 			return;
 		}
 		
-		// 플레이어 추적 중에는 동료 소음으로 조사하지 않음
+		// 추적 또는 조사 중에는 반복되는 동료 소음으로 목적지를 덮어쓰지 않음
 		if (const UBlackboardComponent* HearingBB =
 			GetBlackboardComponent())
 		{
 			const AActor* CurrentTarget = Cast<AActor>(
 				HearingBB->GetValueAsObject(WHMonsterBB::TargetActor));
 
-			if (IsValid(CurrentTarget))
+			if (IsValid(CurrentTarget)
+				|| HearingBB->GetValueAsBool(WHMonsterBB::HasInvestigateLocation))
 			{
 				return;
 			}
 		}
 
-		// 소음 발생 위치 저장
+		// 전투 중인 동료가 알려 준 적 위치를 조사한다. 직접 발견 전에는
+		// TargetActor를 지정하지 않아 벽 너머의 적을 곧바로 공격하지 않는다.
 		LastHeardLocation = Stimulus.StimulusLocation;
+		const AWHMonsterAIController* SourceAI =
+			Cast<AWHMonsterAIController>(SourceMonster->GetController());
+		AActor* ReportedTarget = SourceAI ? SourceAI->GetCombatTarget() : nullptr;
+		if (!SourceMonster->IsDead() && IsValidCombatTarget(ReportedTarget))
+		{
+			LastHeardLocation = ReportedTarget->GetActorLocation();
+		}
 		bHasHeardLocation = true;
 		
 		// BT가 읽을 조사 위치 기록
@@ -923,7 +932,7 @@ bool AWHMonsterAIController::TryStartSupport(
 		return false;
 	}
 
-	LastSupportLocation = Ally->GetActorLocation();
+	LastSupportLocation = AllyAI->GetCombatTarget()->GetActorLocation();
 	SupportStartTime = World->GetTimeSeconds();
 
 	// 지원받아 합류한 몬스터는 요청을 재전파하지 않음
@@ -1005,13 +1014,26 @@ void AWHMonsterAIController::UpdateSupport()
 		return;
 	}
 
-	LastSupportLocation = Ally->GetActorLocation();
-
 	const AWHMonsterAIController* AllyAI =
 		Cast<AWHMonsterAIController>(Ally->GetController());
+	AActor* AllyTarget = AllyAI ? AllyAI->GetCombatTarget() : nullptr;
 
 	// 동료도 플레이어를 놓쳤다면 지원 종료
-	if (!AllyAI || !IsValid(AllyAI->GetCombatTarget()))
+	if (!IsValidCombatTarget(AllyTarget))
+	{
+		FinishSupport();
+		return;
+	}
+
+	LastSupportLocation = AllyTarget->GetActorLocation();
+
+	// 제자리에서 사격하는 동료 곁에 계속 머무르지 않도록 합류 후
+	// 적의 마지막 전달 위치를 조사한다. 이동이 막혀도 지원을 무한 유지하지 않는다.
+	const bool bReachedAlly = FVector::DistSquared(
+		Monster->GetActorLocation(), Ally->GetActorLocation()) <= FMath::Square(300.f);
+	const bool bSupportTimedOut = GetWorld()
+		&& GetWorld()->GetTimeSeconds() - SupportStartTime >= 8.0;
+	if (bReachedAlly || bSupportTimedOut)
 	{
 		FinishSupport();
 	}

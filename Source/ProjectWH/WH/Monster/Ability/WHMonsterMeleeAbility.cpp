@@ -4,6 +4,7 @@
 #include "WHMonsterMeleeAbility.h"
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -152,7 +153,7 @@ void UWHMonsterMeleeAbility::ActivateAbility(
     // 몽타주 재생 전에 타격 이벤트부터 대기
     UAbilityTask_WaitGameplayEvent* HitTask =
         UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(
-            this, HitEventTag, nullptr, true, true);
+            this, HitEventTag, nullptr, false, true);
 
     if (!HitTask)
     {
@@ -223,6 +224,39 @@ void UWHMonsterMeleeAbility::ActivateAbility(
             &UWHMonsterMeleeAbility::UpdateAttackRotation,
             0.016f,
             true);
+    }
+
+    // Pelvis-rooted clips keep their body motion in the pose. An opt-in curve
+    // supplies the horizontal travel removed from that pose to CharacterMovement.
+    // Other attacks have no curve and retain their existing behavior.
+    const UAnimMontage* TravelMontage = ActiveAttackPattern.Montage.Get();
+    if (!TravelMontage->SlotAnimTracks.IsEmpty()
+        && !TravelMontage->SlotAnimTracks[0].AnimTrack.AnimSegments.IsEmpty())
+    {
+        float SequenceTime = 0.f;
+        const UAnimSequenceBase* Sequence =
+            TravelMontage->SlotAnimTracks[0].AnimTrack.AnimSegments[0]
+                .GetAnimationData(0.f, SequenceTime);
+        const FName TravelCurve(TEXT("WH_MeleeTravelDistance"));
+        if (Sequence && Sequence->HasCurveData(TravelCurve))
+        {
+            const float Distance = Sequence->EvaluateCurveData(
+                TravelCurve, FAnimExtractContext(static_cast<double>(SequenceTime)));
+            const float Duration = TravelMontage->GetPlayLength()
+                / FMath::Max(0.1f, ActiveAttackPattern.PlayRate);
+            if (FMath::IsFinite(Distance) && !FMath::IsNearlyZero(Distance)
+                && Duration > KINDA_SMALL_NUMBER)
+            {
+                if (MonsterAI) { MonsterAI->StopMovement(); }
+                UAbilityTask_ApplyRootMotionConstantForce* TravelTask =
+                    UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
+                        this, TEXT("MeleeTravel"), Monster->GetActorForwardVector(),
+                        Distance / Duration, Duration, false, nullptr,
+                        ERootMotionFinishVelocityMode::SetVelocity, FVector::ZeroVector,
+                        0.f, true);
+                if (TravelTask) { TravelTask->ReadyForActivation(); }
+            }
+        }
     }
 
     HitTask->ReadyForActivation();
@@ -326,8 +360,7 @@ void UWHMonsterMeleeAbility::OnMeleeHitEvent(
     FGameplayEventData Payload)
 {
     // 종료된 공격과 중복 타격 방지
-    if (!IsActive() || bHitProcessed
-        || Payload.EventTag != HitEventTag)
+    if (!IsActive() || Payload.EventTag != HitEventTag)
     {
         return;
     }
@@ -348,9 +381,6 @@ void UWHMonsterMeleeAbility::OnMeleeHitEvent(
     {
         return;
     }
-
-    // 빗나가도 이번 공격의 판정은 소모
-    bHitProcessed = true;
 
     const FVector Start = Monster->GetActorLocation();
     const FVector End = Start
@@ -597,7 +627,7 @@ bool UWHMonsterMeleeAbility::CanStartMeleeAttack(
         // 가능한 패턴이 하나라도 있으면 공격 가능
         for (const FWHMonsterMeleePattern& Pattern : AttackPatterns)
         {
-            if (IsValid(Pattern.Montage.Get())
+            if (Pattern.SelectionWeight > 0.f && IsValid(Pattern.Montage.Get())
                 && CanStartMeleeAttackWithDistance(
                     Monster, Target, Pattern.StartDistance))
             {
@@ -654,16 +684,18 @@ bool UWHMonsterMeleeAbility::SelectAttackPattern(
     }
 
     TArray<int32> Candidates;
+    float TotalWeight = 0.f;
 
     for (int32 Index = 0; Index < AttackPatterns.Num(); ++Index)
     {
         const FWHMonsterMeleePattern& Pattern = AttackPatterns[Index];
 
-        if (IsValid(Pattern.Montage.Get())
+        if (Pattern.SelectionWeight > 0.f && IsValid(Pattern.Montage.Get())
             && CanStartMeleeAttackWithDistance(
                 Monster, Target, Pattern.StartDistance))
         {
             Candidates.Add(Index);
+            TotalWeight += Pattern.SelectionWeight;
         }
     }
 
@@ -672,9 +704,19 @@ bool UWHMonsterMeleeAbility::SelectAttackPattern(
         return false;
     }
 
-    // 현재 거리에서 가능한 패턴 중 무작위 선택
-    const int32 Choice = FMath::RandRange(0, Candidates.Num() - 1);
-    ActiveAttackPattern = AttackPatterns[Candidates[Choice]];
+    // 유효한 후보만 정규화하므로 거리 밖 패턴이 뽑혀 공격이 실패하지 않는다.
+    float Roll = FMath::FRand() * TotalWeight;
+    int32 SelectedIndex = Candidates.Last();
+    for (const int32 Index : Candidates)
+    {
+        Roll -= AttackPatterns[Index].SelectionWeight;
+        if (Roll < 0.f)
+        {
+            SelectedIndex = Index;
+            break;
+        }
+    }
+    ActiveAttackPattern = AttackPatterns[SelectedIndex];
     return true;
 }
 
