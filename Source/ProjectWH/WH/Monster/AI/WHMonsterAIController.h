@@ -125,7 +125,7 @@ protected:
 	// 이번 교전에서 지원 알림을 처리했는지
 	bool bSupportAlertHandled = false;
 
-	// 지원 종료 후 조사할 동료의 마지막 위치
+	// 지원 종료 후 조사할, 동료가 마지막으로 전달한 적 위치
 	FVector LastSupportLocation = FVector::ZeroVector;
 
 	// 지원 시작 시간

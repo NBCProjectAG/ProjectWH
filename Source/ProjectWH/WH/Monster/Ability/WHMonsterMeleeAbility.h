@@ -21,6 +21,10 @@ struct FWHMonsterMeleePattern
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     FName PatternName = NAME_None;
 
+    // 현재 거리에서 실행 가능한 패턴끼리 상대 가중치로 선택한다. 0은 비활성화.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, meta = (ClampMin = "0.0"))
+    float SelectionWeight = 1.f;
+
     // 공격 모션
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
     TObjectPtr<UAnimMontage> Montage = nullptr;
