@@ -22,6 +22,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner")
 	bool bSpawnOnRoomStart = true;
 
+	/** 0: no choice group. Positive numbers are started together by a matching room choice object. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner", meta = (ClampMin = "0"))
+	int32 SpawnerNumber = 0;
+
 	/** Weighted monster classes. Every entry must derive from AWHMonsterCharacterBase. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner")
 	TObjectPtr<UDungeonContentSet> MonsterSet;
@@ -68,6 +72,9 @@ public:
 	/** Server: stop future waves. Already spawned monsters remain registered with their room. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Spawner")
 	void StopSpawning();
+
+	int32 GetSpawnerNumber() const { return SpawnerNumber; }
+	bool CanStartSpawning() const;
 
 	/** True while this spawner has another scheduled wave. Used by Kill All Monsters. */
 	bool HasPendingWaves() const { return bSpawning; }

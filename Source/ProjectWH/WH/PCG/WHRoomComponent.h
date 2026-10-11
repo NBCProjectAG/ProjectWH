@@ -10,6 +10,7 @@ class APlayerState;
 class UPrimitiveComponent;
 class UWHRoomClearRule;
 class UWHRoomComponent;
+class AWHRoomSpawnerChoice;
 
 /** 방 종류. 함정/상인/상자 방도 전부 Normal (상인·상자는 방 안에 스폰되는 액터일 뿐) */
 UENUM(BlueprintType)
@@ -71,6 +72,7 @@ struct PROJECTWH_API FWHRoomMessageStruct
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomStateChanged, UWHRoomComponent* /*Room*/);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FWHOnRoomSpawnerGroupSelected, UWHRoomComponent* /*Room*/, int32 /*SpawnerNumber*/);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FWHOnRoomCompleted, UWHRoomComponent*, Room, EWHRoomCompletionResultType, Result);
 
 /**
@@ -112,6 +114,15 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room")
 	void RegisterRoomMonster(AActor* Monster);
 
+	/** Server: register a child choice actor so Kill All waits until a choice is made. */
+	void RegisterSpawnerChoice(AWHRoomSpawnerChoice* Choice);
+
+	/** Server: select once and start every matching spawner on this room. */
+	bool TrySelectSpawnerGroup(int32 SpawnerNumber);
+
+	bool HasPendingSpawnerChoice() const;
+	int32 GetSelectedSpawnerNumber() const { return SelectedSpawnerNumber; }
+
 	/** 서버: 살아 있는 방 소속 몬스터만 보상/처치 기록 없이 제거한 뒤 방을 클리어한다. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room")
 	void ClearRoomAndDespawnMonsters();
@@ -137,6 +148,7 @@ public:
 
 	/** 서버: 방 상태가 바뀔 때 (방 진행이 문을 연다) */
 	FWHOnRoomStateChanged OnRoomStateChanged;
+	FWHOnRoomSpawnerGroupSelected OnRoomSpawnerGroupSelected;
 
 	/** 서버 전용. 방 BP의 보상 기믹은 Result == Success일 때만 보상을 지급한다. */
 	UPROPERTY(BlueprintAssignable, Category = "WH|Room")
@@ -170,4 +182,6 @@ private:
 	EWHRoomCompletionResultType CompletionResult = EWHRoomCompletionResultType::None;
 	TArray<TWeakObjectPtr<AActor>> Monsters;
 	TArray<TWeakObjectPtr<AActor>> RoomActors;
+	TArray<TWeakObjectPtr<AWHRoomSpawnerChoice>> SpawnerChoices;
+	int32 SelectedSpawnerNumber = 0;
 };

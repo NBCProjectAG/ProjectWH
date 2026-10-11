@@ -17,9 +17,11 @@ class UWHCharacterAttributeSet;
 class UWHGameplayAbility;
 class UGameplayAbility;
 class UWHAugmentComponent;
+struct FGameplayEffectContextHandle;
 class UWHInteractionComponent;
 class AWHTargetActor_FieldGrid;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 
 UCLASS()
 class PROJECTWH_API AWHCharacter : public ACharacter, public IAbilitySystemInterface
@@ -75,11 +77,33 @@ public:
 	/** 서버: 공격·스킬·피격 시 State.Combat을 붙이고 해제 타이머를 처음부터 다시 센다 (애니메이션 전투 자세) */
 	void EnterCombatState();
 
+	/**
+	 * 서버: 맞았을 때 피격 반응을 정해 Event.HitReact로 튼다. 대쉬·회피·끊기지 않는 공격(Locked) 중엔 무시하고,
+	 * 공격 중엔 HitReactAttackInterruptChance 확률로만 끊는다. DamageRatio = 이번 피해 / 최대 체력
+	 */
+	void ReactToHit(const FGameplayEffectContextHandle& Context, float DamageRatio);
+
+	/** 본인 클라이언트: 대쉬 동안 시야각을 살짝 넓혔다가 끝나면 되돌린다 (속도감) */
+	void PlayDashCameraKick(float Duration);
+
+	/**
+	 * 서버: 회피 중 들어온 피해를 막았을 때 (UWHCharacterAttributeSet::PreGameplayEffectExecute). 회피 한 번에 한 번만,
+	 * 화면 전체(월드 시간)를 DodgeSlowDuration 동안 느리게 하고 잔상을 남긴다.
+	 */
+	void OnDamageDodged();
+
+	/** 서버: Duration 동안 무적 (피격 반응 직후 연속 피격 방지) */
+	void GrantInvulnerability(float Duration);
+
 	/** 높은 착지 중(이동 불가). 애니메이션이 착지 모션을 끝까지 유지하는 데 사용 */
 	bool IsHeavyLanding() const { return GetWorldTimerManager().IsTimerActive(HeavyLandTimerHandle); }
 
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
+
+	/** 본인 클라이언트가 고른 비전투 멈춤 몽타주를 서버도 같은 위치부터 튼다. 각자 고르면 루트 모션이 어긋나 위치 보정이 튄다 */
+	UFUNCTION(Server, Reliable)
+	void ServerPlayNonCombatStop(bool bMirror, float PlayRate, float StartTime);
 
 	/** 기본 공격을 누른 순간의 조준 방향(Yaw). 본인 클라이언트가 입력에서 정하고, 서버는 어빌리티가 받은 값으로 맞춘다 */
 	float GetAttackFacingYaw() const { return AttackFacingYaw; }
@@ -216,6 +240,61 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Attack", meta = (ClampMin = "0.0"))
 	float CombatStateDuration = 3.0f;
 
+	/** 대쉬 중 더하는 시야각(도) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
+	float DashFOVAdd = 8.f;
+
+	/** 대쉬 중 화면 가장자리 속도선·방사형 블러 (포스트 프로세스 머티리얼, 스칼라 Intensity 0~1) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel")
+	TObjectPtr<UMaterialInterface> DashSpeedMaterial;
+
+	/** 회피로 공격을 씹은 순간: 슬로우(배율, 실제 초) → 원래 속도로 부드럽게 복귀(실제 초) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float DodgeSlowDilation = 0.3f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
+	float DodgeSlowDuration = 1.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
+	float DodgeSlowRecoverTime = 0.12f;
+
+	/** 회피로 씹은 순간 본인 화면에서 줄이는 시야각(도) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
+	float DodgeZoomFOV = 6.f;
+
+	/** 회피로 공격을 씹었을 때 남는 잔상 (스칼라 Opacity를 받는 머티리얼). 속성별 머티리얼이 없을 때 쓴다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel")
+	TObjectPtr<UMaterialInterface> DodgeGhostMaterial;
+
+	/** 속성(Fire, Ice, Cosmic ...)별 잔상 머티리얼 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel")
+	TMap<FName, TObjectPtr<UMaterialInterface>> DodgeGhostElementMaterials;
+
+	/** PIE 테스트: 이 화면에서만 잔상 속성을 바꾼다 (Debug_GhostElement Cosmic, 빈 값이면 해제) */
+	UFUNCTION(Exec, BlueprintCallable, Category = "WH|Debug")
+	void Debug_GhostElement(const FString& ElementName);
+
+	/** 잔상을 남기는 시간, 간격, 잔상 하나가 사라지는 시간(초), 처음 진하기(0~1) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
+	float DodgeGhostDuration = 0.4f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.01"))
+	float DodgeGhostInterval = 0.05f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.01"))
+	float DodgeGhostLifetime = 0.35f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DodgeGhostOpacity = 0.35f;
+
+	/** 공격 중에 맞았을 때 공격을 끊고 피격 반응을 할 확률 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|HitReact", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HitReactAttackInterruptChance = 0.5f;
+
+	/** 한 번에 최대 체력의 이 비율 이상 잃으면 강한 피격 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|HitReact", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HeavyHitDamageRatio = 0.2f;
+
 	/** 이 시간(초) 이상 떨어진 뒤 착지하면 높은 착지. ABP 착지 선택 기준(LastFallTime)과 같은 값 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump", meta = (ClampMin = "0.0"))
 	float HeavyLandFallTime = 2.2f;
@@ -239,6 +318,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Weapon")
 	TObjectPtr<UStaticMeshComponent> WeaponMeshComponent;
 
+	/** 전투 자세(State.Combat)가 아닐 때 무기를 숨긴다. 겉모습 전용이라 모든 머신에서 각자 적용한다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon")
+	bool bHideWeaponOutOfCombat = false;
+
 	/** Default Input Mapping Context for character control */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
 	TObjectPtr<UInputMappingContext> DefaultMappingContext;
@@ -252,6 +335,20 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
 	TObjectPtr<UInputAction> IA_Look;
+
+	/** 마우스 휠 카메라 줌 (Axis1D, 휠 위 = +1) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
+	TObjectPtr<UInputAction> IA_Zoom;
+
+	/** 휠 한 칸에 바뀌는 카메라 거리 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Camera", meta = (ClampMin = "1.0"))
+	float ZoomStep = 30.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Camera", meta = (ClampMin = "0.0"))
+	float MinZoomDistance = 60.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Camera", meta = (ClampMin = "0.0"))
+	float MaxZoomDistance = 600.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
 	TObjectPtr<UInputAction> IA_Jump;
@@ -322,6 +419,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
 	TSubclassOf<UWHGameplayAbility> Skill2AbilityClass;
 
+	/** 피격 반응 (Event.HitReact로 서버가 발동) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")
+	TSubclassOf<UWHGameplayAbility> HitReactAbilityClass;
+
 	/** Grants startup abilities to the AbilitySystemComponent on server */
 	virtual void GiveStartupAbilities();
 
@@ -335,9 +436,11 @@ protected:
 	/** Input Handlers */
 	virtual void Input_Move(const FInputActionValue& Value);
 	virtual void Input_Look(const FInputActionValue& Value);
+	void Input_Zoom(const FInputActionValue& Value);
 	virtual void Input_Dash();
 	void Input_Jump();
-	void CancelDashRecovery();
+	/** 대쉬 착지 구간이면 대쉬를 끊고 true */
+	bool CancelDashRecovery();
 	/** 기본 공격이 캔슬 구간(WindowTag: State.AttackRecovery / State.AttackCancel.Skill)이면 끊는다. 더는 공격 중이 아니면 true */
 	bool CancelBasicAttackInWindow(const TCHAR* WindowTag);
 	/** 기본 공격 중이면 스킬 캔슬 구간부터 끊고 발동한다. 그 전에 누른 스킬은 구간이 열릴 때 발동한다 */
@@ -368,6 +471,12 @@ private:
 	/** State.AttackCancel.Skill이 붙으면 선입력된 스킬을 발동한다 */
 	void OnSkillCancelWindowTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void ActivateBufferedSkill();
+
+	/** 전투 중 대쉬가 시작되면 전투 상태 시간을 다시 센다 (서버) */
+	void OnDashingTagChanged(const FGameplayTag Tag, int32 NewCount);
+
+	/** State.Combat이 붙으면 무기를 보이고, 떨어지면 숨긴다 (bHideWeaponOutOfCombat일 때만) */
+	void OnCombatTagChanged(const FGameplayTag Tag, int32 NewCount);
 
 	/** 기본 공격 중 스킬 캔슬 구간 전에 누른 스킬 (공격이 끝나면 버린다) */
 	TSubclassOf<UWHGameplayAbility> BufferedSkillClass;
@@ -408,4 +517,44 @@ private:
 	FTimerHandle DissolveTimerHandle;
 	float DissolveStartTime = 0.0f;
 	bool bDissolveAppearing = false;
+
+	/** 회피가 새로 시작되면 "이번 회피로 씹었다" 연출을 다시 받을 수 있다 (서버) */
+	void OnDodgingTagChanged(const FGameplayTag Tag, int32 NewCount);
+	bool bDodgeRewarded = false;
+
+	/** 회피로 씹은 순간의 잔상(서버 제외 모든 머신)과 본인 화면 줌인. Element = 회피한 플레이어의 속성 */
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastDamageDodged(FName Element);
+
+	/** 서버: 실제 시간 기준으로 매 프레임 월드 시간 배율을 정한다 (보통 타이머는 느려진 시간으로 흘러 못 쓴다) */
+	void TickDodgeSlow();
+	float DodgeSlowStartTime = 0.f;
+
+	void SpawnDodgeGhost();
+	FTimerHandle DodgeGhostTimerHandle;
+	float DodgeGhostEndTime = 0.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> ActiveGhostMaterial;
+
+	FName DebugGhostElement;
+
+	void EndInvulnerability();
+	FTimerHandle InvulnerabilityTimerHandle;
+
+	/**
+	 * 본인 화면 대쉬·회피 연출(시야각·속도선). Tick은 근접 회전이 켜고 끄므로 따로 돈다.
+	 * 회피 슬로우 중에도 매 프레임 돌도록 다음 틱 타이머를 이어 건다
+	 */
+	void StartCameraFX();
+	void TickCameraFX();
+	bool bCameraFXActive = false;
+	float BaseFieldOfView = 90.f;
+	float DashFOVOffset = 0.f;
+	float DashKickEndTime = -1.f;
+	float CameraFXLastTime = 0.f;
+	float DodgeFXStartTime = -100.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> DashSpeedMID;
 };

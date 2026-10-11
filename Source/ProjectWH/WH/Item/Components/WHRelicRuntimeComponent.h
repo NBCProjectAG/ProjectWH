@@ -33,6 +33,7 @@ struct FWHRuntimeDamageEvent
 	TWeakObjectPtr<AActor> Target;
 	float Damage = 0.f;
 	bool bKilled = false;
+	float ConsumableLifeStealPercent = 0.f;
 };
 
 // PlayerState의 기존 유물 컴포넌트가 생성합니다. 전투/AI/캐릭터 담당 파일은 수정하지 않습니다.
@@ -44,11 +45,13 @@ public:
 	UWHRelicRuntimeComponent();
 	void Synchronize(UWHRelicComponent* RelicOwner);
 	void ResetRuntime();
+	void RefreshConsumableLifeSteal();
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
 	friend class FWHRelicRuntimeGameplayTest;
+	friend class FWHConsumableLifeStealRuntimeTest;
 	TWeakObjectPtr<UWHRelicComponent> ParentRelics;
 	TWeakObjectPtr<UAbilitySystemComponent> OwnerASC;
 	TArray<FWHRuntimeRelicState> States;
@@ -71,6 +74,8 @@ private:
 	void OnActorSpawned(AActor* Actor);
 	void OnMonsterHealthChanged(const FOnAttributeChangeData& Data, TWeakObjectPtr<AActor> Target);
 	void ProcessDamageEvents();
+	float GetConsumableLifeStealPercent() const;
+	void UpdateDamageMonitoring();
 	void UpdateOwnedModifiers();
 	void UpdateAuras();
 	void UpdateDashContacts();

@@ -84,6 +84,7 @@ protected:
 		const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	friend class FWHEquipmentTwoStatRuntimeTest;
 	UPROPERTY(Transient)
 	TObjectPtr<UGridInventoryComponent> Inventory;
 

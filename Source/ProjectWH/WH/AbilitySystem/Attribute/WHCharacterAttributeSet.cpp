@@ -167,6 +167,17 @@ bool UWHCharacterAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallba
 {
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
 	{
+		// 회피 중엔 들어오는 피해를 막고, 회피로 씹었다는 연출(슬로우·잔상)을 띄운다
+		const FGameplayTag DodgingTag = FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false);
+		if (Data.EvaluatedData.Magnitude < 0.f && Data.Target.HasMatchingGameplayTag(DodgingTag))
+		{
+			AActor* AvatarActor = Data.Target.AbilityActorInfo.IsValid() ? Data.Target.AbilityActorInfo->AvatarActor.Get() : nullptr;
+			if (AWHCharacter* Character = Cast<AWHCharacter>(AvatarActor))
+			{
+				Character->OnDamageDodged();
+			}
+			return false;
+		}
 		HealthBeforeExecute = GetHealth();
 	}
 	return Super::PreGameplayEffectExecute(Data);
@@ -242,6 +253,10 @@ void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMo
 		if (Character && GetHealth() < HealthBeforeExecute)
 		{
 			Character->EnterCombatState();
+			if (GetHealth() > 0.f && GetMaxHealth() > 0.f)
+			{
+				Character->ReactToHit(Data.EffectSpec.GetContext(), (HealthBeforeExecute - GetHealth()) / GetMaxHealth());
+			}
 		}
 
 		if (GetHealth() <= 0.f && Character)

@@ -377,6 +377,13 @@ void UWHItemTooltipWidget::RefreshStatText()
 
 		const FText SafeDisplayName = FText::FromString(
 			EscapeRichText(Display.DisplayName.ToString()));
+		const bool bPercent = Display.StatTag.GetTagName() == FName(TEXT("Data.Equipment.MoveSpeed"));
+		const FText BaseText = bPercent
+			? FText::Format(NSLOCTEXT("WHItemStats", "PercentStatValue", "{0}%"), FText::AsNumber(Display.BaseValue))
+			: FText::AsNumber(Display.BaseValue);
+		const FText BonusText = bPercent
+			? FText::Format(NSLOCTEXT("WHItemStats", "PercentStatValue", "{0}%"), FText::AsNumber(Display.Bonus))
+			: FText::AsNumber(Display.Bonus);
 
 		const FText Format = Display.Bonus > 0
 			? NSLOCTEXT(
@@ -392,8 +399,8 @@ void UWHItemTooltipWidget::RefreshStatText()
 			FText::Format(
 				Format,
 				SafeDisplayName,
-				FText::AsNumber(Display.BaseValue),
-				FText::AsNumber(Display.Bonus)));
+				BaseText,
+				BonusText));
 	}
 
 	StatsText->SetText(

@@ -1,4 +1,108 @@
 #include "WHCharacterMovementComponent.h"
+#include "GameFramework/Character.h"
+
+namespace
+{
+	/** 질주 여부를 이동마다 저장해 서버로 보내고, 보정 재생 때 되돌린다 */
+	class FWHSavedMove : public FSavedMove_Character
+	{
+		typedef FSavedMove_Character Super;
+
+	public:
+		virtual void Clear() override
+		{
+			Super::Clear();
+			bSavedWantsToSprint = false;
+		}
+
+		virtual uint8 GetCompressedFlags() const override
+		{
+			uint8 Result = Super::GetCompressedFlags();
+			if (bSavedWantsToSprint)
+			{
+				Result |= FLAG_Custom_0;
+			}
+			return Result;
+		}
+
+		virtual bool CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* InCharacter, float MaxDelta) const override
+		{
+			if (bSavedWantsToSprint != static_cast<const FWHSavedMove*>(NewMove.Get())->bSavedWantsToSprint)
+			{
+				return false;
+			}
+			return Super::CanCombineWith(NewMove, InCharacter, MaxDelta);
+		}
+
+		virtual void SetMoveFor(ACharacter* InCharacter, float InDeltaTime, FVector const& NewAccel, FNetworkPredictionData_Client_Character& ClientData) override
+		{
+			Super::SetMoveFor(InCharacter, InDeltaTime, NewAccel, ClientData);
+			if (const UWHCharacterMovementComponent* Movement = Cast<UWHCharacterMovementComponent>(InCharacter->GetCharacterMovement()))
+			{
+				bSavedWantsToSprint = Movement->IsSprinting();
+			}
+		}
+
+		virtual void PrepMoveFor(ACharacter* InCharacter) override
+		{
+			Super::PrepMoveFor(InCharacter);
+			if (UWHCharacterMovementComponent* Movement = Cast<UWHCharacterMovementComponent>(InCharacter->GetCharacterMovement()))
+			{
+				Movement->SetWantsToSprint(bSavedWantsToSprint);
+			}
+		}
+
+	private:
+		bool bSavedWantsToSprint = false;
+	};
+
+	class FWHNetworkPredictionData_Client : public FNetworkPredictionData_Client_Character
+	{
+	public:
+		explicit FWHNetworkPredictionData_Client(const UCharacterMovementComponent& ClientMovement)
+			: FNetworkPredictionData_Client_Character(ClientMovement)
+		{
+		}
+
+		virtual FSavedMovePtr AllocateNewMove() override
+		{
+			return FSavedMovePtr(new FWHSavedMove());
+		}
+	};
+}
+
+float UWHCharacterMovementComponent::GetMaxSpeed() const
+{
+	const float Speed = Super::GetMaxSpeed();
+	return bWantsToSprint && (IsMovingOnGround() || IsFalling()) ? Speed * SprintSpeedMultiplier : Speed;
+}
+
+void UWHCharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
+{
+	Super::UpdateFromCompressedFlags(Flags);
+	bWantsToSprint = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
+}
+
+FNetworkPredictionData_Client* UWHCharacterMovementComponent::GetPredictionData_Client() const
+{
+	if (!ClientPredictionData)
+	{
+		UWHCharacterMovementComponent* MutableThis = const_cast<UWHCharacterMovementComponent*>(this);
+		MutableThis->ClientPredictionData = new FWHNetworkPredictionData_Client(*this);
+	}
+	return ClientPredictionData;
+}
+
+void UWHCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
+{
+	Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+
+	// 땅에서 이동 입력을 놓으면 질주가 끝난다. 서버도 클라가 보낸 가속도로 같은 판정을 한다
+	if (bWantsToSprint && IsMovingOnGround() && GetCurrentAcceleration().IsNearlyZero())
+	{
+		bWantsToSprint = false;
+	}
+}
 
 void UWHCharacterMovementComponent::SetMeleeLenientCorrection(bool bEnable)
 {

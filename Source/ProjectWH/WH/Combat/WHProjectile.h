@@ -9,6 +9,7 @@ class USphereComponent;
 class UProjectileMovementComponent;
 class UGameplayEffect;
 class UNiagaraComponent;
+class UNiagaraSystem;
 class AWHPersistentField;
 
 /**
@@ -61,6 +62,10 @@ protected:
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Projectile")
 	TObjectPtr<UNiagaraComponent> VFXComponent;
+
+	/** 피격 지점에 한 번 띄우는 VFX. +X가 투사체 진행 방향을 향하도록 회전해서 스폰한다 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile")
+	TObjectPtr<UNiagaraSystem> ImpactVFX;
 
 	/**
 	 * Gameplay Effect applying magic damage to hit target. Not EditDefaultsOnly on purpose: every

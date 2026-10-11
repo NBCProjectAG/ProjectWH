@@ -1,6 +1,8 @@
 #include "WHAbility_Dash.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
+#include "Abilities/Tasks/AbilityTask_WaitDelay.h"
+#include "WH/Characters/WHCharacterMovementComponent.h"
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -19,6 +21,10 @@ UWHAbility_Dash::UWHAbility_Dash()
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.HitReact"), false));
+
+	// 점프·낙하 중에는 대쉬하지 않는다
+	bBlockActivationWhileFalling = true;
 }
 
 FGameplayEventData UWHAbility_Dash::MakeActivationPayload(float DashYaw)
@@ -43,7 +49,7 @@ void UWHAbility_Dash::ActivateAbility(
 		return;
 	}
 
-	if (!DashBeginMontage || !DashLoopMontage || !DashEndMontage)
+	if (!DashLoopMontage || !DashEndMontage)
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
 		return;
@@ -71,7 +77,7 @@ void UWHAbility_Dash::InputPressed(
 
 	// 1번째 대쉬의 End 구간에서만 다음 대쉬로 이어진다
 	const AWHCharacter* Character = GetWHCharacterFromActorInfo();
-	if (!Character || !IsActive() || Phase != EDashPhase::End || DashCount >= MaxDashCount)
+	if (!Character || !IsActive() || Phase != EDashPhase::End || DashCount >= MaxDashCount || Character->GetCharacterMovement()->IsFalling())
 	{
 		return;
 	}
@@ -105,6 +111,8 @@ void UWHAbility_Dash::StartDash(float DashYaw)
 	if (AWHCharacter* Character = GetWHCharacterFromActorInfo())
 	{
 		Character->SetActorRotation(FRotator(0.0f, DashYaw, 0.0f));
+		// 속도감: 본인 화면만 시야각을 살짝 넓힌다
+		Character->PlayDashCameraKick(DashDuration);
 	}
 
 	// 2번째 대쉬는 처음부터 다른 입력으로 끊을 수 있다
@@ -112,15 +120,22 @@ void UWHAbility_Dash::StartDash(float DashYaw)
 	SetPhaseTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false), bLocked);
 	SetPhaseTag(FGameplayTag::RequestGameplayTag(TEXT("State.DashRecovery"), false), !bLocked);
 
-	// Begin 애니는 제자리에서 자세를 바꾸다 끝에 몰아서 튀어나가므로, Begin·Loop 내내 같은 속도로 밀어 자세를 바꾸며 나아가게 한다
+	// 누르자마자 날아가는 자세로 들어가 DashDuration 내내 같은 속도로 나아간다
 	StopForce();
-	const float Duration = DashBeginMontage->GetPlayLength() / DashBeginMontage->RateScale + DashLoopMontage->GetPlayLength() / DashLoopMontage->RateScale;
 	ForceTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
-		this, TEXT("DashForce"), FRotator(0.0f, DashYaw, 0.0f).Vector(), DashDistance / Duration, Duration,
+		this, TEXT("DashForce"), FRotator(0.0f, DashYaw, 0.0f).Vector(), DashDistance / DashDuration, DashDuration,
 		false, nullptr, ERootMotionFinishVelocityMode::MaintainLastRootMotionVelocity, FVector::ZeroVector, 0.0f, false);
 	ForceTask->ReadyForActivation();
 
-	PlayPhase(EDashPhase::Begin);
+	if (LoopTimerTask)
+	{
+		LoopTimerTask->EndTask();
+	}
+	LoopTimerTask = UAbilityTask_WaitDelay::WaitDelay(this, DashDuration);
+	LoopTimerTask->OnFinish.AddDynamic(this, &UWHAbility_Dash::OnPhaseFinished);
+	LoopTimerTask->ReadyForActivation();
+
+	PlayPhase(EDashPhase::Loop);
 }
 
 void UWHAbility_Dash::PlayPhase(EDashPhase NewPhase)
@@ -133,16 +148,13 @@ void UWHAbility_Dash::PlayPhase(EDashPhase NewPhase)
 		PhaseTask->EndTask();
 	}
 
-	UAnimMontage* Montage = NewPhase == EDashPhase::Begin ? DashBeginMontage.Get() : NewPhase == EDashPhase::Loop ? DashLoopMontage.Get() : DashEndMontage.Get();
-	PhaseTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, TEXT("DashPhaseTask"), Montage);
-	if (NewPhase == EDashPhase::End)
+	// 날아가는 구간의 끝은 LoopTimerTask가 정한다. 착지는 발 닿는 지점부터 튼다
+	const bool bEnd = NewPhase == EDashPhase::End;
+	PhaseTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+		this, TEXT("DashPhaseTask"), bEnd ? DashEndMontage.Get() : DashLoopMontage.Get(), 1.0f, NAME_None, true, 1.0f, bEnd ? DashEndStartTime : 0.0f);
+	if (bEnd)
 	{
 		PhaseTask->OnCompleted.AddDynamic(this, &UWHAbility_Dash::OnMontageCompleted);
-	}
-	else
-	{
-		// 블렌드 아웃이 시작되는 순간 다음 구간으로 넘어가 끊김 없이 이어진다
-		PhaseTask->OnBlendOut.AddDynamic(this, &UWHAbility_Dash::OnPhaseFinished);
 	}
 	PhaseTask->OnInterrupted.AddDynamic(this, &UWHAbility_Dash::OnMontageInterrupted);
 	PhaseTask->OnCancelled.AddDynamic(this, &UWHAbility_Dash::OnMontageInterrupted);
@@ -153,14 +165,14 @@ void UWHAbility_Dash::PlayPhase(EDashPhase NewPhase)
 
 void UWHAbility_Dash::OnPhaseFinished()
 {
-	if (Phase == EDashPhase::Begin)
-	{
-		PlayPhase(EDashPhase::Loop);
-		return;
-	}
-
-	// 착지 구간부터는 다른 행동이나 다음 대쉬로 끊을 수 있다. 이동은 End 몽타주 루트 모션이 이어받는다
+	// 착지 구간부터는 다른 행동이나 다음 대쉬로 끊을 수 있다. 착지는 제자리라 남은 대쉬 속도를 없앤다
+	// (이동 입력으로 끊기면 EndAbility가 질주 속도로 되살린다)
+	LoopTimerTask = nullptr;
 	StopForce();
+	if (const AWHCharacter* Character = GetWHCharacterFromActorInfo())
+	{
+		Character->GetCharacterMovement()->StopMovementImmediately();
+	}
 	SetPhaseTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false), false);
 	SetPhaseTag(FGameplayTag::RequestGameplayTag(TEXT("State.DashRecovery"), false), true);
 	PlayPhase(EDashPhase::End);
@@ -203,13 +215,19 @@ void UWHAbility_Dash::EndAbility(
 			UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
 			UAnimMontage* Current = ASC ? ASC->GetCurrentMontage() : nullptr;
 			UAnimInstance* AnimInstance = ActorInfo ? ActorInfo->GetAnimInstance() : nullptr;
-			if (AnimInstance && (Current == DashBeginMontage || Current == DashLoopMontage || Current == DashEndMontage))
+			if (AnimInstance && (Current == DashLoopMontage || Current == DashEndMontage))
 			{
 				if (FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(Current))
 				{
 					MontageInstance->PushDisableRootMotion();
 				}
 				ASC->CurrentMontageStop(0.1f);
+			}
+			// 착지를 이동 입력으로 끊으면(캐릭터가 질주를 먼저 켬) 착지에서 없앤 속도를 대쉬 방향 질주 속도로 되살려 바로 이어 달린다
+			const UWHCharacterMovementComponent* WHMove = Cast<UWHCharacterMovementComponent>(MoveComp);
+			if (Phase == EDashPhase::End && WHMove && WHMove->IsSprinting())
+			{
+				MoveComp->Velocity = Character->GetActorForwardVector() * MoveComp->GetMaxSpeed();
 			}
 			MoveComp->Velocity = MoveComp->Velocity.GetClampedToMaxSize2D(MoveComp->GetMaxSpeed());
 		}
@@ -221,6 +239,7 @@ void UWHAbility_Dash::EndAbility(
 
 	PhaseTask = nullptr;
 	ForceTask = nullptr;
+	LoopTimerTask = nullptr;
 	SetPhaseTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false), false);
 	SetPhaseTag(FGameplayTag::RequestGameplayTag(TEXT("State.DashRecovery"), false), false);
 

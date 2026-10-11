@@ -65,10 +65,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
 	float DetectionRadius = 500.0f;
 
-	/** Tag applied to character during dodge to confer invulnerability */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	FGameplayTag InvulnerableTag;
-
 	/** Tag identifying an enemy attack that can trigger Perfect Dodge */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
 	FGameplayTag DodgeableTelegraphTag;

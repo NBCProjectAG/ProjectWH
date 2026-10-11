@@ -29,6 +29,7 @@ UWHAbility_BasicAttack::UWHAbility_BasicAttack()
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
+	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.HitReact"), false));
 
 	bBlockActivationWhileFalling = true;
 }
@@ -453,7 +454,16 @@ void UWHAbility_BasicAttack::PerformRangedAttack()
 
 	// Fan spread + ProjectileCount handled by the shared helper so the augment tree's projectile
 	// count buff applies to basic attack the same way it does to Skill1/Skill2.
-	SpawnFannedProjectiles(ProjectileClass, DamageEffectClass, StaggerEffectClass, GetAssetTags());
+	TSubclassOf<AWHProjectile> ClassToSpawn = ProjectileClass;
+	const APawn* Pawn = Cast<APawn>(GetAvatarActorFromActorInfo());
+	if (const AWHPlayerState* WHPS = Pawn ? Pawn->GetPlayerState<AWHPlayerState>() : nullptr)
+	{
+		if (const TSubclassOf<AWHProjectile>* ElementClass = ElementProjectileClasses.Find(WHPS->GetStartingElement()))
+		{
+			ClassToSpawn = *ElementClass;
+		}
+	}
+	SpawnFannedProjectiles(ClassToSpawn, DamageEffectClass, StaggerEffectClass, GetAssetTags());
 }
 
 void UWHAbility_BasicAttack::ApplyDamageToTarget(AActor* TargetActor, const FGameplayTag& DamageTypeTag)
