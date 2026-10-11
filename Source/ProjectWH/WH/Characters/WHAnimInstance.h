@@ -5,6 +5,7 @@
 #include "WHAnimInstance.generated.h"
 
 class ACharacter;
+class UAnimMontage;
 class UCharacterMovementComponent;
 
 /**
@@ -19,6 +20,9 @@ class PROJECTWH_API UWHAnimInstance : public UAnimInstance
 public:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
+	/** 비전투 멈춤 몽타주 재생. 본인 클라이언트가 고르고, 서버는 RPC로 받은 값 그대로 튼다 */
+	void PlayNonCombatStop(bool bMirror, float PlayRate, float StartTime);
+
 	/** 걷기/달리기 블렌드 입력. 수평 속도 / MaxWalkSpeed */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
 	float Speed = 0.f;
@@ -26,6 +30,80 @@ public:
 	/** 이동 입력 중. 꺼지면 멈춤 동작. 다른 플레이어(시뮬레이티드 프록시)는 입력을 모르므로 속도가 줄지 않는 동안으로 판정 */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
 	bool bHasAcceleration = false;
+
+	/** 질주 중. 다른 플레이어도 보이도록 속도로 판정한다 (Speed > SprintSpeedThreshold) */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
+	bool bSprinting = false;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float SprintSpeedThreshold = 1.15f;
+
+	/** 달리기·질주 루프 재생 속도. 이동 속도와 애니 루트 속도의 차이 중 절반(로그 기준)을 재생 속도로 맞춘다 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
+	float RunPlayRate = 1.f;
+
+	/** 스트라이드 워핑 보폭 배율. 재생 속도로 못 맞춘 나머지를 보폭으로 맞춘다. 달리기 중이 아니면 1 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
+	float StrideScale = 1.f;
+
+	/** 맨손 달리기 루프의 루트 이동 속도(cm/s). 전투·비전투, 달리기·질주 모두 같은 루프를 속도에 맞춰 돌린다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatRunAnimSpeed = 320.f;
+
+	/**
+	 * 비전투 멈춤 몽타주(원본 / 좌우 반전). 앞부분이 달리기 루프와 같은 동작이라, 이동 입력이 끊기면
+	 * 달리던 자세 그대로 이어 틀고 감속에 가장 가까운 지점부터 루트 모션으로 멈춘다
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	TObjectPtr<UAnimMontage> NonCombatStopMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	TObjectPtr<UAnimMontage> NonCombatStopMirrorMontage;
+
+	/** 반전본 t초 자세 = 달리기 루프 (t + 이 값)초 자세. 반전이라 루프 반 바퀴만큼 어긋난다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatStopMirrorPhase = 0.367f;
+
+	/** 이보다 늦은 지점은 달리기 자세와 어긋난다(감속 시작 0.93초). 이 안에서 가장 늦은 같은 자세 지점부터 튼다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatStopLatestEntry = 0.9f;
+
+	/** 멈추는 중 다시 이동 입력이 들어오면 멈춤 몽타주를 끊는 블렌드 시간 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatStopCancelBlend = 0.15f;
+
+	/** 비전투 출발(Run01_Start) -> 달리기 루프로 넘어간다. ABP NC_RunStartSM 의 전환 조건 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
+	bool bRunStartDone = false;
+
+	/** 출발 모션의 이 시간(초)부터는 달리기 루프 0초부터와 같은 동작이다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatRunStartLoopTime = 0.533f;
+
+	/** 달리기에 들어갈 때 이보다 빠르면(착지, 멈추다 다시 이동) 출발 모션 없이 바로 루프 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatRunStartMaxSpeed = 150.f;
+
+	/** 출발 모션이 이 시간(초)보다 덜 지났으면 아직 달리기 자세가 아니라, 멈춤 몽타주 없이 바로 선다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatRunStartStopMinTime = 0.3f;
+
+	/** 비전투 달리기 무릎 벌림 보정(ABP NK3_IKL/IKR) 알파. 출발 첫 발은 선 자세에서 뒤로 차서 보정이 허벅지를 바깥으로 벌린다 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
+	float RunKneeOutAlpha = 1.f;
+
+	/** 출발 모션 이 구간(초)에서 무릎 벌림 보정을 0 -> 1로 올린다. 끝은 루프와 같아지는 지점 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	FVector2D NonCombatRunStartKneeOutRange = FVector2D(0.2f, 0.533f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	FVector2D RunPlayRateRange = FVector2D(0.85f, 1.2f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	FVector2D StrideScaleRange = FVector2D(0.75f, 1.3f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float StrideInterpSpeed = 10.f;
 
 	/** 전투 자세(State.Combat). 대기 WZ ↔ BM 전환 */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
@@ -81,6 +159,14 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
 	float LandDuration = 0.5f;
+
+	/** 비전투 점프 시작 모션은 끝 자세가 낙하 루프와 맞물려 거의 끝까지 쓴다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
+	float NonCombatJumpStartDuration = 0.9f;
+
+	/** 비전투 착지(Jump01_End, 발 닿는 0.2초부터) 길이 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
+	float NonCombatLandDuration = 0.7f;
 
 	/** 점프 없이 이 시간(초) 이상 떨어져야 낙하 상태로 본다 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Jump")
@@ -149,6 +235,12 @@ public:
 private:
 	void UpdateFootIK(float DeltaSeconds, const ACharacter* Character);
 
+	void UpdateStride(float DeltaSeconds, float GroundSpeed);
+
+	void UpdateNonCombatStop(float DeltaSeconds, const ACharacter* Character);
+
+	void UpdateRunStart(float DeltaSeconds, float GroundSpeed);
+
 	/** 발 아래 지면을 찾아 평지 대비 높이와 기울기 회전을 돌려준다. 못 찾으면 false */
 	bool TraceFoot(const ACharacter* Character, FName FootBone, FName ToeBone, float& OutOffset, FRotator& OutSlope) const;
 
@@ -158,4 +250,6 @@ private:
 	float LeftFootOffset = 0.f;
 	float RightFootOffset = 0.f;
 	float PrevSpeed = 0.f;
+	bool bPrevHasAcceleration = false;
+	bool bSkipRunStart = false;
 };

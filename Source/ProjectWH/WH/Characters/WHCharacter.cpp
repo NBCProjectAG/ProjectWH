@@ -1,5 +1,6 @@
 #include "WHCharacter.h"
 #include "WHCharacterMovementComponent.h"
+#include "WHAnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -23,6 +24,10 @@
 #include "../AbilitySystem/Ability/WHGameplayAbility.h"
 #include "../AbilitySystem/Ability/WHAbility_BasicAttack.h"
 #include "../AbilitySystem/Ability/WHAbility_Dash.h"
+#include "../AbilitySystem/Ability/WHAbility_HitReact.h"
+#include "../Combat/WHGhostTrail.h"
+#include "Kismet/GameplayStatics.h"
+#include "GameFramework/WorldSettings.h"
 #include "../AbilitySystem/Ability/WHTargetActor_FieldGrid.h"
 #include "ProjectWH.h"
 #include "../Input/WHInputUserSettings.h"
@@ -137,6 +142,10 @@ void AWHCharacter::GiveStartupAbilities()
 	{
 		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Skill2AbilityClass, 1, INDEX_NONE, this));
 	}
+	if (HitReactAbilityClass)
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(HitReactAbilityClass, 1, INDEX_NONE, this));
+	}
 
 	// Grant generic startup abilities
 	for (const TSubclassOf<UWHGameplayAbility>& AbilityClass : StartupAbilities)
@@ -198,6 +207,19 @@ void AWHCharacter::PostInitializeComponents()
 		AbilitySystemComponent->RegisterGameplayTagEvent(
 			FGameplayTag::RequestGameplayTag(TEXT("State.AttackCancel.Skill"), false), EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &AWHCharacter::OnSkillCancelWindowTagChanged);
+		AbilitySystemComponent->RegisterGameplayTagEvent(
+			FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false), EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &AWHCharacter::OnDashingTagChanged);
+		AbilitySystemComponent->RegisterGameplayTagEvent(
+			FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false), EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &AWHCharacter::OnDodgingTagChanged);
+		if (bHideWeaponOutOfCombat)
+		{
+			const FGameplayTag CombatTag = FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false);
+			AbilitySystemComponent->RegisterGameplayTagEvent(CombatTag, EGameplayTagEventType::NewOrRemoved)
+				.AddUObject(this, &AWHCharacter::OnCombatTagChanged);
+			OnCombatTagChanged(CombatTag, AbilitySystemComponent->GetTagCount(CombatTag));
+		}
 	}
 }
 
@@ -219,12 +241,96 @@ void AWHCharacter::EnterCombatState()
 	GetWorldTimerManager().SetTimer(CombatStateTimerHandle, this, &AWHCharacter::ExitCombatState, CombatStateDuration, false);
 }
 
+void AWHCharacter::ReactToHit(const FGameplayEffectContextHandle& Context, float DamageRatio)
+{
+	if (!HasAuthority() || bIsDead || !AbilitySystemComponent || !HitReactAbilityClass)
+	{
+		return;
+	}
+
+	// 대쉬·회피·끊기지 않는 공격 중엔 맞아도 동작을 이어 간다
+	FGameplayTagContainer IgnoreTags;
+	IgnoreTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
+	IgnoreTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.DashRecovery"), false));
+	IgnoreTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
+	IgnoreTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking.Locked"), false));
+	if (AbilitySystemComponent->HasAnyMatchingGameplayTags(IgnoreTags))
+	{
+		return;
+	}
+	if (IsAttacking() && FMath::FRand() >= HitReactAttackInterruptChance)
+	{
+		return;
+	}
+
+	EWHHitReactType Type;
+	if (GetCharacterMovement()->IsFalling())
+	{
+		Type = EWHHitReactType::Air;
+	}
+	else if (DamageRatio >= HeavyHitDamageRatio)
+	{
+		Type = EWHHitReactType::Heavy;
+	}
+	else
+	{
+		// 때린 쪽(투사체면 투사체, 아니면 공격한 액터)이 몸 기준 어느 방향에 있는지
+		const AActor* Source = Context.GetEffectCauser() ? Context.GetEffectCauser() : Context.GetOriginalInstigator();
+		const FHitResult* Hit = Context.GetHitResult();
+		const FVector SourceLocation = Source ? Source->GetActorLocation() : (Hit ? FVector(Hit->TraceStart) : GetActorLocation() + GetActorForwardVector());
+		const FVector ToSource = (SourceLocation - GetActorLocation()).GetSafeNormal2D();
+		const float Forward = FVector::DotProduct(ToSource, GetActorForwardVector());
+		const float Right = FVector::DotProduct(ToSource, GetActorRightVector());
+		if (FMath::Abs(Forward) >= FMath::Abs(Right))
+		{
+			Type = Forward >= 0.f ? EWHHitReactType::Front : EWHHitReactType::Back;
+		}
+		else
+		{
+			Type = Right >= 0.f ? EWHHitReactType::Right : EWHHitReactType::Left;
+		}
+	}
+
+	FGameplayEventData Payload;
+	Payload.EventTag = FGameplayTag::RequestGameplayTag(TEXT("Event.HitReact"), false);
+	Payload.EventMagnitude = static_cast<float>(Type);
+	Payload.Instigator = Context.GetOriginalInstigator();
+	AbilitySystemComponent->HandleGameplayEvent(Payload.EventTag, &Payload);
+}
+
 void AWHCharacter::ExitCombatState()
 {
+	// 전투 중 질주를 이어 가면 풀지 않는다. 질주가 끝난 뒤부터 다시 센다
+	const UWHCharacterMovementComponent* WHMove = Cast<UWHCharacterMovementComponent>(GetCharacterMovement());
+	if (WHMove && WHMove->IsSprinting())
+	{
+		GetWorldTimerManager().SetTimer(CombatStateTimerHandle, this, &AWHCharacter::ExitCombatState, CombatStateDuration, false);
+		return;
+	}
+
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->SetLooseGameplayTagCount(
 			FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false), 0, EGameplayTagReplicationState::TagOnly);
+	}
+}
+
+void AWHCharacter::OnDashingTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	// 대쉬는 지팡이를 든 자세로 만든 모션이라 대쉬하면 항상 전투 상태로 들어간다
+	EnterCombatState();
+}
+
+void AWHCharacter::OnCombatTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	WeaponMeshComponent->SetVisibility(NewCount > 0);
+}
+
+void AWHCharacter::ServerPlayNonCombatStop_Implementation(bool bMirror, float PlayRate, float StartTime)
+{
+	if (UWHAnimInstance* AnimInstance = Cast<UWHAnimInstance>(GetMesh()->GetAnimInstance()))
+	{
+		AnimInstance->PlayNonCombatStop(bMirror, PlayRate, StartTime);
 	}
 }
 
@@ -395,6 +501,12 @@ void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 			EnhancedInputComponent->BindAction(IA_Look, ETriggerEvent::Triggered, this, &AWHCharacter::Input_Look);
 		}
 
+		// Zoom (Mouse Wheel)
+		if (IA_Zoom)
+		{
+			EnhancedInputComponent->BindAction(IA_Zoom, ETriggerEvent::Triggered, this, &AWHCharacter::Input_Zoom);
+		}
+
 		// Jumping (Space)
 		if (IA_Jump)
 		{
@@ -474,16 +586,28 @@ void AWHCharacter::Input_Move(const FInputActionValue& Value)
 		return;
 	}
 
-	// 대쉬가 튀어나가는 동안은 대쉬로만 움직인다 (이동 입력이 속도·방향에 섞이지 않게)
-	const FGameplayTag DashingTag = FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false);
-	if (AbilitySystemComponent && DashingTag.IsValid() && AbilitySystemComponent->HasMatchingGameplayTag(DashingTag))
+	// 대쉬가 튀어나가는 동안은 대쉬로만 움직인다 (이동 입력이 속도·방향에 섞이지 않게). 피격 반응 중엔 움직이지 않는다
+	FGameplayTagContainer NoMoveTags;
+	NoMoveTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
+	NoMoveTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.HitReact"), false));
+	if (AbilitySystemComponent && AbilitySystemComponent->HasAnyMatchingGameplayTags(NoMoveTags))
 	{
 		return;
 	}
 
 	if (!MovementVector.IsNearlyZero())
 	{
-		CancelDashRecovery();
+		// 대쉬 착지 구간을 이동 입력으로 끊으면 질주로 이어진다 (끊기며 깎이는 속도도 질주 기준이 되도록 먼저 켠다)
+		UWHCharacterMovementComponent* WHMove = Cast<UWHCharacterMovementComponent>(GetCharacterMovement());
+		const bool bWasSprinting = WHMove && WHMove->IsSprinting();
+		if (WHMove)
+		{
+			WHMove->SetWantsToSprint(true);
+		}
+		if (!CancelDashRecovery() && WHMove)
+		{
+			WHMove->SetWantsToSprint(bWasSprinting);
+		}
 	}
 
 	if (Controller != nullptr)
@@ -519,6 +643,12 @@ void AWHCharacter::Input_Look(const FInputActionValue& Value)
 		AddControllerYawInput(bInvertX ? -LookAxisVector.X : LookAxisVector.X);
 		AddControllerPitchInput(bInvertY ? -LookAxisVector.Y : LookAxisVector.Y);
 	}
+}
+
+void AWHCharacter::Input_Zoom(const FInputActionValue& Value)
+{
+	// 휠을 올리면 가까이
+	CameraBoom->TargetArmLength = FMath::Clamp(CameraBoom->TargetArmLength - Value.Get<float>() * ZoomStep, MinZoomDistance, MaxZoomDistance);
 }
 
 void AWHCharacter::ActivateOrRequestAbility(TSubclassOf<UWHGameplayAbility> InAbilityClass)
@@ -557,6 +687,12 @@ void AWHCharacter::ServerTryActivateAbilityByClass_Implementation(TSubclassOf<UW
 
 void AWHCharacter::Input_Dash()
 {
+	// 공중에서는 대쉬하지 않는다 (공격 후딜도 끊지 않는다)
+	if (GetCharacterMovement()->IsFalling())
+	{
+		return;
+	}
+
 	// 기본 공격 후딜이면 끊고 대쉬한다
 	CancelBasicAttackInWindow(TEXT("State.AttackRecovery"));
 
@@ -586,7 +722,7 @@ float AWHCharacter::GetDashInputYaw() const
 	return InputDirection.IsNearlyZero() ? GetActorRotation().Yaw : InputDirection.Rotation().Yaw;
 }
 
-void AWHCharacter::CancelDashRecovery()
+bool AWHCharacter::CancelDashRecovery()
 {
 	// 대쉬 착지 구간(과 2번째 대쉬 전체)은 이동·점프로 끊는다 (취소는 서버로도 복제된다)
 	const FGameplayTag RecoveryTag = FGameplayTag::RequestGameplayTag(TEXT("State.DashRecovery"), false);
@@ -594,7 +730,9 @@ void AWHCharacter::CancelDashRecovery()
 	{
 		const FGameplayTagContainer DashTags(FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dash"), false));
 		AbilitySystemComponent->CancelAbilities(&DashTags);
+		return true;
 	}
+	return false;
 }
 
 bool AWHCharacter::CancelBasicAttackInWindow(const TCHAR* WindowTag)
@@ -1124,5 +1262,211 @@ void AWHCharacter::InitAbilityActorInfo()
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	}
+}
+
+void AWHCharacter::PlayDashCameraKick(float Duration)
+{
+	if (!IsLocallyControlled() || !FollowCamera)
+	{
+		return;
+	}
+
+	DashKickEndTime = GetWorld()->GetTimeSeconds() + Duration;
+	StartCameraFX();
+}
+
+void AWHCharacter::StartCameraFX()
+{
+	if (bCameraFXActive)
+	{
+		return;
+	}
+	bCameraFXActive = true;
+	CameraFXLastTime = GetWorld()->GetTimeSeconds();
+	BaseFieldOfView = FollowCamera->FieldOfView;
+	GetWorldTimerManager().SetTimerForNextTick(this, &AWHCharacter::TickCameraFX);
+}
+
+void AWHCharacter::TickCameraFX()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float DeltaSeconds = Now - CameraFXLastTime;
+	CameraFXLastTime = Now;
+
+	// 대쉬: 시야각은 빠르게 넓히고 천천히 되돌린다. 속도선·블러 세기도 같은 곡선을 따른다
+	const float TargetOffset = Now < DashKickEndTime ? DashFOVAdd : 0.f;
+	DashFOVOffset = FMath::FInterpTo(DashFOVOffset, TargetOffset, DeltaSeconds, TargetOffset > DashFOVOffset ? 25.f : 8.f);
+	const float DashAlpha = DashFOVAdd > 0.f ? FMath::Clamp(DashFOVOffset / DashFOVAdd, 0.f, 1.f) : 0.f;
+	if (DashSpeedMaterial)
+	{
+		if (!DashSpeedMID)
+		{
+			DashSpeedMID = UMaterialInstanceDynamic::Create(DashSpeedMaterial, this);
+			FollowCamera->PostProcessSettings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, DashSpeedMID));
+		}
+		DashSpeedMID->SetScalarParameterValue(TEXT("Intensity"), DashAlpha);
+	}
+	const bool bDashDone = TargetOffset == 0.f && DashFOVOffset < 0.01f;
+	if (bDashDone)
+	{
+		DashFOVOffset = 0.f;
+	}
+
+	// 회피로 씹음: 실제 시간 기준(슬로우와 상관없이). 빠르게 줌인해 슬로우 동안 유지하고 풀리면 되돌린다
+	const float DodgeT = GetWorld()->GetRealTimeSeconds() - DodgeFXStartTime;
+	const float HoldEnd = DodgeSlowDuration;
+	constexpr float ZoomInTime = 0.06f;
+	constexpr float ZoomOutTime = 0.25f;
+	float ZoomAlpha = 0.f;
+	if (DodgeT < ZoomInTime)
+	{
+		ZoomAlpha = FMath::InterpEaseOut(0.f, 1.f, FMath::Max(DodgeT, 0.f) / ZoomInTime, 2.f);
+	}
+	else if (DodgeT < HoldEnd)
+	{
+		ZoomAlpha = 1.f;
+	}
+	else if (DodgeT < HoldEnd + ZoomOutTime)
+	{
+		ZoomAlpha = FMath::InterpEaseInOut(1.f, 0.f, (DodgeT - HoldEnd) / ZoomOutTime, 2.f);
+	}
+	const bool bDodgeDone = DodgeT >= HoldEnd + ZoomOutTime;
+
+	FollowCamera->SetFieldOfView(BaseFieldOfView + DashFOVOffset - DodgeZoomFOV * ZoomAlpha);
+
+	if (bDashDone && bDodgeDone)
+	{
+		bCameraFXActive = false;
+		return;
+	}
+	GetWorldTimerManager().SetTimerForNextTick(this, &AWHCharacter::TickCameraFX);
+}
+
+void AWHCharacter::OnDodgingTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount > 0)
+	{
+		bDodgeRewarded = false;
+	}
+}
+
+void AWHCharacter::OnDamageDodged()
+{
+	if (!HasAuthority() || bDodgeRewarded)
+	{
+		return;
+	}
+	bDodgeRewarded = true;
+
+	// 화면 전체 슬로우: 월드 시간 배율은 서버가 바꾸면 모든 클라이언트로 복제되어 이동 예측과 어긋나지 않는다
+	// (같은 방의 다른 플레이어 화면도 함께 느려진다)
+	DodgeSlowStartTime = GetWorld()->GetRealTimeSeconds();
+	TickDodgeSlow();
+
+	FName Element;
+	if (const AWHPlayerState* WHPS = GetPlayerState<AWHPlayerState>())
+	{
+		Element = WHPS->GetStartingElement();
+	}
+	MulticastDamageDodged(Element);
+}
+
+void AWHCharacter::TickDodgeSlow()
+{
+	// 슬로우 → 원래 속도로 부드럽게
+	const float T = GetWorld()->GetRealTimeSeconds() - DodgeSlowStartTime;
+	const float SlowEnd = DodgeSlowDuration;
+	float Dilation = 1.f;
+	if (T < SlowEnd)
+	{
+		Dilation = DodgeSlowDilation;
+	}
+	else if (T < SlowEnd + DodgeSlowRecoverTime)
+	{
+		Dilation = FMath::InterpEaseInOut(DodgeSlowDilation, 1.f, (T - SlowEnd) / DodgeSlowRecoverTime, 2.f);
+	}
+
+	if (UGameplayStatics::GetGlobalTimeDilation(this) != Dilation)
+	{
+		UGameplayStatics::SetGlobalTimeDilation(this, Dilation);
+		if (AWorldSettings* WorldSettings = GetWorld()->GetWorldSettings())
+		{
+			// 짧게 바뀌는 값이라 다음 복제 주기를 기다리지 않고 바로 보낸다
+			WorldSettings->ForceNetUpdate();
+		}
+	}
+	if (Dilation < 1.f)
+	{
+		GetWorldTimerManager().SetTimerForNextTick(this, &AWHCharacter::TickDodgeSlow);
+	}
+}
+
+void AWHCharacter::MulticastDamageDodged_Implementation(FName Element)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// 잔상은 보이기만 하는 효과라 서버에선 만들지 않는다
+	const FName GhostElement = DebugGhostElement.IsNone() ? Element : DebugGhostElement;
+	const TObjectPtr<UMaterialInterface>* ElementMaterial = DodgeGhostElementMaterials.Find(GhostElement);
+	ActiveGhostMaterial = ElementMaterial && *ElementMaterial ? ElementMaterial->Get() : DodgeGhostMaterial.Get();
+	if (ActiveGhostMaterial)
+	{
+		DodgeGhostEndTime = GetWorld()->GetTimeSeconds() + DodgeGhostDuration;
+		SpawnDodgeGhost();
+		GetWorldTimerManager().SetTimer(DodgeGhostTimerHandle, this, &AWHCharacter::SpawnDodgeGhost, DodgeGhostInterval, true);
+	}
+
+	if (IsLocallyControlled() && FollowCamera)
+	{
+		DodgeFXStartTime = GetWorld()->GetRealTimeSeconds();
+		StartCameraFX();
+	}
+}
+
+void AWHCharacter::SpawnDodgeGhost()
+{
+	if (GetWorld()->GetTimeSeconds() > DodgeGhostEndTime)
+	{
+		GetWorldTimerManager().ClearTimer(DodgeGhostTimerHandle);
+		return;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AWHGhostTrail* Ghost = GetWorld()->SpawnActor<AWHGhostTrail>(AWHGhostTrail::StaticClass(), GetMesh()->GetComponentTransform(), SpawnParams))
+	{
+		Ghost->Init(GetMesh(), ActiveGhostMaterial, DodgeGhostLifetime, DodgeGhostOpacity);
+	}
+}
+
+void AWHCharacter::Debug_GhostElement(const FString& ElementName)
+{
+	DebugGhostElement = ElementName.IsEmpty() ? NAME_None : FName(*ElementName);
+}
+
+void AWHCharacter::GrantInvulnerability(float Duration)
+{
+	if (!HasAuthority() || !AbilitySystemComponent || Duration <= 0.f)
+	{
+		return;
+	}
+
+	// 회피 등 다른 무적과 개수로 겹치므로 이미 걸어 둔 게 있으면 시간만 늘린다
+	if (!GetWorldTimerManager().IsTimerActive(InvulnerabilityTimerHandle))
+	{
+		AbilitySystemComponent->AddLooseGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Invulnerable"), false));
+	}
+	GetWorldTimerManager().SetTimer(InvulnerabilityTimerHandle, this, &AWHCharacter::EndInvulnerability, Duration, false);
+}
+
+void AWHCharacter::EndInvulnerability()
+{
+	if (AbilitySystemComponent)
+	{
+		AbilitySystemComponent->RemoveLooseGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Invulnerable"), false));
 	}
 }

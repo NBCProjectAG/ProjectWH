@@ -8,6 +8,12 @@
 #include "WHCombatStatics.h"
 #include "ProjectWH.h"
 
+namespace
+{
+	/** Extra lifetime after the field ends, long enough for the main VFX's dissolve (NS_FireStorm ~1 s) */
+	constexpr float VFXFadeOutTime = 1.2f;
+}
+
 AWHPersistentField::AWHPersistentField()
 {
 	PrimaryActorTick.bCanEverTick = false;
@@ -40,8 +46,15 @@ void AWHPersistentField::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Super::BeginPlay already consumed InitialLifeSpan, so the lifespan has to be set directly
-	SetLifeSpan(ActivationDelay + FieldDuration);
+	// Super::BeginPlay already consumed InitialLifeSpan, so the lifespan has to be set directly.
+	// Damage stops on time, but the actor lingers a little so the main VFX can dissolve instead of popping out.
+	SetLifeSpan(ActivationDelay + FieldDuration + VFXFadeOutTime);
+	FTimerHandle EndTimerHandle;
+	GetWorldTimerManager().SetTimer(EndTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		GetWorldTimerManager().ClearTimer(TickTimerHandle);
+		VFXComponent->Deactivate();
+	}), ActivationDelay + FieldDuration, false);
 
 	if (ActivationDelay <= 0.0f)
 	{
