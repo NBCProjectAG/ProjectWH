@@ -64,7 +64,12 @@ void AWHRoomCompletionButton::BeginPlay()
 
 	RoomComponent = Room;
 	Room->OnRoomStateChanged.AddUObject(this, &AWHRoomCompletionButton::HandleRoomStateChanged);
+	Room->OnRoomSpawnerGroupSelected.AddUObject(this, &AWHRoomCompletionButton::HandleSpawnerGroupSelected);
 	HandleRoomStateChanged(Room);
+	if (bDisableWhenSpawnerGroupSelected && Room->GetSelectedSpawnerNumber() > 0)
+	{
+		SetButtonEnabled(false);
+	}
 }
 
 void AWHRoomCompletionButton::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -72,6 +77,7 @@ void AWHRoomCompletionButton::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UWHRoomComponent* Room = RoomComponent.Get())
 	{
 		Room->OnRoomStateChanged.RemoveAll(this);
+		Room->OnRoomSpawnerGroupSelected.RemoveAll(this);
 	}
 	Super::EndPlay(EndPlayReason);
 }
@@ -97,6 +103,14 @@ void AWHRoomCompletionButton::HandleRoomStateChanged(UWHRoomComponent* Room)
 	SetAvailable(Room == RoomComponent.Get() && Room->GetRoomState() == EWHRoomStateType::Active
 		&& bEnableWhenRoomStarts
 		&& CompletionResult != EWHRoomCompletionResultType::None);
+}
+
+void AWHRoomCompletionButton::HandleSpawnerGroupSelected(UWHRoomComponent* Room, int32 /*SelectedNumber*/)
+{
+	if (bDisableWhenSpawnerGroupSelected && Room == RoomComponent.Get())
+	{
+		SetButtonEnabled(false);
+	}
 }
 
 void AWHRoomCompletionButton::SetButtonEnabled(bool bEnabled)

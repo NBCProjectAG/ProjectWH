@@ -72,6 +72,7 @@ struct PROJECTWH_API FWHRoomMessageStruct
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomStateChanged, UWHRoomComponent* /*Room*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomCombatStarted, UWHRoomComponent* /*Room*/);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FWHOnRoomSpawnerGroupSelected, UWHRoomComponent* /*Room*/, int32 /*SpawnerNumber*/);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FWHOnRoomCompleted, UWHRoomComponent*, Room, EWHRoomCompletionResultType, Result);
 
@@ -122,6 +123,7 @@ public:
 
 	bool HasPendingSpawnerChoice() const;
 	int32 GetSelectedSpawnerNumber() const { return SelectedSpawnerNumber; }
+	bool HasCombatStarted() const { return bCombatStarted; }
 
 	/** 서버: 살아 있는 방 소속 몬스터만 보상/처치 기록 없이 제거한 뒤 방을 클리어한다. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room")
@@ -148,6 +150,7 @@ public:
 
 	/** 서버: 방 상태가 바뀔 때 (방 진행이 문을 연다) */
 	FWHOnRoomStateChanged OnRoomStateChanged;
+	FWHOnRoomCombatStarted OnRoomCombatStarted;
 	FWHOnRoomSpawnerGroupSelected OnRoomSpawnerGroupSelected;
 
 	/** 서버 전용. 방 BP의 보상 기믹은 Result == Success일 때만 보상을 지급한다. */
@@ -172,6 +175,7 @@ private:
 
 	void BroadcastRoomMessage(FGameplayTag Channel) const;
 	void FinishRoom(EWHRoomCompletionResultType Result, bool bDespawnLivingMonsters);
+	void NotifyCombatStarted();
 
 	/** 이 방에 한 번이라도 들어온 플레이어 */
 	TSet<TWeakObjectPtr<APlayerState>> VisitedPlayers;
@@ -184,4 +188,5 @@ private:
 	TArray<TWeakObjectPtr<AActor>> RoomActors;
 	TArray<TWeakObjectPtr<AWHRoomSpawnerChoice>> SpawnerChoices;
 	int32 SelectedSpawnerNumber = 0;
+	bool bCombatStarted = false;
 };
