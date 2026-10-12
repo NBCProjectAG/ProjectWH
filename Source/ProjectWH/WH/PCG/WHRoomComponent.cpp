@@ -70,6 +70,7 @@ void UWHRoomComponent::InitRoom(bool bInLockedRooms, const TArray<AActor*>& InMo
 	RoomState = EWHRoomStateType::Unvisited;
 	CompletionResult = EWHRoomCompletionResultType::None;
 	SelectedSpawnerNumber = 0;
+	bCombatStarted = false;
 	Monsters.Reset();
 	for (AActor* Monster : InMonsters)
 	{
@@ -88,6 +89,10 @@ void UWHRoomComponent::StartRoom()
 	UE_LOG(LogTemp, Log, TEXT("[WHRoom] %s started (%s)"), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(RoomType));
 	BroadcastRoomMessage(WHMessageTags::Room_Started);
 	OnRoomStateChanged.Broadcast(this);
+	if (RoomState == EWHRoomStateType::Active && !GetLivingRoomMonsters().IsEmpty())
+	{
+		NotifyCombatStarted();
+	}
 
 	// 뚫린 통로 층은 들어오는 것 자체가 돌파
 	if (!bLockedRooms || !ClearRule)
@@ -161,6 +166,19 @@ void UWHRoomComponent::RegisterRoomMonster(AActor* Monster)
 
 	Monsters.AddUnique(Monster);
 	AddRoomActor(Monster);
+	if (RoomState == EWHRoomStateType::Active && IsRoomMonsterAlive(Monster))
+	{
+		NotifyCombatStarted();
+	}
+}
+
+void UWHRoomComponent::NotifyCombatStarted()
+{
+	if (!bCombatStarted && GetOwner() && GetOwner()->HasAuthority() && RoomState == EWHRoomStateType::Active)
+	{
+		bCombatStarted = true;
+		OnRoomCombatStarted.Broadcast(this);
+	}
 }
 
 void UWHRoomComponent::RegisterSpawnerChoice(AWHRoomSpawnerChoice* Choice)
