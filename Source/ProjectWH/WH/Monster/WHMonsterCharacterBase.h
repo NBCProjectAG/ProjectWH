@@ -97,6 +97,27 @@ public:
 	// true면 일반 피격 생략. 피해량은 변경하지 않음
 	bool TryPlayBlockHitReaction(AActor* Attacker);
 
+// Called by the distance-aim notify; the existing BP still starts the montage.
+    void BeginReplicatedDistanceAim(UAnimMontage* Montage, float Start, float End, float PlayRate);
+    void ApplyReplicatedDistanceAim(UAnimMontage* Montage);
+    void EndReplicatedDistanceAim(UAnimMontage* Montage);
+
+private:
+    UFUNCTION(NetMulticast, Reliable)
+    void Multicast_BeginDistanceAim(UAnimMontage* Montage, float Start, float End,
+        float PlayRate, double ServerStartTime, int32 Serial);
+
+    UFUNCTION(NetMulticast, Reliable)
+    void Multicast_EndDistanceAim(UAnimMontage* Montage, int32 Serial, bool bInterrupted);
+
+    TWeakObjectPtr<UAnimMontage> DistanceAimMontage;
+    float DistanceAimStart = 0.f;
+    float DistanceAimEnd = 0.f;
+    float DistanceAimRate = 1.f;
+    double DistanceAimServerStartTime = 0.0;
+    int32 DistanceAimSerial = 0;
+    bool bDistanceAimEnded = false;
+
 protected:
 	virtual void BeginPlay() override;
 

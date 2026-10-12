@@ -1,10 +1,11 @@
-#include "WHAnimNotifyState_DistanceAim.h"
+﻿#include "WHAnimNotifyState_DistanceAim.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "GameFramework/Pawn.h"
+#include "WH/Monster/WHMonsterCharacterBase.h"
 
 UWHAnimNotifyState_DistanceAim::UWHAnimNotifyState_DistanceAim()
 {
@@ -50,15 +51,34 @@ void UWHAnimNotifyState_DistanceAim::NotifyBegin(USkeletalMeshComponent* Mesh, U
     float Duration, const FAnimNotifyEventReference& Ref)
 {
     APawn* Pawn = Mesh ? Cast<APawn>(Mesh->GetOwner()) : nullptr;
-    AAIController* AI = Pawn ? Cast<AAIController>(Pawn->GetController()) : nullptr;
-    UBlackboardComponent* BB = AI ? AI->GetBlackboardComponent() : nullptr;
-    AActor* Target = BB ? Cast<AActor>(BB->GetValueAsObject(TEXT("TargetActor"))) : nullptr;
     UAnimInstance* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
     UAnimMontage* Montage = Cast<UAnimMontage>(Animation);
-    if (!Anim || !Montage || !IsValid(Target) || Duration <= 0.f) return;
-    const float Alpha = FMath::Clamp((Pawn->GetDistanceTo(Target)-NearDistance)/FMath::Max(1.f,FarDistance-NearDistance),0.f,1.f);
-    const float AimSeconds = FMath::Lerp(FMath::Clamp(NearAimSeconds,0.1f,Duration),Duration,Alpha);
-    Anim->Montage_SetPlayRate(Montage,Duration/AimSeconds);
+    if (!Pawn || !Anim || !Montage || Duration <= 0.f) return;
+    AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(Pawn);
+    if (!Pawn->HasAuthority())
+    {
+        // AI controllers/blackboards do not exist on remote clients.
+        if (Monster) Monster->ApplyReplicatedDistanceAim(Montage);
+        return;
+    }
+    AAIController* AI = Cast<AAIController>(Pawn->GetController());
+    UBlackboardComponent* BB = AI ? AI->GetBlackboardComponent() : nullptr;
+    AActor* Target = BB ? Cast<AActor>(BB->GetValueAsObject(TEXT("TargetActor"))) : nullptr;
+    float PlayRate = 1.f;
+    if (IsValid(Target))
+    {
+        const float Alpha = FMath::Clamp((Pawn->GetDistanceTo(Target)-NearDistance)/FMath::Max(1.f,FarDistance-NearDistance),0.f,1.f);
+        const float AimSeconds = FMath::Lerp(FMath::Clamp(NearAimSeconds,0.1f,Duration),Duration,Alpha);
+        PlayRate = Duration/AimSeconds;
+    }
+    Anim->Montage_SetPlayRate(Montage, PlayRate);
+    const int32 Section = Montage->GetSectionIndex(TEXT("Aim"));
+    if (Monster && Section != INDEX_NONE)
+    {
+        float Start = 0.f, End = 0.f;
+        Montage->GetSectionStartAndEndTime(Section, Start, End);
+        Monster->BeginReplicatedDistanceAim(Montage, Start, End, PlayRate);
+    }
 }
 
 void UWHAnimNotifyState_DistanceAim::NotifyEnd(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation,
@@ -66,6 +86,10 @@ void UWHAnimNotifyState_DistanceAim::NotifyEnd(USkeletalMeshComponent* Mesh, UAn
 {
     UAnimInstance* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
     UAnimMontage* Montage = Cast<UAnimMontage>(Animation);
+    if (AWHMonsterCharacterBase* Monster = Mesh ? Cast<AWHMonsterCharacterBase>(Mesh->GetOwner()) : nullptr)
+    {
+        Monster->EndReplicatedDistanceAim(Montage);
+    }
     // The existing archer montage starts at 1x. Restore Fire, including interruption cleanup.
     if (Anim && Montage && Anim->Montage_IsActive(Montage)) Anim->Montage_SetPlayRate(Montage,1.f);
 }

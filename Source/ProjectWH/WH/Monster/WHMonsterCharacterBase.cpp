@@ -18,6 +18,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/GameStateBase.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISense_Sight.h"
@@ -1193,4 +1194,82 @@ Multicast_PlayBlockHitReaction_Implementation()
 	StopPhysicalHitReaction();
 
 	AnimInstance->Montage_Play(BlockHitMontage, 1.f);
+}
+
+
+void AWHMonsterCharacterBase::BeginReplicatedDistanceAim(
+    UAnimMontage* Montage, float Start, float End, float PlayRate)
+{
+    if (!HasAuthority() || !Montage || End <= Start || PlayRate <= 0.f) return;
+    const AGameStateBase* GS = GetWorld()->GetGameState();
+    const double ServerTime = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    Multicast_BeginDistanceAim(Montage, Start, End, PlayRate, ServerTime, ++DistanceAimSerial);
+}
+
+void AWHMonsterCharacterBase::Multicast_BeginDistanceAim_Implementation(
+    UAnimMontage* Montage, float Start, float End, float PlayRate,
+    double ServerStartTime, int32 Serial)
+{
+    DistanceAimMontage = Montage;
+    DistanceAimStart = Start;
+    DistanceAimEnd = End;
+    DistanceAimRate = PlayRate;
+    DistanceAimServerStartTime = ServerStartTime;
+    DistanceAimSerial = Serial;
+    bDistanceAimEnded = false;
+    if (!HasAuthority()) ApplyReplicatedDistanceAim(Montage);
+}
+
+void AWHMonsterCharacterBase::ApplyReplicatedDistanceAim(UAnimMontage* Montage)
+{
+    if (HasAuthority() || !Montage || DistanceAimMontage.Get() != Montage) return;
+    UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+    if (!Anim || !Anim->Montage_IsActive(Montage) || Anim->Montage_GetIsStopped(Montage)) return;
+    const float Position = Anim->Montage_GetPosition(Montage);
+    // A packet can arrive while Load is still playing. NotifyBegin will apply it on Aim entry.
+    if (Position < DistanceAimStart - KINDA_SMALL_NUMBER || Position >= DistanceAimEnd) return;
+
+    const AGameStateBase* GS = GetWorld()->GetGameState();
+    // Without a synchronized clock, match the rate without guessing the server's timeline.
+    const double Elapsed = GS ? FMath::Max(0.0,
+        GS->GetServerWorldTimeSeconds() - DistanceAimServerStartTime) : 0.0;
+    const float Expected = bDistanceAimEnded ? DistanceAimEnd :
+        DistanceAimStart + static_cast<float>(Elapsed) * DistanceAimRate * Montage->RateScale;
+    // Stay just inside Aim so the next animation tick runs boundary notifies, including Fire.
+    const float LastAimPosition = FMath::Max(DistanceAimStart, DistanceAimEnd - 0.001f);
+    const float Corrected = FMath::Clamp(FMath::Max(Position, Expected), DistanceAimStart, LastAimPosition);
+    Anim->Montage_SetPosition(Montage, Corrected);
+    Anim->Montage_SetPlayRate(Montage, bDistanceAimEnded ? 1.f : DistanceAimRate);
+}
+
+void AWHMonsterCharacterBase::EndReplicatedDistanceAim(UAnimMontage* Montage)
+{
+    if (DistanceAimMontage.Get() != Montage) return;
+    if (HasAuthority())
+    {
+        const UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+        const bool bInterrupted = !Anim || Anim->Montage_GetIsStopped(Montage)
+            || Anim->Montage_GetPosition(Montage) < DistanceAimEnd - 0.01f;
+        Multicast_EndDistanceAim(Montage, DistanceAimSerial, bInterrupted);
+    }
+    else
+    {
+        DistanceAimMontage.Reset();
+    }
+}
+
+void AWHMonsterCharacterBase::Multicast_EndDistanceAim_Implementation(
+    UAnimMontage* Montage, int32 Serial, bool bInterrupted)
+{
+    if (HasAuthority() || Serial != DistanceAimSerial || DistanceAimMontage.Get() != Montage) return;
+    UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+    if (bInterrupted)
+    {
+        // Reset before stopping: Montage_Stop can synchronously invoke NotifyEnd again.
+        DistanceAimMontage.Reset();
+        if (Anim && Anim->Montage_IsActive(Montage)) Anim->Montage_Stop(0.1f, Montage);
+        return;
+    }
+    bDistanceAimEnded = true;
+    ApplyReplicatedDistanceAim(Montage);
 }
