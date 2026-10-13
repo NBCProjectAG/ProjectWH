@@ -2,7 +2,9 @@
 #include "WHRoomClearRule.h"
 #include "WHRoomMonsterSpawnerComponent.h"
 #include "WH/Interaction/WHRoomSpawnerChoice.h"
+#include "WH/Interaction/WHRoomCompletionButton.h"
 #include "Components/BoxComponent.h"
+#include "Components/ChildActorComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "Rooms/DungeonRoomBase.h"
@@ -203,6 +205,47 @@ bool UWHRoomComponent::HasPendingSpawnerChoice() const
 		}
 	}
 	return false;
+}
+
+bool UWHRoomComponent::CanStartTimedCombat() const
+{
+	const UWHRoomClearRule_TimedCombat* TimedRule = Cast<UWHRoomClearRule_TimedCombat>(ClearRule);
+	return TimedRule && TimedRule->CanStartFromInteraction();
+}
+
+bool UWHRoomComponent::TryStartTimedCombat()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return false;
+	}
+	UWHRoomClearRule_TimedCombat* TimedRule = Cast<UWHRoomClearRule_TimedCombat>(ClearRule);
+	if (!TimedRule || !TimedRule->TryStartFromInteraction())
+	{
+		return false;
+	}
+	OnRoomTimedCombatStartRequested.Broadcast(this);
+	return true;
+}
+
+void UWHRoomComponent::SetCompletionButtonsEnabled(EWHRoomCompletionResultType Result, bool bEnabled)
+{
+	AActor* RoomActor = GetOwner();
+	if (!RoomActor || !RoomActor->HasAuthority() || Result == EWHRoomCompletionResultType::None)
+	{
+		return;
+	}
+
+	TArray<UChildActorComponent*> ChildActors;
+	RoomActor->GetComponents<UChildActorComponent>(ChildActors);
+	for (UChildActorComponent* ChildActor : ChildActors)
+	{
+		AWHRoomCompletionButton* Button = ChildActor ? Cast<AWHRoomCompletionButton>(ChildActor->GetChildActor()) : nullptr;
+		if (Button && Button->GetCompletionResult() == Result)
+		{
+			Button->SetButtonEnabled(bEnabled);
+		}
+	}
 }
 
 bool UWHRoomComponent::TrySelectSpawnerGroup(int32 SpawnerNumber)

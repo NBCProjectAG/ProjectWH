@@ -23,6 +23,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	bool IsAvailable() const { return bAvailable; }
+	EWHRoomCompletionResultType GetCompletionResult() const { return CompletionResult; }
 	void TryUse(APawn* InteractingPawn);
 
 	/** 서버: 기믹 조건이 충족됐을 때 버튼을 활성화하거나 다시 잠근다. */
@@ -45,10 +46,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Room")
 	bool bEnableWhenRoomStarts = true;
 
-	/** 선택형 전투방: 스포너 그룹이 선택되면 이 버튼을 비활성화한다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Room")
-	bool bDisableWhenSpawnerGroupSelected = false;
-
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Room")
 	TObjectPtr<UBoxComponent> InteractionBounds;
 
@@ -63,7 +60,6 @@ private:
 	void OnRep_CompletionResult();
 
 	void HandleRoomStateChanged(UWHRoomComponent* Room);
-	void HandleSpawnerGroupSelected(UWHRoomComponent* Room, int32 SelectedNumber);
 	void SetAvailable(bool bInAvailable);
 
 	UPROPERTY(Replicated)
