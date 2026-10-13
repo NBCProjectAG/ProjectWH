@@ -149,9 +149,9 @@ void UWHMonsterPoisonSubsystem::Tick(float DeltaTime)
 }
 
 bool UWHMonsterPoisonSubsystem::ApplyPoison(AActor* Monster, AActor* Target,
-	const FWHMonsterPoisonSettings& Settings)
+	const FWHMonsterPoisonSettings& Settings, int32 AddedStacks)
 {
-	if (!Settings.IsValid() || !GetWorld() || GetWorld()->GetNetMode() == NM_Client
+	if (AddedStacks <= 0 || !Settings.IsValid() || !GetWorld() || GetWorld()->GetNetMode() == NM_Client
 		|| !IsValid(Monster) || !Monster->HasAuthority() || !Monster->IsA<AWHMonsterCharacterBase>()) return false;
 	const APawn* Pawn = Cast<APawn>(Target);
 	UAbilitySystemComponent* ASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Target);
@@ -183,7 +183,7 @@ bool UWHMonsterPoisonSubsystem::ApplyPoison(AActor* Monster, AActor* Target,
 	{
 		// Same kind refreshes without replacing its initial damage/settings snapshot.
 		Existing->Context = Context;
-		bBurst = Existing->State.Refresh(Now);
+		bBurst = Existing->State.Refresh(Now, AddedStacks);
 		BurstFraction = Existing->State.Settings.BurstMaxHealthFraction;
 	}
 	else
@@ -191,9 +191,9 @@ bool UWHMonsterPoisonSubsystem::ApplyPoison(AActor* Monster, AActor* Target,
 		FWHMonsterPoisonRecord Record;
 		Record.Context = Context;
 		Record.State.Start(Now, ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute()),
-			ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute()), Settings);
+			ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute()), Settings, AddedStacks);
 		Active.Types.Add(Settings.PoisonId, Record);
-		bBurst = Settings.bBurstAtMaxStacks && Settings.MaxStacks == 1;
+		bBurst = Settings.bBurstAtMaxStacks && Record.State.Stacks >= Settings.MaxStacks;
 		BurstFraction = Settings.BurstMaxHealthFraction;
 	}
 	if (bBurst) Active.Types.Remove(Settings.PoisonId);
@@ -246,13 +246,20 @@ UWHGoblinShamanPoisonComponent::UWHGoblinShamanPoisonComponent()
 	Poison = MakeSettings();
 }
 
+UWHGoblinShamanEmpoweredPoisonComponent::UWHGoblinShamanEmpoweredPoisonComponent()
+{
+	StacksPerApplication = 3;
+	// The landing skill applies this once to each target in its area.
+	bApplyOnProjectileStop = false;
+}
+
 bool UWHMonsterPoisonComponentBase::ApplyPoisonToTarget(AActor* Target, AActor* SourceMonster)
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority()) return false;
 	if (!SourceMonster)
 		SourceMonster = GetOwner()->IsA<AWHMonsterCharacterBase>() ? GetOwner() : GetOwner()->GetInstigator();
 	if (UWHMonsterPoisonSubsystem* System = GetWorld()->GetSubsystem<UWHMonsterPoisonSubsystem>())
-		return System->ApplyPoison(SourceMonster, Target, Poison);
+		return System->ApplyPoison(SourceMonster, Target, Poison, StacksPerApplication);
 	return false;
 }
 void UWHMonsterPoisonComponentBase::BeginPlay()

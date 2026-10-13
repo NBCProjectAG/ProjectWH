@@ -13,10 +13,10 @@ struct FWHMonsterPoisonState
 	double ExpiresAt = 0.0;
 	double NextTickAt = 0.0;
 
-	void Start(double Now, float Health, float MaxHealth, const FWHMonsterPoisonSettings& InSettings)
+	void Start(double Now, float Health, float MaxHealth, const FWHMonsterPoisonSettings& InSettings, int32 InitialStacks = 1)
 	{
 		Settings = InSettings;
-		Stacks = 1;
+		Stacks = FMath::Clamp(InitialStacks, 1, Settings.MaxStacks);
 		const float Snapshot = Settings.DamageBasis == EWHMonsterPoisonDamageBasis::InitialMaxHealth ? MaxHealth : Health;
 		TickDamage = Settings.DamageBasis == EWHMonsterPoisonDamageBasis::FlatPerTick
 			? Settings.FlatTickDamage : FMath::Max(0.f, Snapshot) * Settings.TickFraction;
@@ -24,10 +24,11 @@ struct FWHMonsterPoisonState
 		NextTickAt = Now + Settings.Interval;
 	}
 
-	bool Refresh(double Now)
+	bool Refresh(double Now, int32 AddedStacks = 1)
 	{
+		if (AddedStacks <= 0) return false;
 		ExpiresAt = Now + Settings.Duration;
-		Stacks = FMath::Min(Stacks + 1, Settings.MaxStacks);
+		Stacks += FMath::Min(AddedStacks, Settings.MaxStacks - Stacks);
 		return Settings.bBurstAtMaxStacks && Stacks >= Settings.MaxStacks;
 	}
 

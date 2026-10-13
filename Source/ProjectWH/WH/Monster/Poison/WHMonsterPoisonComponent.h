@@ -51,7 +51,7 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 	virtual void Deinitialize() override;
-	bool ApplyPoison(AActor* Monster, AActor* Target, const FWHMonsterPoisonSettings& Settings);
+	bool ApplyPoison(AActor* Monster, AActor* Target, const FWHMonsterPoisonSettings& Settings, int32 AddedStacks = 1);
 
 	/** No ID returns the sum of stacks; specify an ID to inspect one poison kind. */
 	UFUNCTION(BlueprintPure, Category="Monster|Poison")
@@ -75,6 +75,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Poison")
 	FWHMonsterPoisonSettings Poison;
+
+	/** Application strength belongs to the skill; the poison kind stays the same. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Poison", meta=(ClampMin="1"))
+	int32 StacksPerApplication = 1;
 
 	/** Disable for melee/area poison and invoke ApplyPoisonToTarget explicitly. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Poison")
@@ -105,6 +109,15 @@ class PROJECTWH_API UWHGoblinShamanPoisonComponent : public UWHMonsterPoisonComp
 public:
 	UWHGoblinShamanPoisonComponent();
 	static FWHMonsterPoisonSettings MakeSettings();
+};
+
+/** Skill two shares the shaman poison kind, but adds three stacks per target. */
+UCLASS(Blueprintable, ClassGroup=(Monster), meta=(BlueprintSpawnableComponent))
+class PROJECTWH_API UWHGoblinShamanEmpoweredPoisonComponent : public UWHGoblinShamanPoisonComponent
+{
+	GENERATED_BODY()
+public:
+	UWHGoblinShamanEmpoweredPoisonComponent();
 };
 
 /** Existing assets keep this serialized class; new assets use the named shaman child. */

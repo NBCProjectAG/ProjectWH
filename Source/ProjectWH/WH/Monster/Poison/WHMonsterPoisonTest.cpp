@@ -56,6 +56,16 @@ bool FWHMonsterPoisonTimingTest::RunTest(const FString& Parameters)
 	Other.FlatTickDamage = 7.f;
 	State.Start(40., 200.f, 1000.f, Other);
 	TestEqual(TEXT("Flat poison uses configured tick damage"), State.TickDamage, 7.f);
+	State.Start(50., 1000.f, 1000.f, Settings, 3);
+	TestEqual(TEXT("Empowered first application starts at three"), State.Stacks, 3);
+	TestFalse(TEXT("Three more stacks do not burst at six"), State.Refresh(51., 3));
+	TestEqual(TEXT("Empowered refresh adds three"), State.Stacks, 6);
+	State.Refresh(52., 2);
+	TestTrue(TEXT("Eight plus three crosses burst threshold"), State.Refresh(53., 3));
+	TestEqual(TEXT("Overflow does not leave eleven stacks"), State.Stacks, 10);
+	State.Start(60., 1000.f, 1000.f, Settings, 3);
+	TestFalse(TEXT("Zero stacks cannot refresh"), State.Refresh(61., 0));
+	TestEqual(TEXT("Invalid refresh preserves duration"), State.ExpiresAt, 65.);
 	return true;
 }
 
@@ -208,6 +218,16 @@ bool FWHMonsterPoisonKindsTest::RunTest(const FString& Parameters)
 	World->TimeSeconds += 10.f;
 	System->Tick(10.f);
 	TestEqual(TEXT("Capped slow fully restores"), ASC->GetNumericAttribute(Speed), 600.f);
+	TestTrue(TEXT("Empowered hit applies three stacks atomically"), System->ApplyPoison(Source, Target, Shaman, 3));
+	TestEqual(TEXT("Empowered stack count"), System->GetPoisonStacks(Target, Shaman.PoisonId), 3);
+	TestEqual(TEXT("Empowered hit does not triple slow"), ASC->GetNumericAttribute(Speed), 480.f);
+	TestFalse(TEXT("Zero-stack application rejected"), System->ApplyPoison(Source, Target, Shaman, 0));
+	System->ApplyPoison(Source, Target, Shaman, 5);
+	TestEqual(TEXT("Normal and empowered hits share one poison"), System->GetPoisonStacks(Target, Shaman.PoisonId), 8);
+	System->ApplyPoison(Source, Target, Shaman, 3);
+	TestEqual(TEXT("Crossing ten causes one burst"), ASC->GetNumericAttribute(Health), 100.f);
+	TestEqual(TEXT("Burst discards overflow"), System->GetPoisonStacks(Target, Shaman.PoisonId), 0);
+	TestEqual(TEXT("Empowered burst clears slow"), ASC->GetNumericAttribute(Speed), 600.f);
 
 	// Check the existing saved Blueprint still resolves its native component hierarchy.
 	UClass* ProjectileClass = LoadClass<AActor>(nullptr,
