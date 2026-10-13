@@ -9,6 +9,14 @@ class UDungeonContentZoneComponent;
 class UWHRoomComponent;
 class AWHMonsterCharacterBase;
 
+UENUM(BlueprintType)
+enum class EWHMonsterSpawnRotationMode : uint8
+{
+	RoomRelative UMETA(DisplayName = "Room Relative"),
+	ZoneForward UMETA(DisplayName = "Zone Forward"),
+	Random UMETA(DisplayName = "Random")
+};
+
 /** Server-side monster spawner for a dungeon room. Add several to a room BP for different gimmick choices. */
 UCLASS(ClassGroup = (WH), meta = (BlueprintSpawnableComponent))
 class PROJECTWH_API UWHRoomMonsterSpawnerComponent : public UActorComponent
@@ -64,6 +72,15 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Placement", meta = (ClampMin = "0.0"))
 	float FloorSearchDepth = 200.f;
+
+	/** Room Relative adds Spawn Yaw to the room's world yaw; Zone Forward uses the selected Monster zone's yaw. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Rotation")
+	EWHMonsterSpawnRotationMode SpawnRotationMode = EWHMonsterSpawnRotationMode::RoomRelative;
+
+	/** Yaw offset from the room's forward direction in Room Relative mode. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Rotation",
+		meta = (EditCondition = "SpawnRotationMode == EWHMonsterSpawnRotationMode::RoomRelative", UIMin = "-180.0", UIMax = "180.0"))
+	float SpawnYaw = 0.f;
 
 	/** Server: spawn now, then repeat if RepeatInterval > 0. Can be called by a room gimmick. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Spawner")

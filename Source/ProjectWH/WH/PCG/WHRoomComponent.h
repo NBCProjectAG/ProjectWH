@@ -126,6 +126,10 @@ public:
 	int32 GetSelectedSpawnerNumber() const { return SelectedSpawnerNumber; }
 	bool HasCombatStarted() const { return bCombatStarted; }
 
+	/** 서버: 이 방의 Child Actor 완료 버튼 중 지정한 결과의 버튼을 켜거나 끈다. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room")
+	void SetCompletionButtonsEnabled(EWHRoomCompletionResultType Result, bool bEnabled);
+
 	/** Server: start this room's interactive Timed Combat rule once. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room|Timed Combat")
 	bool TryStartTimedCombat();
