@@ -99,6 +99,9 @@ public:
 
 	/** True while this spawner has another scheduled wave. Used by Kill All Monsters. */
 	bool HasPendingWaves() const { return bSpawning; }
+	
+	/** 이 스포너가 생성한 몬스터 기록을 읽기 전용으로 반환한다. */
+	const TArray<TWeakObjectPtr<AWHMonsterCharacterBase>>& GetSpawnedMonsterRecords() const	{ return SpawnedMonsters; }
 
 protected:
 	virtual void BeginPlay() override;
