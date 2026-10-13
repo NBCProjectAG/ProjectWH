@@ -51,7 +51,7 @@ void UWHRoomMonsterSpawnerComponent::HandleRoomStateChanged(UWHRoomComponent* Ro
 	}
 	if (Room->GetRoomState() == EWHRoomStateType::Active)
 	{
-		if (bSpawnOnRoomStart && SpawnerNumber == 0)
+		if (bSpawnOnRoomStart && !bStartByTimedCombatRule && SpawnerNumber == 0)
 		{
 			StartSpawning();
 		}

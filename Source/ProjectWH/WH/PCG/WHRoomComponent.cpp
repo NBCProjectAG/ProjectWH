@@ -205,6 +205,27 @@ bool UWHRoomComponent::HasPendingSpawnerChoice() const
 	return false;
 }
 
+bool UWHRoomComponent::CanStartTimedCombat() const
+{
+	const UWHRoomClearRule_TimedCombat* TimedRule = Cast<UWHRoomClearRule_TimedCombat>(ClearRule);
+	return TimedRule && TimedRule->CanStartFromInteraction();
+}
+
+bool UWHRoomComponent::TryStartTimedCombat()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return false;
+	}
+	UWHRoomClearRule_TimedCombat* TimedRule = Cast<UWHRoomClearRule_TimedCombat>(ClearRule);
+	if (!TimedRule || !TimedRule->TryStartFromInteraction())
+	{
+		return false;
+	}
+	OnRoomTimedCombatStartRequested.Broadcast(this);
+	return true;
+}
+
 bool UWHRoomComponent::TrySelectSpawnerGroup(int32 SpawnerNumber)
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority() || RoomState != EWHRoomStateType::Active

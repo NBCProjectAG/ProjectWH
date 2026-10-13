@@ -22,6 +22,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner")
 	bool bSpawnOnRoomStart = true;
 
+	/** Timed Combat rule starts this spawner after its preparation delay, overriding Spawn On Room Start. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner")
+	bool bStartByTimedCombatRule = false;
+
 	/** 0: no choice group. Positive numbers are started together by a matching room choice object. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner", meta = (ClampMin = "0"))
 	int32 SpawnerNumber = 0;
