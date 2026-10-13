@@ -6,6 +6,7 @@
 
 class UWHRoomComponent;
 class AWHMonsterCharacterBase;
+class UWHRoomMonsterSpawnerComponent;
 
 /**
  * 방 클리어 조건. 방 BP의 UWHRoomComponent → Clear Rule에서 클래스를 고르고 그 자리에서 값을 편집한다.
@@ -66,6 +67,49 @@ private:
 
 	TWeakObjectPtr<AWHMonsterCharacterBase> Boss;
 	FTimerHandle CheckTimerHandle;
+};
+
+/** Start configured spawners after a delay. Success button, monster defeat, or a room clear signal can finish the room. */
+UCLASS(DisplayName = "Timed Combat")
+class PROJECTWH_API UWHRoomClearRule_TimedCombat : public UWHRoomClearRule
+{
+	GENERATED_BODY()
+
+public:
+	virtual void BeginRule_Implementation() override;
+	virtual void EndRule_Implementation() override;
+
+	/** Server: start the spawners and time limit immediately after a room start object is used. */
+	bool TryStartFromInteraction();
+	bool CanStartFromInteraction() const;
+
+	/** Wait for a room start object instead of beginning on room entry. */
+	UPROPERTY(EditAnywhere, Category = "WH|Room|Timed Combat")
+	bool bStartOnInteraction = false;
+
+	/** Delay after room entry in automatic mode. Interaction mode starts immediately when used. */
+	UPROPERTY(EditAnywhere, Category = "WH|Room|Timed Combat", meta = (ClampMin = "0.0"))
+	float PreparationDuration = 3.f;
+
+	/** Seconds before the room ends as TimedOut, unless a success condition clears it first. */
+	UPROPERTY(EditAnywhere, Category = "WH|Room|Timed Combat", meta = (ClampMin = "0.1", UIMin = "0.1"))
+	float TimeLimit = 60.f;
+
+private:
+	void StartPreparation();
+	void StartChallenge();
+	void CheckMonsters();
+	void HandleTimeExpired();
+
+	FTimerHandle PreparationTimerHandle;
+	FTimerHandle TimeLimitTimerHandle;
+	FTimerHandle CheckTimerHandle;
+	TArray<TWeakObjectPtr<UWHRoomMonsterSpawnerComponent>> ChallengeSpawners;
+	bool bChallengeStarted = false;
+	bool bSpawnerStartFailed = false;
+	bool bHasMonsterObjective = false;
+	bool bRuleBegun = false;
+	bool bStartRequested = false;
 };
 
 /** 방 BP가 직접 GetRoom → ClearRoom을 호출한다 (한 번 쓰는 퍼즐/기믹). 여러 방에서 쓰는 기믹은 규칙 클래스로 만든다. */

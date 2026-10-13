@@ -74,6 +74,7 @@ struct PROJECTWH_API FWHRoomMessageStruct
 DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomStateChanged, UWHRoomComponent* /*Room*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomCombatStarted, UWHRoomComponent* /*Room*/);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FWHOnRoomSpawnerGroupSelected, UWHRoomComponent* /*Room*/, int32 /*SpawnerNumber*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomTimedCombatStartRequested, UWHRoomComponent* /*Room*/);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FWHOnRoomCompleted, UWHRoomComponent*, Room, EWHRoomCompletionResultType, Result);
 
 /**
@@ -125,7 +126,12 @@ public:
 	int32 GetSelectedSpawnerNumber() const { return SelectedSpawnerNumber; }
 	bool HasCombatStarted() const { return bCombatStarted; }
 
-	/** 서버: 살아 있는 방 소속 몬스터만 보상/처치 기록 없이 제거한 뒤 방을 클리어한다. */
+	/** Server: start this room's interactive Timed Combat rule once. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room|Timed Combat")
+	bool TryStartTimedCombat();
+	bool CanStartTimedCombat() const;
+
+	/** 서버: 기믹의 클리어 신호로 사용 가능. 살아 있는 방 소속 몬스터를 보상/처치 기록 없이 제거하고 클리어한다. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room")
 	void ClearRoomAndDespawnMonsters();
 
@@ -152,6 +158,7 @@ public:
 	FWHOnRoomStateChanged OnRoomStateChanged;
 	FWHOnRoomCombatStarted OnRoomCombatStarted;
 	FWHOnRoomSpawnerGroupSelected OnRoomSpawnerGroupSelected;
+	FWHOnRoomTimedCombatStartRequested OnRoomTimedCombatStartRequested;
 
 	/** 서버 전용. 방 BP의 보상 기믹은 Result == Success일 때만 보상을 지급한다. */
 	UPROPERTY(BlueprintAssignable, Category = "WH|Room")

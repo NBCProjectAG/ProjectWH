@@ -132,3 +132,161 @@ void UWHRoomClearRule_KillBoss::CheckBoss()
 	}
 	GetRoom()->ClearRoom();
 }
+
+// ── TimedCombat ──
+
+void UWHRoomClearRule_TimedCombat::BeginRule_Implementation()
+{
+	UWHRoomComponent* Room = GetRoom();
+	if (!Room || !Room->GetOwner())
+	{
+		return;
+	}
+
+	bChallengeStarted = false;
+	bSpawnerStartFailed = false;
+	bHasMonsterObjective = false;
+	bRuleBegun = true;
+	bStartRequested = false;
+	ChallengeSpawners.Reset();
+
+	TArray<UWHRoomMonsterSpawnerComponent*> Spawners;
+	Room->GetOwner()->GetComponents<UWHRoomMonsterSpawnerComponent>(Spawners);
+	for (UWHRoomMonsterSpawnerComponent* Spawner : Spawners)
+	{
+		if (Spawner && Spawner->bStartByTimedCombatRule)
+		{
+			ChallengeSpawners.Add(Spawner);
+			if (Spawner->GetSpawnerNumber() != 0)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[WHRoom] %s: %s has a choice number; a choice object can start it before the preparation delay"),
+					*GetNameSafe(Room->GetOwner()), *GetNameSafe(Spawner));
+			}
+		}
+	}
+	bHasMonsterObjective = !ChallengeSpawners.IsEmpty() || !Room->GetRoomMonsters().IsEmpty();
+
+	if (!bStartOnInteraction)
+	{
+		StartPreparation();
+	}
+}
+
+void UWHRoomClearRule_TimedCombat::EndRule_Implementation()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(PreparationTimerHandle);
+		World->GetTimerManager().ClearTimer(TimeLimitTimerHandle);
+		World->GetTimerManager().ClearTimer(CheckTimerHandle);
+	}
+	ChallengeSpawners.Reset();
+	bChallengeStarted = false;
+	bSpawnerStartFailed = false;
+	bHasMonsterObjective = false;
+	bRuleBegun = false;
+	bStartRequested = false;
+}
+
+bool UWHRoomClearRule_TimedCombat::CanStartFromInteraction() const
+{
+	const UWHRoomComponent* Room = GetRoom();
+	return bStartOnInteraction && !bStartRequested && Room
+		&& Room->GetRoomState() == EWHRoomStateType::Active;
+}
+
+bool UWHRoomClearRule_TimedCombat::TryStartFromInteraction()
+{
+	if (!bRuleBegun || !CanStartFromInteraction())
+	{
+		return false;
+	}
+	bStartRequested = true;
+	StartChallenge();
+	return true;
+}
+
+void UWHRoomClearRule_TimedCombat::StartPreparation()
+{
+	if (bStartRequested)
+	{
+		return;
+	}
+	bStartRequested = true;
+	if (PreparationDuration <= 0.f)
+	{
+		StartChallenge();
+	}
+	else
+	{
+		GetWorld()->GetTimerManager().SetTimer(PreparationTimerHandle, this,
+			&UWHRoomClearRule_TimedCombat::StartChallenge, PreparationDuration, false);
+	}
+}
+
+void UWHRoomClearRule_TimedCombat::StartChallenge()
+{
+	UWHRoomComponent* Room = GetRoom();
+	if (!Room || Room->GetRoomState() != EWHRoomStateType::Active || bChallengeStarted)
+	{
+		return;
+	}
+
+	bChallengeStarted = true;
+	for (const TWeakObjectPtr<UWHRoomMonsterSpawnerComponent>& Spawner : ChallengeSpawners)
+	{
+		if (UWHRoomMonsterSpawnerComponent* ValidSpawner = Spawner.Get())
+		{
+			if (ValidSpawner->CanStartSpawning())
+			{
+				ValidSpawner->StartSpawning();
+			}
+			else
+			{
+				bSpawnerStartFailed = true;
+				UE_LOG(LogTemp, Error, TEXT("[WHRoom] %s: Timed Combat could not start spawner %s"),
+					*GetNameSafe(Room->GetOwner()), *GetNameSafe(ValidSpawner));
+			}
+		}
+		else
+		{
+			bSpawnerStartFailed = true;
+		}
+	}
+	GetWorld()->GetTimerManager().SetTimer(TimeLimitTimerHandle, this,
+		&UWHRoomClearRule_TimedCombat::HandleTimeExpired, FMath::Max(TimeLimit, 0.1f), false);
+	GetWorld()->GetTimerManager().SetTimer(CheckTimerHandle, this,
+		&UWHRoomClearRule_TimedCombat::CheckMonsters, RuleCheckInterval, true);
+	CheckMonsters();
+}
+
+void UWHRoomClearRule_TimedCombat::CheckMonsters()
+{
+	UWHRoomComponent* Room = GetRoom();
+	if (!bChallengeStarted || bSpawnerStartFailed || !bHasMonsterObjective || !Room
+		|| Room->GetRoomState() != EWHRoomStateType::Active
+		|| !Room->GetLivingRoomMonsters().IsEmpty())
+	{
+		return;
+	}
+	TArray<UWHRoomMonsterSpawnerComponent*> Spawners;
+	Room->GetOwner()->GetComponents<UWHRoomMonsterSpawnerComponent>(Spawners);
+	for (const UWHRoomMonsterSpawnerComponent* Spawner : Spawners)
+	{
+		if (Spawner && Spawner->HasPendingWaves())
+		{
+			return;
+		}
+	}
+
+	GetWorld()->GetTimerManager().ClearTimer(CheckTimerHandle);
+	Room->ClearRoom();
+}
+
+void UWHRoomClearRule_TimedCombat::HandleTimeExpired()
+{
+	if (UWHRoomComponent* Room = GetRoom(); Room && Room->GetRoomState() == EWHRoomStateType::Active)
+	{
+		Room->CompleteRoom(EWHRoomCompletionResultType::TimedOut);
+	}
+}
