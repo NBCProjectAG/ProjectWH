@@ -233,6 +233,7 @@ void UWHRoomClearRule_TimedCombat::StartChallenge()
 	}
 
 	bChallengeStarted = true;
+	Room->SetCompletionButtonsEnabled(EWHRoomCompletionResultType::GiveUp, false);
 	for (const TWeakObjectPtr<UWHRoomMonsterSpawnerComponent>& Spawner : ChallengeSpawners)
 	{
 		if (UWHRoomMonsterSpawnerComponent* ValidSpawner = Spawner.Get())

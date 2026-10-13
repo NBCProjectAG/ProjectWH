@@ -195,8 +195,22 @@ int32 UWHRoomMonsterSpawnerComponent::SpawnWave()
 				continue;
 			}
 
+			float Yaw = GetOwner()->GetActorRotation().Yaw + SpawnYaw;
+			switch (SpawnRotationMode)
+			{
+			case EWHMonsterSpawnRotationMode::ZoneForward:
+				Yaw = Zone->GetComponentRotation().Yaw;
+				break;
+			case EWHMonsterSpawnRotationMode::Random:
+				Yaw = RandomStream.FRandRange(-180.f, 180.f);
+				break;
+			case EWHMonsterSpawnRotationMode::RoomRelative:
+			default:
+				break;
+			}
+
 			AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(
-				GetWorld()->SpawnActor<AActor>(MonsterClass, FTransform(SpawnPoint)));
+				GetWorld()->SpawnActor<AActor>(MonsterClass, FTransform(FRotator(0.f, Yaw, 0.f), SpawnPoint)));
 			if (Monster)
 			{
 				SpawnedMonsters.Add(Monster);
