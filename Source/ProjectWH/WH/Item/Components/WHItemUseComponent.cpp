@@ -202,6 +202,11 @@ void UWHItemUseComponent::UseItemOnServer(FGuid ItemInstanceId)
 			// Instant GE는 IsValid()가 아니라 이 함수로 적용 여부를 확인.
 		const bool bApplied = AppliedHandle.WasSuccessfullyApplied();
 		AppliedCount += bApplied ? 1 : 0;
+		if (bApplied && AppliedHandle.IsValid() && UseFragment->bZombieAura)
+		{
+			if (UWHRelicRuntimeComponent* Runtime = PlayerController->PlayerState->FindComponentByClass<UWHRelicRuntimeComponent>())
+				Runtime->TrackZombieEffect(ASC, AppliedHandle);
+		}
 		if (bApplied && SpecHandle.Data->Def->IsA<UWHConsumableLifeStealEffect>())
 		{
 			if (UWHRelicRuntimeComponent* Runtime = PlayerController->PlayerState->FindComponentByClass<UWHRelicRuntimeComponent>())

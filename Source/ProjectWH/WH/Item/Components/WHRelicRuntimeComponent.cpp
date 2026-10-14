@@ -18,6 +18,7 @@
 #include "WH/Combat/WHCombatStatics.h"
 #include "WH/Item/Components/WHRelicComponent.h"
 #include "WH/Item/Effects/WHRelicRuntimeEffects.h"
+#include "WH/Item/Actors/WHItemEffectVisualActor.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/Item/Types/WHRelicRuntimeMath.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
@@ -123,8 +124,77 @@ void UWHRelicRuntimeComponent::Synchronize(UWHRelicComponent* RelicOwner)
 	UpdateMoveSpeed();
 	bNeedsMoveBridge = bNextMoveBridge;
 	UpdateMoveSpeed();
-	SetComponentTickEnabled(!Present.IsEmpty() || GetConsumableLifeStealPercent() > 0.f);
+	UpdateItemVisuals();
+	SetComponentTickEnabled(!Present.IsEmpty() || GetConsumableLifeStealPercent() > 0.f || HasActiveZombieEffect());
 	UpdateAttackBlock(bNextDashOnly);
+}
+
+void UWHRelicRuntimeComponent::TrackZombieEffect(UAbilitySystemComponent* SourceASC, FActiveGameplayEffectHandle Handle)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !SourceASC || !SourceASC->GetActiveGameplayEffect(Handle)) return;
+	Synchronize(GetOwner()->FindComponentByClass<UWHRelicComponent>());
+	if (OwnerASC.Get() != SourceASC) return;
+	ZombieEffectHandles.Add(Handle);
+	SetComponentTickEnabled(true);
+	UpdateItemVisuals();
+}
+
+bool UWHRelicRuntimeComponent::HasActiveZombieEffect() const
+{
+	if (!OwnerASC.IsValid()) return false;
+	for (const FActiveGameplayEffectHandle Handle : ZombieEffectHandles)
+		if (OwnerASC->GetActiveGameplayEffect(Handle)) return true;
+	return false;
+}
+
+void UWHRelicRuntimeComponent::UpdateItemVisuals()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetWorld()) return;
+	for (auto It = ZombieEffectHandles.CreateIterator(); It; ++It)
+		if (!OwnerASC.IsValid() || !OwnerASC->GetActiveGameplayEffect(*It)) It.RemoveCurrent();
+	FWHItemVisualState Visual;
+	Visual.TargetPawn = OwnerASC.IsValid() ? Cast<APawn>(OwnerASC->GetAvatarActor()) : nullptr;
+	const bool bAlive = IsValid(Visual.TargetPawn) && IsAlive(OwnerASC.Get());
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (bAlive)
+		for (const auto& State : States)
+		{
+			if (State.Settings.AuraDefenseReduction > 0.f)
+				Visual.DefenseRadius = FMath::Max(Visual.DefenseRadius, State.Settings.AuraRadius);
+			if (State.Settings.AuraAttackPowerReductionPercent > 0.f)
+				Visual.SuppressionRadius = FMath::Max(Visual.SuppressionRadius, State.Settings.AuraRadius);
+			if (State.Settings.AuraDamagePerSecond > 0.f)
+				Visual.PlagueRadius = FMath::Max(Visual.PlagueRadius, State.Settings.AuraRadius);
+			if (AWHItemEffectVisualActor::AreCharacterAurasVisible()
+				&& State.KillStacks > 0 && Now < State.KillExpiresAt)
+			{
+				Visual.bSealAura |= State.Settings.KillMoveSpeedPercent > 0.f;
+				if (State.Settings.KillAttackPowerPerStack > 0.f)
+					Visual.GrimoireStacks = FMath::Max(Visual.GrimoireStacks, FMath::Clamp(State.KillStacks, 0, 5));
+			}
+		}
+	if (AWHItemEffectVisualActor::AreCharacterAurasVisible())
+	{
+		Visual.bZombieAura = bAlive && HasActiveZombieEffect();
+		Visual.bPsychoAura = bAlive && GetConsumableLifeStealPercent() > 0.f;
+		Visual.PsychoHitAt = Visual.bPsychoAura ? LastPsychoHitAt : -1000.;
+		Visual.SealActivatedAt = Visual.bSealAura ? LastSealActivatedAt : -1000.;
+	}
+	if (Visual.DefenseRadius <= 0.f && Visual.SuppressionRadius <= 0.f && Visual.PlagueRadius <= 0.f
+		&& !Visual.bZombieAura && !Visual.bPsychoAura && !Visual.bSealAura && Visual.GrimoireStacks == 0)
+	{
+		if (IsValid(ItemVisuals)) ItemVisuals->Destroy();
+		ItemVisuals = nullptr;
+		return;
+	}
+	if (!IsValid(ItemVisuals))
+	{
+		FActorSpawnParameters Params;
+		Params.Owner = Visual.TargetPawn;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ItemVisuals = GetWorld()->SpawnActor<AWHItemEffectVisualActor>(Visual.TargetPawn->GetActorLocation(), FRotator::ZeroRotator, Params);
+	}
+	if (IsValid(ItemVisuals)) ItemVisuals->SetVisualState(Visual);
 }
 
 void UWHRelicRuntimeComponent::RefreshConsumableLifeSteal()
@@ -200,6 +270,10 @@ void UWHRelicRuntimeComponent::BindPawn()
 void UWHRelicRuntimeComponent::ResetRuntime()
 {
 	TGuardValue<bool> Guard(bUpdatingModifiers, true);
+	if (IsValid(ItemVisuals) && GetOwner() && GetOwner()->HasAuthority()) ItemVisuals->Destroy();
+	ItemVisuals = nullptr;
+	ZombieEffectHandles.Reset();
+	LastPsychoHitAt = LastSealActivatedAt = -1000.;
 	for (auto& State : States) RemoveState(State);
 	UpdateAttackBlock(false);
 	States.Reset();
@@ -329,12 +403,16 @@ void UWHRelicRuntimeComponent::ProcessDamageEvents()
 	for (const auto& Event : Events)
 	{
 		const float ConsumableHeal = Event.Damage * Event.ConsumableLifeStealPercent;
+		if (ConsumableHeal > 0.f) LastPsychoHitAt = GetWorld()->GetTimeSeconds();
 		float Heal = ConsumableHeal;
 		for (auto& State : States)
 		{
 			Heal += Event.Damage * FMath::Max(0.f, State.Settings.LifeStealPercent);
 			if (Event.bKilled && (State.Settings.KillAttackPowerPerStack > 0.f || State.Settings.KillDefensePerStack > 0.f || State.Settings.KillMoveSpeedPercent > 0.f))
 			{
+				if (State.Settings.KillMoveSpeedPercent > 0.f
+					&& (State.KillStacks <= 0 || GetWorld()->GetTimeSeconds() >= State.KillExpiresAt))
+					LastSealActivatedAt = GetWorld()->GetTimeSeconds();
 				State.KillStacks = WHRelicRuntimeMath::AddKillStack(State.KillStacks, State.Settings.MaxKillStacks);
 				State.KillExpiresAt = GetWorld()->GetTimeSeconds() + FMath::Max(0.f, State.Settings.KillBuffDuration);
 				UE_LOG(LogTemp, Log, TEXT("[WHRelicRuntime] Kill Item=%s Stacks=%d Duration=%.1f"), *State.DefinitionId.ToString(), State.KillStacks, State.Settings.KillBuffDuration);
@@ -469,7 +547,7 @@ void UWHRelicRuntimeComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	const APlayerState* PS = Cast<APlayerState>(GetOwner());
 	const auto* PawnASC = PS ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PS->GetPawn()) : nullptr;
 	if (PawnASC != OwnerASC.Get() || bPendingSynchronize) Synchronize(ParentRelics.Get());
-	if (!OwnerASC.IsValid()) return;
+	if (!OwnerASC.IsValid()) { UpdateItemVisuals(); return; }
 	UpdateMoveSpeed();
 	if (!GetOwner()->HasAuthority()) return;
 	for (int32 Index = PendingMonsters.Num() - 1; Index >= 0; --Index)
@@ -481,7 +559,8 @@ void UWHRelicRuntimeComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	}
 	ProcessDamageEvents();
 	UpdateDamageMonitoring();
-	if (States.IsEmpty() && GetConsumableLifeStealPercent() <= 0.f && !bPendingSynchronize)
+	UpdateItemVisuals();
+	if (States.IsEmpty() && GetConsumableLifeStealPercent() <= 0.f && !HasActiveZombieEffect() && !bPendingSynchronize)
 	{
 		SetComponentTickEnabled(false);
 		return;

@@ -10,6 +10,7 @@ class UAbilitySystemComponent;
 class UGameplayEffect;
 class UWHRelicComponent;
 class UAnimMontage;
+class AWHItemEffectVisualActor;
 
 struct FWHRuntimeAuraHandles
 {
@@ -46,12 +47,21 @@ public:
 	void Synchronize(UWHRelicComponent* RelicOwner);
 	void ResetRuntime();
 	void RefreshConsumableLifeSteal();
+	void TrackZombieEffect(UAbilitySystemComponent* SourceASC, FActiveGameplayEffectHandle Handle);
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
 	friend class FWHRelicRuntimeGameplayTest;
 	friend class FWHConsumableLifeStealRuntimeTest;
+	friend class FWHItemVisualLifecycleTest;
+	friend class FWHItemVisualCandidatesTest;
+	friend class FWHItemVisualDisabledTest;
+	TSet<FActiveGameplayEffectHandle> ZombieEffectHandles;
+	UPROPERTY(Transient)
+	TObjectPtr<AWHItemEffectVisualActor> ItemVisuals;
+	bool HasActiveZombieEffect() const;
+	void UpdateItemVisuals();
 	TWeakObjectPtr<UWHRelicComponent> ParentRelics;
 	TWeakObjectPtr<UAbilitySystemComponent> OwnerASC;
 	TArray<FWHRuntimeRelicState> States;
@@ -67,6 +77,8 @@ private:
 	bool bNeedsMoveBridge = false;
 	bool bAttackAbilitiesBlocked = false;
 	bool bPendingSynchronize = false;
+	double LastPsychoHitAt = -1000.;
+	double LastSealActivatedAt = -1000.;
 	void UpdateAttackBlock(bool bDashOnly);
 	double NextAuraUpdate = 0.;
 	void BindPawn();
