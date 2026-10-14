@@ -37,9 +37,11 @@ void AWHRoomLightOrb::BeginPlay()
 {
     Super::BeginPlay();
 
-    // 부모 방의 생성 순서에 따라 아직 찾지 못할 수 있으므로,
-    // 실패하면 Tick에서 다시 찾는다.
-    FindPatrolSpline();
+    // 스플라인 순회 방식일 때만 경로를 찾는다.
+    if (MovementMode == EWHLightOrbMovementMode::SplinePatrol)
+    {
+        FindPatrolSpline();
+    }
 }
 
 void AWHRoomLightOrb::GetLifetimeReplicatedProps(
@@ -47,6 +49,7 @@ void AWHRoomLightOrb::GetLifetimeReplicatedProps(
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
+    DOREPLIFETIME(AWHRoomLightOrb, MovementMode);
     DOREPLIFETIME(AWHRoomLightOrb, PatrolSpeed);
     DOREPLIFETIME(AWHRoomLightOrb, InitialPatrolDistance);
     DOREPLIFETIME(AWHRoomLightOrb, OrbitStartServerTime);
@@ -99,6 +102,12 @@ bool AWHRoomLightOrb::FindPatrolSpline()
 void AWHRoomLightOrb::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    
+    // 고정형은 배치된 위치를 유지한다.
+    if (MovementMode == EWHLightOrbMovementMode::Stationary)
+    {
+        return;
+    }
 
     if (!PatrolSpline.IsValid() && !FindPatrolSpline())
     {

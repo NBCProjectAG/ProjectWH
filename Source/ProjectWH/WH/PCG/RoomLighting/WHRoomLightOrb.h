@@ -9,6 +9,15 @@
 class USceneComponent;
 class USplineComponent;
 
+/** 구슬의 이동 방식. */
+UENUM(BlueprintType)
+enum class EWHLightOrbMovementMode : uint8
+{
+	SplinePatrol UMETA(DisplayName = "Spline Patrol"),	//부모 방의 스플라인을 따라 순회
+	Stationary UMETA(DisplayName = "Stationary")	// 배치한 위치에 고정
+};
+
+
 /**
  * 방 BP의 Child Actor로 배치하는 이동 광원.
  * 이동 경로는 부모 방의 태그된 Spline Component를 사용한다.
@@ -32,6 +41,12 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	
+	/** BP의 Class Defaults에서 이동 방식을 선택한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated,
+		Category = "WH|Light Orb")
+	EWHLightOrbMovementMode MovementMode =
+		EWHLightOrbMovementMode::SplinePatrol;
 
 	/** 방에 고정되는 액터 기준점. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly,
