@@ -185,11 +185,45 @@ void AWHCharacter::RefreshElementVisuals()
 	const AWHPlayerState* WHPS = GetPlayerState<AWHPlayerState>();
 	const FName Element = WHPS ? WHPS->GetStartingElement() : NAME_None;
 	const FWHElementVisualStruct* Visual = ElementVisuals.Find(Element);
-	if (!Visual || Element == AppliedVisualElement)
+	if (Element == AppliedVisualElement || (!Visual && !Element.IsNone()))
 	{
 		return;
 	}
 	AppliedVisualElement = Element;
+
+	// 원소 해제 (개발 도구): 오라를 끄고 눈·머리를 원래 머티리얼 값으로
+	if (!Visual)
+	{
+		AuraComponent->Deactivate();
+		USkeletalMeshComponent* MeshComp = GetMesh();
+		const int32 FaceIndex = MeshComp->GetMaterialIndex(FaceMaterialSlot);
+		UMaterialInstanceDynamic* FaceMID = FaceIndex != INDEX_NONE ? Cast<UMaterialInstanceDynamic>(MeshComp->GetMaterial(FaceIndex)) : nullptr;
+		if (FaceMID && FaceMID->Parent)
+		{
+			for (const FName& Param : EyeTextureParameters)
+			{
+				UTexture* Original = nullptr;
+				if (FaceMID->Parent->GetTextureParameterValue(FHashedMaterialParameterInfo(Param), Original))
+				{
+					FaceMID->SetTextureParameterValue(Param, Original);
+				}
+			}
+		}
+		const int32 HairIndex = MeshComp->GetMaterialIndex(HairMaterialSlot);
+		UMaterialInstanceDynamic* HairMID = HairIndex != INDEX_NONE ? Cast<UMaterialInstanceDynamic>(MeshComp->GetMaterial(HairIndex)) : nullptr;
+		if (HairMID && HairMID->Parent)
+		{
+			for (const FName& Param : HairColorParameters)
+			{
+				FLinearColor Original;
+				if (HairMID->Parent->GetVectorParameterValue(FHashedMaterialParameterInfo(Param), Original))
+				{
+					HairMID->SetVectorParameterValue(Param, Original);
+				}
+			}
+		}
+		return;
+	}
 
 	if (Visual->AuraSystem)
 	{

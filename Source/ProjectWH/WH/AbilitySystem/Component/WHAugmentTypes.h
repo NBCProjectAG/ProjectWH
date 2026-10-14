@@ -60,6 +60,18 @@ struct PROJECTWH_API FWHAugmentNodeRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, Category = "Augment")
 	FName PrerequisiteNodeID;
 
+	/**
+	 * 조합 증강 조건: 스킬1/스킬2 줄의 현재 티어가 정확히 이 값일 때만 고를 수 있다. 0 = 조건 없음.
+	 * 둘 중 하나라도 0이 아니면 조합 노드로 본다 (티어 줄에는 끼지 않음).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Augment|Combo", meta = (ClampMin = "0"))
+	int32 RequiredSkill1Tier = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Augment|Combo", meta = (ClampMin = "0"))
+	int32 RequiredSkill2Tier = 0;
+
+	bool IsComboNode() const { return RequiredSkill1Tier > 0 || RequiredSkill2Tier > 0; }
+
 	UPROPERTY(EditAnywhere, Category = "UI")
 	FText DisplayName;
 

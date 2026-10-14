@@ -99,6 +99,25 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "WH|Augment")
 	FWHOnElementSelectionPrompted OnElementSelectionPrompted;
 
+	/** 원소 선택이 자동으로 적용하는 첫 노드 (SkillIndex 1 = Skill1_{원소}Amplify_T1, 2 = Skill2_{원소}Persistent_T1) */
+	static FName GetStartingNodeID(EWHElementType Element, int32 SkillIndex);
+
+	/** 적용된 노드 중 SkillTag 줄(조합 노드 제외)의 가장 높은 티어. 없으면 0 */
+	int32 GetAppliedSkillTier(FGameplayTag SkillTag) const;
+
+	const UDataTable* GetAugmentTable() const { return AugmentTable; }
+
+	/**
+	 * 서버, 개발 도구 전용: 적용된 증강을 전부 걷어낸다 (트리 GE, 액터 오버라이드, 적용 목록, 배타 잠금, 후보).
+	 * bClearElement면 원소 선택도 풀어 원소 태그·PlayerState 원소를 비운다.
+	 * 판 기록(PlayerState 증강 이력)은 건드리지 않는다.
+	 */
+	void DevResetAugments(bool bClearElement);
+
+	/** 서버, 개발 도구 전용: 원소 선택 + 노드 적용. 판 기록에 남기지 않는다 */
+	void DevSelectElement(EWHElementType Element);
+	bool DevApplyNode(FName NodeID);
+
 protected:
 	/** Table of FWHAugmentNodeRow entries (RowName = NodeID) this character can select from. */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Augment")
@@ -144,6 +163,9 @@ private:
 
 	// 원소 선택으로 자동 적용 중 — 기록에서 "고른 증강"으로 세지 않는다
 	bool bApplyingStartingElement = false;
+
+	// 개발 도구로 적용 중 — 판 기록에 아예 남기지 않는다
+	bool bDevApplying = false;
 
 	// Exact NodeIDs from the most recent ServerRollAugmentChoices call. Server_TryApplyAugmentNode
 	// only accepts a pick from this set — closes off picking un-offered nodes from the client.
