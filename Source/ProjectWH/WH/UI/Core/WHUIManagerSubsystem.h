@@ -7,6 +7,7 @@
 
 class UUserWidget;
 class UWHAugmentSelectViewModel;
+class UWHEnemyBarsWidget;
 class UWHViewModelBase;
 struct FWHLoadingMessageStruct;
 
@@ -77,6 +78,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> HUDWidget;
+
+	/** 적 머리 위 체력바 (HUD와 같이 뜨고 같이 치운다) */
+	UPROPERTY(Transient)
+	TObjectPtr<UWHEnemyBarsWidget> EnemyBarsWidget;
 
 	/** 열린 Menu·Modal 위젯 (뒤가 맨 위) */
 	UPROPERTY(Transient)

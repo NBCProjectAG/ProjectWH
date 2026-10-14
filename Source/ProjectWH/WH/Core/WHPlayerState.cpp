@@ -8,6 +8,7 @@
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/Record/WHRecordTypes.h"
 #include "WH/Record/WHRecordSubsystem.h"
+#include "WH/Characters/WHCharacter.h"
 
 AWHPlayerState::AWHPlayerState()
 {
@@ -22,7 +23,7 @@ void AWHPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME_CONDITION(AWHPlayerState, bAutoLootEnabled, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AWHPlayerState, Gold, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AWHPlayerState, RunStats, COND_OwnerOnly);
-	DOREPLIFETIME_CONDITION(AWHPlayerState, StartingElement, COND_OwnerOnly);
+	DOREPLIFETIME(AWHPlayerState, StartingElement);
 }
 
 void AWHPlayerState::Server_SetAutoLootEnabled_Implementation(bool bEnabled)
@@ -150,6 +151,15 @@ void AWHPlayerState::SetStartingElement(FName InElement)
 	if (HasAuthority())
 	{
 		StartingElement = InElement;
+		OnRep_StartingElement();  // 리슨/스탠드얼론 호스트 화면
+	}
+}
+
+void AWHPlayerState::OnRep_StartingElement()
+{
+	if (AWHCharacter* Character = GetPawn<AWHCharacter>())
+	{
+		Character->RefreshElementVisuals();
 	}
 }
 

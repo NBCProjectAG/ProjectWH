@@ -140,7 +140,7 @@ struct PROJECTWH_API FWHPlayerRunResultStruct
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Record")
 	int32 PartySlot = 0;
 
-	/** 1층 첫 방에서 고른 원소 (Fire/Ice/Lightning). 안 골랐으면 None */
+	/** 1층 첫 방에서 고른 원소 (Fire/Ice/Cosmic). 안 골랐으면 None */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Record")
 	FName Element;
 

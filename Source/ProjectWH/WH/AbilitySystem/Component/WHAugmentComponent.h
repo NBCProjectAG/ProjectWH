@@ -76,6 +76,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
 	TSubclassOf<AActor> GetActorOverride(FGameplayTag TreeTag) const;
 
+	/** Server: whether NodeID has been applied this run. */
+	bool HasAppliedNode(FName NodeID) const { return AppliedNodeIDs.Contains(NodeID); }
+
 	/** Whether a node's prerequisite is met and its exclusive group isn't locked by another node. */
 	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
 	bool IsNodeSelectable(FName NodeID) const;
@@ -131,7 +134,9 @@ private:
 	TMap<FGameplayTag, FActiveGameplayEffectHandle> ActiveTreeEffects;
 	TMap<FGameplayTag, TSubclassOf<UGameplayEffect>> ActiveTreeEffectClasses;
 
-	// Per-tree currently selected behavior/visual override.
+	// Per-tree currently selected behavior/visual override. UPROPERTY so GC keeps the loaded
+	// BP classes alive (the soft row refs don't, e.g. on a dedicated server).
+	UPROPERTY()
 	TMap<FGameplayTag, TSubclassOf<AActor>> TreeActorOverrides;
 
 	TSet<FName> AppliedNodeIDs;

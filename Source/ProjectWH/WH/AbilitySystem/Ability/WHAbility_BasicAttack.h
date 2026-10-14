@@ -81,7 +81,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Attack")
 	TSubclassOf<AWHProjectile> ProjectileClass;
 
-	/** 원소별 원거리 투사체 (키 = PlayerState 시작 원소 이름: Fire / Ice / Lightning). 없으면 ProjectileClass */
+	/** 원소별 원거리 투사체 (키 = PlayerState 시작 원소 이름: Fire / Ice / Cosmic). 없으면 ProjectileClass */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Attack")
 	TMap<FName, TSubclassOf<AWHProjectile>> ElementProjectileClasses;
 

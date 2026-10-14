@@ -2,6 +2,7 @@
 
 
 #include "WHMonsterCharacterBase.h"
+#include "WHMonsterEquipmentDissolveComponent.h"
 
 #include "WH/AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
@@ -717,6 +718,8 @@ void AWHMonsterCharacterBase::HandleAllLooted(
 	// 싱글·방장·클라이언트에서 연출
 	if (GetNetMode() != NM_DedicatedServer)
 	{
+		// 장비도 몸체 타임라인의 디졸브 값을 따라가도록 준비한다.
+		UWHMonsterEquipmentDissolveComponent::StartForMonster(this, Duration);
 		OnCorpseDissolveStarted(Duration);
 	}
 
