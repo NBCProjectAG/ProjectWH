@@ -1508,26 +1508,3 @@ void AWHCharacter::Debug_GhostElement(const FString& ElementName)
 {
 	DebugGhostElement = ElementName.IsEmpty() ? NAME_None : FName(*ElementName);
 }
-
-void AWHCharacter::GrantInvulnerability(float Duration)
-{
-	if (!HasAuthority() || !AbilitySystemComponent || Duration <= 0.f)
-	{
-		return;
-	}
-
-	// 회피 등 다른 무적과 개수로 겹치므로 이미 걸어 둔 게 있으면 시간만 늘린다
-	if (!GetWorldTimerManager().IsTimerActive(InvulnerabilityTimerHandle))
-	{
-		AbilitySystemComponent->AddLooseGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Invulnerable"), false));
-	}
-	GetWorldTimerManager().SetTimer(InvulnerabilityTimerHandle, this, &AWHCharacter::EndInvulnerability, Duration, false);
-}
-
-void AWHCharacter::EndInvulnerability()
-{
-	if (AbilitySystemComponent)
-	{
-		AbilitySystemComponent->RemoveLooseGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Invulnerable"), false));
-	}
-}

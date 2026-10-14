@@ -118,9 +118,6 @@ public:
 	 */
 	void OnDamageDodged();
 
-	/** 서버: Duration 동안 무적 (피격 반응 직후 연속 피격 방지) */
-	void GrantInvulnerability(float Duration);
-
 	/** 고른 원소(PlayerState)에 맞춰 오오라·눈·머리 색을 적용한다. 원소가 복제되거나 PlayerState가 붙을 때 불린다 */
 	void RefreshElementVisuals();
 
@@ -591,9 +588,6 @@ private:
 
 	/** 지금 겉모습에 적용된 원소 (같은 원소로 다시 불리면 건너뛴다) */
 	FName AppliedVisualElement;
-
-	void EndInvulnerability();
-	FTimerHandle InvulnerabilityTimerHandle;
 
 	/**
 	 * 본인 화면 대쉬·회피 연출(시야각·속도선). Tick은 근접 회전이 켜고 끄므로 따로 돈다.
