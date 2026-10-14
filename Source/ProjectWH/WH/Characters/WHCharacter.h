@@ -424,6 +424,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
 	TObjectPtr<UInputAction> IA_QuickSlot;
 
+	/** 퀵슬롯 다음 칸 선택 (E) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
+	TObjectPtr<UInputAction> IA_QuickSlotNext;
+
 	/** Threshold in seconds to distinguish between Tap (use item) and Hold (open dropdown list) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input", meta = (ClampMin = "0.1", ClampMax = "1.0"))
 	float QuickSlotHoldThreshold = 0.5f;
@@ -503,6 +507,7 @@ protected:
 	virtual void Input_QuickSlotCompleted();
 	virtual void Input_QuickSlotTap();
 	virtual void Input_QuickSlotHold();
+	virtual void Input_QuickSlotNext();
 
 private:
 	void InitAbilityActorInfo();

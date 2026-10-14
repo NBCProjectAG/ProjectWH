@@ -660,6 +660,12 @@ void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 			EnhancedInputComponent->BindAction(IA_QuickSlot, ETriggerEvent::Started, this, &AWHCharacter::Input_QuickSlotStarted);
 			EnhancedInputComponent->BindAction(IA_QuickSlot, ETriggerEvent::Completed, this, &AWHCharacter::Input_QuickSlotCompleted);
 		}
+
+		// Quick Slot Next (E - select next registered slot)
+		if (IA_QuickSlotNext)
+		{
+			EnhancedInputComponent->BindAction(IA_QuickSlotNext, ETriggerEvent::Started, this, &AWHCharacter::Input_QuickSlotNext);
+		}
 	}
 }
 
@@ -1029,6 +1035,14 @@ void AWHCharacter::Input_QuickSlotHold()
 	if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetController()))
 	{
 		WHPC->RequestOpenQuickSlotMenu();
+	}
+}
+
+void AWHCharacter::Input_QuickSlotNext()
+{
+	if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetController()))
+	{
+		WHPC->RequestNextQuickSlot();
 	}
 }
 

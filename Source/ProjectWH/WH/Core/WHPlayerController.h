@@ -15,6 +15,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnMapVisibilityChangedDelegate, b
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnBonfireCutsceneDelegate, EWHBonfireCutsceneType, Type);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnQuickSlotMenuRequestedDelegate);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnQuickSlotItemUsedDelegate);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnQuickSlotNextRequestedDelegate);
 
 UCLASS()
 class PROJECTWH_API AWHPlayerController : public APlayerController
@@ -36,6 +37,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|Input")
 	virtual void RequestOpenQuickSlotMenu();
 
+	/** Requests selecting the next registered quickslot (E) */
+	UFUNCTION(BlueprintCallable, Category = "WH|Input")
+	virtual void RequestNextQuickSlot();
 	UPROPERTY(BlueprintAssignable, Category = "WH|Input")
 	FWHOnMapVisibilityChangedDelegate OnMapVisibilityChanged;
 
@@ -44,6 +48,9 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "WH|Input")
 	FWHOnQuickSlotItemUsedDelegate OnQuickSlotItemUsed;
+
+	UPROPERTY(BlueprintAssignable, Category = "WH|Input")
+	FWHOnQuickSlotNextRequestedDelegate OnQuickSlotNextRequested;
 
 	/** 이 클라이언트의 런 서버 맵 로딩이 끝났음 (UWHLoadingSubsystem이 자동 호출) */
 	UFUNCTION(Server, Reliable)
