@@ -208,8 +208,12 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_RunStats)
 	TArray<int64> RunStats;
 
-	UPROPERTY(Replicated)
+	/** 다른 플레이어 화면에서도 원소별 겉모습(오오라 등)을 보여야 해서 모두에게 복제한다 */
+	UPROPERTY(ReplicatedUsing = OnRep_StartingElement)
 	FName StartingElement;
+
+	UFUNCTION()
+	void OnRep_StartingElement();
 
 	/** 서버: 결과 패킷용 (복제 안 함) */
 	TMap<FName, int32> AcquiredItems;

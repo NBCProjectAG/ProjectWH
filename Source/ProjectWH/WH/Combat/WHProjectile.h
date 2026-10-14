@@ -106,6 +106,9 @@ protected:
 		FVector NormalImpulse,
 		const FHitResult& Hit);
 
+	/** Server: a hostile target was just hit (after damage/field spawn). Subclasses add on-hit effects here. */
+	virtual void OnServerHitTarget(AActor* Target, const FHitResult& Hit) {}
+
 	/** Spawns FieldClassToSpawnOnImpact at the impact point, handing it the same damage GE/source tags. */
 	void SpawnPersistentField(const FHitResult& Hit);
 

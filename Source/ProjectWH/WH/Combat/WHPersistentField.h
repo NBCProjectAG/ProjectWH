@@ -37,6 +37,12 @@ protected:
 
 	void TickDamage();
 
+	/** Server: called for each hostile target inside the field on every damage tick, after its damage. */
+	virtual void OnServerTickTarget(AActor* Target) {}
+
+	/** Every machine: the field stopped damaging (its VFX is about to fade out). */
+	virtual void OnFieldEnded() {}
+
 	/** Windup over: swaps the windup VFX for the main VFX and starts damaging */
 	void ActivateField();
 

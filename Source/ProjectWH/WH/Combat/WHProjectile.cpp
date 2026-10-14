@@ -176,6 +176,8 @@ void AWHProjectile::OnHit(
 					UE_LOG(LogTemp, Warning, TEXT("[AWHProjectile] Damage skipped: Instigator ASC is null for %s!"), *GetNameSafe(GetInstigator()));
 				}
 			}
+
+			OnServerHitTarget(OtherActor, Hit);
 		}
 
 		// Disable collision immediately to prevent duplicate hits during teardown

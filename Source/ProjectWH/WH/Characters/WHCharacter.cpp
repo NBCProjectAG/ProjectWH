@@ -8,6 +8,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "TimerManager.h"
@@ -77,6 +78,10 @@ AWHCharacter::AWHCharacter(const FObjectInitializer& ObjectInitializer)
 	WeaponMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	WeaponMeshComponent->SetGenerateOverlapEvents(false);
 	WeaponMeshComponent->CanCharacterStepUpOn = ECB_No;
+
+	AuraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("AuraComponent"));
+	AuraComponent->SetupAttachment(RootComponent);
+	AuraComponent->bAutoActivate = false;
 
 	// Ability System Setup
 	AbilitySystemComponent = CreateDefaultSubobject<UWHAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
@@ -167,6 +172,62 @@ void AWHCharacter::OnRep_PlayerState()
 {
 	Super::OnRep_PlayerState();
 	InitAbilityActorInfo();
+	RefreshElementVisuals();
+}
+
+void AWHCharacter::RefreshElementVisuals()
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	const AWHPlayerState* WHPS = GetPlayerState<AWHPlayerState>();
+	const FName Element = WHPS ? WHPS->GetStartingElement() : NAME_None;
+	const FWHElementVisualStruct* Visual = ElementVisuals.Find(Element);
+	if (!Visual || Element == AppliedVisualElement)
+	{
+		return;
+	}
+	AppliedVisualElement = Element;
+
+	if (Visual->AuraSystem)
+	{
+		AuraComponent->SetAsset(Visual->AuraSystem);
+		for (const TPair<FName, FVector>& Color : Visual->AuraColors)
+		{
+			AuraComponent->SetVariableVec3(Color.Key, Color.Value);
+		}
+		AuraComponent->Activate(true);
+	}
+
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	const int32 FaceIndex = MeshComp->GetMaterialIndex(FaceMaterialSlot);
+	if (Visual->EyeTexture && FaceIndex != INDEX_NONE)
+	{
+		if (UMaterialInstanceDynamic* MID = MeshComp->CreateDynamicMaterialInstance(FaceIndex))
+		{
+			for (const FName& Param : EyeTextureParameters)
+			{
+				MID->SetTextureParameterValue(Param, Visual->EyeTexture);
+			}
+		}
+	}
+
+	const int32 HairIndex = MeshComp->GetMaterialIndex(HairMaterialSlot);
+	UMaterialInstanceDynamic* HairMID = HairIndex != INDEX_NONE ? MeshComp->CreateDynamicMaterialInstance(HairIndex) : nullptr;
+	if (HairMID && HairMID->Parent)
+	{
+		// 원래 값(부모 머티리얼)에 곱하므로 원소를 바꿔도 색이 겹쳐 쌓이지 않는다
+		for (const FName& Param : HairColorParameters)
+		{
+			FLinearColor Base;
+			if (HairMID->Parent->GetVectorParameterValue(FHashedMaterialParameterInfo(Param), Base))
+			{
+				HairMID->SetVectorParameterValue(Param, Base * Visual->HairColor);
+			}
+		}
+	}
 }
 
 void AWHCharacter::PawnClientRestart()
@@ -955,9 +1016,9 @@ void AWHCharacter::Debug_SelectElement(const FString& ElementName)
 	{
 		Element = EWHElementType::Ice;
 	}
-	else if (ElementName.Equals(TEXT("Lightning"), ESearchCase::IgnoreCase))
+	else if (ElementName.Equals(TEXT("Cosmic"), ESearchCase::IgnoreCase))
 	{
-		Element = EWHElementType::Lightning;
+		Element = EWHElementType::Cosmic;
 	}
 
 	UE_LOG(LogProjectWHGAS, Log, TEXT("Debug_SelectElement: %s requesting element %s"), *GetName(), *ElementName);
@@ -991,9 +1052,9 @@ void AWHCharacter::Debug_SelectIce()
 	Debug_SelectElement(TEXT("Ice"));
 }
 
-void AWHCharacter::Debug_SelectLightning()
+void AWHCharacter::Debug_SelectCosmic()
 {
-	Debug_SelectElement(TEXT("Lightning"));
+	Debug_SelectElement(TEXT("Cosmic"));
 }
 
 void AWHCharacter::Debug_Skill1Amplify_T1() { Debug_ApplyAugmentNode(TEXT("Skill1_FireAmplify_T1")); }

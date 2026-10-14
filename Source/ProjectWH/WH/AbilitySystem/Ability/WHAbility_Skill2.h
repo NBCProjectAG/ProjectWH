@@ -5,6 +5,7 @@
 #include "WHAbility_Skill2.generated.h"
 
 class AWHTargetActor_FieldGrid;
+class AWHTargetReticle;
 class AWHPersistentField;
 struct FGameplayAbilityTargetDataHandle;
 
@@ -34,6 +35,10 @@ protected:
 	/** Ground-targeting reticle actor to spawn (see AWHTargetActor_FieldGrid). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")
 	TSubclassOf<AWHTargetActor_FieldGrid> TargetActorClass;
+
+	/** Aim reticle per element (Fire, Ice, Cosmic ...). Missing element = the TargetActorClass's own reticle. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")
+	TMap<FName, TSubclassOf<AWHTargetReticle>> ElementReticleClasses;
 
 	/** Persistent field actor spawned at each confirmed grid location. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")

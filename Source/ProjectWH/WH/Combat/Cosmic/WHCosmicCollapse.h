@@ -1,0 +1,126 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "GameplayTagContainer.h"
+#include "WHCosmicCollapse.generated.h"
+
+class UGameplayEffect;
+class UNiagaraComponent;
+class UNiagaraSystem;
+
+/**
+ * AWHCosmicCollapse
+ * Spawned where an enemy's Cosmic mass hit the threshold. Hits that enemy once, then for Duration
+ * drags nearby enemies toward its center and gives each one +1 mass the first time it touches
+ * them — which can collapse them too (the chain reaction).
+ * Resonance: Supernova x2 → explodes when it ends; BlackHole x2 → merges into a nearby collapse.
+ */
+UCLASS()
+class PROJECTWH_API AWHCosmicCollapse : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AWHCosmicCollapse();
+
+	/** Server, before FinishSpawning. */
+	void Init(AActor* InCollapsedTarget, TSubclassOf<UGameplayEffect> InDamageEffectClass, const FGameplayTagContainer& InSourceAbilityTags);
+
+protected:
+	virtual void BeginPlay() override;
+
+	void TickPull();
+	void EndCollapse();
+
+	/** BlackHole resonance: another collapse absorbed this one — last longer and grow. */
+	void Absorb();
+
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_SetVFXScale(float Scale);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_Explode(float Scale);
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Cosmic")
+	TObjectPtr<UNiagaraComponent> VFXComponent;
+
+	/** Supernova resonance explosion, spawned once when the collapse ends. */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
+	TObjectPtr<UNiagaraSystem> ExplosionVFX;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
+	float Duration = 1.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
+	float PullRadius = 350.0f;
+
+	/** cm/s toward the center */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
+	float PullSpeed = 600.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
+	float ExplosionRadius = 450.0f;
+
+	/** BlackHole resonance: collapses closer than this merge into one. */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
+	float MergeRadius = 500.0f;
+
+	/** BlackHole resonance: each merged collapse grows pull/explosion radius (and VFX) by this much (1 = +100%). */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
+	float AbsorbScaleGain = 0.35f;
+
+	/** Mass given once to each enemy the gravity point first touches (chain reaction). */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
+	int32 ChainMassPerTouch = 1;
+
+	/** Kept alive this long after the collapse ends so its VFX can fade out. */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
+	float VFXLingerSeconds = 1.5f;
+
+	/** > 0: every this many seconds (first one right away) the gravity point pulses — yanks and damages everything in range. */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Pulse", meta = (ClampMin = "0.0"))
+	float PulseInterval = 0.0f;
+
+	/** cm/s toward the center while a pulse's yank lasts. */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Pulse", meta = (EditCondition = "PulseInterval > 0"))
+	float PulsePullSpeed = 1500.0f;
+
+	/** How long each pulse's yank lasts. */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Pulse", meta = (EditCondition = "PulseInterval > 0"))
+	float PulsePullSeconds = 0.2f;
+
+	/**
+	 * Damage applied on every pulse. Applied without the skill's source tags, so the skill's tier
+	 * coefficient doesn't multiply it (otherwise 6 pulses × T3 coefficient would dwarf the hit itself).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Pulse", meta = (EditCondition = "PulseInterval > 0"))
+	TSubclassOf<UGameplayEffect> PulseDamageEffectClass;
+
+	/** Spawned at the center on every pulse (clients). */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Pulse", meta = (EditCondition = "PulseInterval > 0"))
+	TObjectPtr<UNiagaraSystem> PulseVFX;
+
+	void TickPulse();
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_Pulse();
+
+private:
+	UPROPERTY()
+	TObjectPtr<AActor> CollapsedTarget;
+
+	TSubclassOf<UGameplayEffect> DamageEffectClass;
+	FGameplayTagContainer SourceAbilityTags;
+
+	TSet<TWeakObjectPtr<AActor>> TouchedActors;
+	float RadiusScale = 1.0f;
+	bool bEnded = false;
+
+	/** World time until which the last pulse keeps yanking. */
+	double PulsePullEndTime = 0.0;
+
+	FTimerHandle PullTimerHandle;
+	FTimerHandle PulseTimerHandle;
+	FTimerHandle EndTimerHandle;
+};

@@ -31,7 +31,7 @@ namespace
 		{
 		case EWHElementType::Fire: return TEXT("Fire");
 		case EWHElementType::Ice: return TEXT("Ice");
-		case EWHElementType::Lightning: return TEXT("Lightning");
+		case EWHElementType::Cosmic: return TEXT("Cosmic");
 		default: return TEXT("Fire");
 		}
 	}

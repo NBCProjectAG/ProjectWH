@@ -9,7 +9,7 @@ class UNiagaraComponent;
 /**
  * AWHTargetReticle
  * Translucent ground marker shown while aiming a ground-targeted skill (e.g. Skill2's field grid).
- * Reused across elements (Fire/Ice/Lightning) by swapping the Niagara System's color per-BP.
+ * Reused across elements (Fire/Ice/Cosmic) by swapping the Niagara System's color per-BP.
  */
 UCLASS()
 class PROJECTWH_API AWHTargetReticle : public AActor
