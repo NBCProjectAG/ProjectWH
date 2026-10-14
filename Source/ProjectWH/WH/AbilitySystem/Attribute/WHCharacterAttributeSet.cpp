@@ -4,6 +4,7 @@
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
+#include "WH/PCG/RoomTraps/WHRoomTrapBase.h"
 
 UWHCharacterAttributeSet::UWHCharacterAttributeSet()
 {
@@ -214,6 +215,10 @@ void UWHCharacterAttributeSet::RecordHealthChange(const FGameplayEffectModCallba
 			if (const AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(Source))
 			{
 				PS->SetLastDamagerSpecies(Monster->GetSpeciesTag());
+			}
+			else if (Cast<AWHRoomTrapBase>(Source))
+			{
+				PS->SetLastDamagerSpecies(FGameplayTag::RequestGameplayTag(TEXT("Hazard.Trap")));
 			}
 		}
 		return;

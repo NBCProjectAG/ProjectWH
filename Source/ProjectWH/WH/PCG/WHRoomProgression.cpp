@@ -2,6 +2,7 @@
 #include "WHDungeonConfigData.h"
 #include "WHFloorModeData.h"
 #include "WHRoomComponent.h"
+#include "RoomTraps/WHRoomTrapBase.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Connectors/DungeonDoor.h"
@@ -50,6 +51,13 @@ void UWHRoomProgression::Start(ADungeonGenerator* Generator, const UWHFloorModeD
 			continue;
 		}
 		Room->InitRoom(bLockedRooms, Generator->GetRoomContent(RoomActor, EDungeonContentCategoryType::Monster));
+		for (AActor* TrapActor : Generator->GetRoomContent(RoomActor, EDungeonContentCategoryType::Trap))
+		{
+			if (AWHRoomTrapBase* Trap = Cast<AWHRoomTrapBase>(TrapActor))
+			{
+				Trap->BindToRoom(Room);
+			}
+		}
 		Room->OnRoomStateChanged.AddUObject(this, &UWHRoomProgression::HandleRoomStateChanged);
 		Rooms.Add(Room);
 	}
