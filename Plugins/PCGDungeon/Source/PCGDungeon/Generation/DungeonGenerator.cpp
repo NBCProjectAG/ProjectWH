@@ -635,7 +635,10 @@ bool ADungeonGenerator::SpawnContentInZone(const UDungeonContentZoneComponent* Z
 	}
 
 	const double StartTime = FPlatformTime::Seconds();
-	AActor* Content = SpawnContentActor(ContentClass, FTransform(SpawnPoint));
+	const FRotator SpawnRotation = Category == EDungeonContentCategoryType::Trap
+		? FRotator(0.f, Zone->GetComponentRotation().Yaw, 0.f)
+		: FRotator::ZeroRotator;
+	AActor* Content = SpawnContentActor(ContentClass, FTransform(SpawnRotation, SpawnPoint));
 	ContentSpawnTimeAccumulatedSeconds += FPlatformTime::Seconds() - StartTime;
 
 	if (!Content)
