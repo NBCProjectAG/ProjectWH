@@ -10,7 +10,7 @@
 
 namespace
 {
-	const EWHElementType CardElements[] = { EWHElementType::Fire, EWHElementType::Ice, EWHElementType::Lightning };
+	const EWHElementType CardElements[] = { EWHElementType::Fire, EWHElementType::Ice, EWHElementType::Cosmic };
 }
 
 UWHAugmentSelectViewModel::UWHAugmentSelectViewModel()
@@ -71,7 +71,7 @@ void UWHAugmentSelectViewModel::HandleElementPrompt(FGameplayTag Channel, const 
 	CardNodeIDs.Reset();
 	Card1->SetContent(LOCTEXT("Fire", "불"), LOCTEXT("FireDesc", "스킬이 불 속성이 됩니다"));
 	Card2->SetContent(LOCTEXT("Ice", "얼음"), LOCTEXT("IceDesc", "스킬이 얼음 속성이 됩니다"));
-	Card3->SetContent(LOCTEXT("Lightning", "번개"), LOCTEXT("LightningDesc", "스킬이 번개 속성이 됩니다"));
+	Card3->SetContent(LOCTEXT("Cosmic", "코스믹"), LOCTEXT("CosmicDesc", "스킬이 코스믹 속성이 됩니다"));
 	Open(true, -1.f);
 }
 

@@ -63,7 +63,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WH|Record")
 	int64 GetFastestClearSeconds() const;
 
-	/** 원소별 플레이 / 클리어 수 (Fire/Ice/Lightning) */
+	/** 원소별 플레이 / 클리어 수 (Fire/Ice/Cosmic) */
 	UFUNCTION(BlueprintPure, Category = "WH|Record")
 	void GetElementRecord(FName Element, int32& OutPlays, int32& OutClears) const;
 

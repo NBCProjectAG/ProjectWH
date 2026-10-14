@@ -54,6 +54,7 @@ void AWHPersistentField::BeginPlay()
 	{
 		GetWorldTimerManager().ClearTimer(TickTimerHandle);
 		VFXComponent->Deactivate();
+		OnFieldEnded();
 	}), ActivationDelay + FieldDuration, false);
 
 	if (ActivationDelay <= 0.0f)
@@ -134,5 +135,7 @@ void AWHPersistentField::TickDamage()
 		{
 			UE_LOG(LogProjectWHGAS, Warning, TEXT("[AWHPersistentField] Damage tick skipped: Instigator ASC is null for %s!"), *GetNameSafe(GetInstigator()));
 		}
+
+		OnServerTickTarget(Target);
 	}
 }

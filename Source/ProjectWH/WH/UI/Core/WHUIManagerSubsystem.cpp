@@ -8,6 +8,7 @@
 #include "Types/MVVMViewModelCollection.h"
 #include "WH/Core/Loading/WHLoadingSubsystem.h"
 #include "WH/Core/Message/WHMessageTags.h"
+#include "WH/UI/InGame/WHEnemyBarsWidget.h"
 #include "WH/UI/ViewModels/WHAugmentSelectViewModel.h"
 #include "WH/UI/ViewModels/WHBossViewModel.h"
 #include "WH/UI/ViewModels/WHCharacterStatusViewModel.h"
@@ -100,6 +101,17 @@ void UWHUIManagerSubsystem::HandleLoadingScreenHidden()
 	{
 		HUDWidget->AddToPlayerScreen(GetLayerZOrder(EWHUILayerType::Game));
 	}
+
+	// 적 머리 위 체력바는 HUD 아래에 깐다
+	if (EnemyBarsWidget)
+	{
+		EnemyBarsWidget->RemoveFromParent();
+	}
+	EnemyBarsWidget = CreateWidget<UWHEnemyBarsWidget>(PC, UWHEnemyBarsWidget::StaticClass());
+	if (EnemyBarsWidget)
+	{
+		EnemyBarsWidget->AddToPlayerScreen(GetLayerZOrder(EWHUILayerType::Game) - 1);
+	}
 }
 
 UUserWidget* UWHUIManagerSubsystem::PushWidget(EWHUILayerType Layer, TSubclassOf<UUserWidget> WidgetClass)
@@ -163,6 +175,12 @@ void UWHUIManagerSubsystem::ClearAll()
 	{
 		HUDWidget->RemoveFromParent();
 		HUDWidget = nullptr;
+	}
+
+	if (EnemyBarsWidget)
+	{
+		EnemyBarsWidget->RemoveFromParent();
+		EnemyBarsWidget = nullptr;
 	}
 
 	ApplyInputMode();

@@ -1,0 +1,163 @@
+#include "WHCosmicCollapse.h"
+#include "WHCosmicSettings.h"
+#include "WHCosmicStatics.h"
+#include "AbilitySystemGlobals.h"
+#include "EngineUtils.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "WH/Combat/WHCombatStatics.h"
+
+AWHCosmicCollapse::AWHCosmicCollapse()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	bReplicates = true;
+
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+
+	VFXComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("VFXComponent"));
+	VFXComponent->SetupAttachment(RootComponent);
+	VFXComponent->bAutoActivate = true;
+}
+
+void AWHCosmicCollapse::Init(AActor* InCollapsedTarget, TSubclassOf<UGameplayEffect> InDamageEffectClass, const FGameplayTagContainer& InSourceAbilityTags)
+{
+	CollapsedTarget = InCollapsedTarget;
+	DamageEffectClass = InDamageEffectClass;
+	SourceAbilityTags = InSourceAbilityTags;
+}
+
+void AWHCosmicCollapse::BeginPlay()
+{
+	Super::BeginPlay();
+	SetLifeSpan(Duration + VFXLingerSeconds);
+
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	// The collapsing enemy itself takes one hit and never counts as "touched" (its stacks are already spent)
+	if (CollapsedTarget)
+	{
+		TouchedActors.Add(CollapsedTarget);
+		FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
+			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CollapsedTarget), DamageEffectClass, SourceAbilityTags);
+	}
+
+	if (FWHCosmicStatics::GetResonance(GetInstigator()) == EWHCosmicFateType::BlackHole)
+	{
+		for (TActorIterator<AWHCosmicCollapse> It(GetWorld()); It; ++It)
+		{
+			AWHCosmicCollapse* Other = *It;
+			if (Other != this && !Other->bEnded && Other->GetInstigator() == GetInstigator()
+				&& FVector::Dist(Other->GetActorLocation(), GetActorLocation()) <= MergeRadius)
+			{
+				Other->Absorb();
+				Destroy();
+				return;
+			}
+		}
+	}
+
+	GetWorldTimerManager().SetTimer(PullTimerHandle, this, &AWHCosmicCollapse::TickPull, GetDefault<UWHCosmicSettings>()->PullTickSeconds, true);
+	GetWorldTimerManager().SetTimer(EndTimerHandle, this, &AWHCosmicCollapse::EndCollapse, Duration, false);
+
+	if (PulseInterval > 0.0f)
+	{
+		TickPulse();
+		GetWorldTimerManager().SetTimer(PulseTimerHandle, this, &AWHCosmicCollapse::TickPulse, PulseInterval, true);
+	}
+}
+
+void AWHCosmicCollapse::TickPull()
+{
+	TArray<AActor*> Nearby;
+	FWHCosmicStatics::GatherEnemiesInRadius(GetInstigator(), GetWorld(), GetActorLocation(), PullRadius * RadiusScale, Nearby);
+
+	// Steady pull (PullSpeed), plus the stronger yank while a pulse lasts
+	const float Speed = GetWorld()->GetTimeSeconds() < PulsePullEndTime ? FMath::Max(PullSpeed, PulsePullSpeed) : PullSpeed;
+
+	for (AActor* Actor : Nearby)
+	{
+		if (Speed > 0.0f)
+		{
+			FWHCosmicStatics::PullToward(Actor, GetActorLocation(), Speed, GetDefault<UWHCosmicSettings>()->PullTickSeconds);
+		}
+
+		bool bAlreadyTouched = false;
+		TouchedActors.Add(Actor, &bAlreadyTouched);
+		if (!bAlreadyTouched)
+		{
+			FWHCosmicStatics::AddMass(GetInstigator(), Actor, ChainMassPerTouch, GetClass(), DamageEffectClass, SourceAbilityTags);
+		}
+	}
+}
+
+void AWHCosmicCollapse::TickPulse()
+{
+	PulsePullEndTime = GetWorld()->GetTimeSeconds() + PulsePullSeconds;
+
+	if (PulseDamageEffectClass)
+	{
+		TArray<AActor*> Nearby;
+		FWHCosmicStatics::GatherEnemiesInRadius(GetInstigator(), GetWorld(), GetActorLocation(), PullRadius * RadiusScale, Nearby);
+		for (AActor* Actor : Nearby)
+		{
+			FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
+				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), PulseDamageEffectClass, FGameplayTagContainer());
+		}
+	}
+
+	Multicast_Pulse();
+}
+
+void AWHCosmicCollapse::Multicast_Pulse_Implementation()
+{
+	if (GetNetMode() != NM_DedicatedServer && PulseVFX)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, PulseVFX, GetActorLocation(), FRotator::ZeroRotator, FVector(RadiusScale));
+	}
+}
+
+void AWHCosmicCollapse::Absorb()
+{
+	RadiusScale += AbsorbScaleGain;
+	Multicast_SetVFXScale(RadiusScale);
+	GetWorldTimerManager().SetTimer(EndTimerHandle, this, &AWHCosmicCollapse::EndCollapse, Duration, false);
+	SetLifeSpan(Duration + VFXLingerSeconds);
+}
+
+void AWHCosmicCollapse::EndCollapse()
+{
+	bEnded = true;
+	GetWorldTimerManager().ClearTimer(PullTimerHandle);
+	GetWorldTimerManager().ClearTimer(PulseTimerHandle);
+
+	if (FWHCosmicStatics::GetResonance(GetInstigator()) == EWHCosmicFateType::Supernova)
+	{
+		TArray<AActor*> Nearby;
+		FWHCosmicStatics::GatherEnemiesInRadius(GetInstigator(), GetWorld(), GetActorLocation(), ExplosionRadius * RadiusScale, Nearby);
+		for (AActor* Actor : Nearby)
+		{
+			FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
+				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags);
+		}
+		Multicast_Explode(RadiusScale);
+	}
+
+	VFXComponent->Deactivate();
+	SetLifeSpan(VFXLingerSeconds);
+}
+
+void AWHCosmicCollapse::Multicast_SetVFXScale_Implementation(float Scale)
+{
+	VFXComponent->SetWorldScale3D(FVector(Scale));
+}
+
+void AWHCosmicCollapse::Multicast_Explode_Implementation(float Scale)
+{
+	if (GetNetMode() != NM_DedicatedServer && ExplosionVFX)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ExplosionVFX, GetActorLocation(), FRotator::ZeroRotator, FVector(Scale));
+	}
+}

@@ -31,6 +31,9 @@ public:
 	/** How many field markers to place (1/2/4/8, from the caster's ProjectileCount attribute). Set before StartTargeting. */
 	void SetNumFields(int32 InNumFields) { NumFields = FMath::Max(1, InNumFields); }
 
+	/** Replaces the default reticle (e.g. the caster's element look). Set before StartTargeting; null keeps the default. */
+	void SetReticleClass(TSubclassOf<AWHTargetReticle> InReticleClass);
+
 	/** Shifts the grid's ground center by InputVector (X=right, Y=forward, camera-relative), re-snapped to the ground each move. Called every frame WASD is held. */
 	void MoveCenter(const FVector2D& InputVector, float DeltaSeconds);
 

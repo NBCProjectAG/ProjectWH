@@ -2,11 +2,68 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
+#include "GameplayTagContainer.h"
 #include "WHUISettings.generated.h"
 
 class UInputAction;
 class UTexture2D;
 class UUserWidget;
+
+/** 적 머리 위 체력바 모양과 표시 조건 */
+USTRUCT()
+struct FWHEnemyBarSettingsStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	FVector2D BarSize = FVector2D(110.0f, 9.0f);
+
+	/** 금테 두께 */
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "0.0"))
+	float FrameThickness = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "1.0"))
+	float DebuffIconSize = 22.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "1"))
+	int32 DebuffCountFontSize = 15;
+
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "0"))
+	int32 DebuffCountOutlineSize = 2;
+
+	/** 디버프 아이콘끼리 간격 */
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "0.0"))
+	float DebuffSpacing = 6.0f;
+
+	/** 캡슐 꼭대기에서 바 아래쪽까지 높이 */
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (Units = "cm"))
+	float HeadOffset = 35.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor FrameColor = FLinearColor(0.85f, 0.68f, 0.30f, 0.9f);
+
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor BackgroundColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.6f);
+
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor HealthColor = FLinearColor(0.80f, 0.08f, 0.08f, 1.0f);
+
+	/** 피해 잔상 */
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor TrailColor = FLinearColor(1.0f, 1.0f, 1.0f, 0.85f);
+
+	/** 마지막으로 맞은 뒤 이만큼 보인다 (디버프가 남아 있으면 계속 보임) */
+	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (ClampMin = "0.0", Units = "s"))
+	float ShowSecondsAfterHit = 5.0f;
+
+	/** 카메라에서 이보다 먼 적은 안 그린다 */
+	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (ClampMin = "0.0", Units = "cm"))
+	float MaxDrawDistance = 4000.0f;
+
+	/** 피해 잔상이 따라 내려오는 속도 (클수록 빠름) */
+	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (ClampMin = "0.0"))
+	float TrailInterpSpeed = 3.0f;
+};
 
 /**
  * 프로젝트 설정 → Game → WH UI. UI 매니저가 띄우는 위젯 클래스를 한 곳에서 지정한다.
@@ -41,4 +98,11 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Icons")
 	TSoftObjectPtr<UTexture2D> Skill2Icon;
+
+	/** 적 체력바 위에 띄울 디버프 (태그 개수 = 스택 수). 여기 있는 태그만 표시 */
+	UPROPERTY(Config, EditAnywhere, Category = "Icons", meta = (Categories = "State.Debuff"))
+	TMap<FGameplayTag, TSoftObjectPtr<UTexture2D>> EnemyDebuffIcons;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Enemy Bars")
+	FWHEnemyBarSettingsStruct EnemyBars;
 };
