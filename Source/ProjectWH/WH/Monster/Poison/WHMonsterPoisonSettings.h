@@ -6,40 +6,44 @@
 UENUM(BlueprintType)
 enum class EWHMonsterPoisonDamageBasis : uint8
 {
-	InitialCurrentHealth,
-	InitialMaxHealth,
-	FlatPerTick
+	InitialCurrentHealth, // 최초 적용 당시 현재 체력 기준
+	InitialMaxHealth, // 최초 적용 당시 최대 체력 기준
+	FlatPerTick // 체력 비율 대신 틱마다 고정 피해
 };
 
-/** Same PoisonId shares stacks across sources. Different IDs run independently. */
+// 독 종류별 기본 설정. 실제 중첩과 남은 시간은 WHMonsterPoisonState에서 관리
+// 같은 PoisonId는 시전자나 스킬이 달라도 합산. 별개의 독이면 다른 ID 사용
 USTRUCT(BlueprintType)
 struct PROJECTWH_API FWHMonsterPoisonSettings
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Poison")
-	FName PoisonId = NAME_None;
+	FName PoisonId = NAME_None; // None이면 적용 불가. 예: GoblinShaman, ZombiePoison
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Poison", meta=(ClampMin="0.01"))
-	float Duration = 5.f;
+	float Duration = 5.f; // 지속 시간(초). 재적중하면 이 시간만큼 다시 갱신
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Poison", meta=(ClampMin="0.01"))
-	float Interval = 1.f;
+	float Interval = 1.f; // 피해 간격(초). 첫 피해는 적용 후 이 시간이 지나면 발생
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Poison")
 	EWHMonsterPoisonDamageBasis DamageBasis = EWHMonsterPoisonDamageBasis::InitialCurrentHealth;
-	/** Fraction of the initial health snapshot per tick; ignored for FlatPerTick. */
+	// 틱 1회당 체력 비율. 0.04 = 최초 체력의 4%, 1초 간격 5초면 총 20%
+	// 전체 피해 비율이 아님. FlatPerTick에서는 사용하지 않음
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Poison", meta=(ClampMin="0"))
 	float TickFraction = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Poison", meta=(ClampMin="0"))
-	float FlatTickDamage = 0.f;
+	float FlatTickDamage = 0.f; // FlatPerTick일 때 틱 1회당 피해량
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Poison", meta=(ClampMin="1"))
-	int32 MaxStacks = 10;
-	/** Disabled: remain at MaxStacks and keep refreshing the duration. */
+	int32 MaxStacks = 10; // 중첩 상한. 중첩 수가 늘어도 지속 피해량은 증가하지 않음
+	// true면 최대 중첩 도달 시 폭발하고 해당 독 제거
+	// false면 최대 중첩을 유지하면서 지속 시간만 갱신
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Poison")
 	bool bBurstAtMaxStacks = false;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Poison", meta=(ClampMin="0", ClampMax="1"))
-	float BurstMaxHealthFraction = 0.f;
+	float BurstMaxHealthFraction = 0.f; // 폭발 시점 최대 체력 비율. 0.9 = 90%
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Poison", meta=(ClampMin="0", ClampMax="1"))
-	float SlowFraction = 0.f;
+	float SlowFraction = 0.f; // 감속 비율. 0.2 = 20%, 같은 독 중첩으로는 증가하지 않음
 
+	// ID와 수치 검사. Interval은 Duration 이하, 감속/폭발 비율은 0~1
 	bool IsValid() const
 	{
 		return !PoisonId.IsNone() && FMath::IsFinite(Duration) && Duration >= .01f
