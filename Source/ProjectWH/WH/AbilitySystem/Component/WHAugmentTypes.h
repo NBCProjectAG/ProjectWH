@@ -13,7 +13,7 @@ enum class EWHElementType : uint8
 {
 	Fire,
 	Ice,
-	Lightning
+	Cosmic
 };
 
 /**

@@ -90,6 +90,14 @@ FVector AWHTargetActor_FieldGrid::SnapToGround(const FVector& Location) const
 	return Location;
 }
 
+void AWHTargetActor_FieldGrid::SetReticleClass(TSubclassOf<AWHTargetReticle> InReticleClass)
+{
+	if (InReticleClass)
+	{
+		ReticleClassToSpawn = InReticleClass;
+	}
+}
+
 void AWHTargetActor_FieldGrid::UpdateReticlePositions() const
 {
 	if (Reticles.Num() == 0)

@@ -22,6 +22,32 @@ class UWHInteractionComponent;
 class AWHTargetActor_FieldGrid;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UNiagaraComponent;
+class UNiagaraSystem;
+class UTexture;
+
+/** 원소를 고른 뒤의 겉모습 (오오라, 눈, 머리 색). 겉모습 전용이라 서버 제외 모든 머신에서 각자 적용한다 */
+USTRUCT(BlueprintType)
+struct FWHElementVisualStruct
+{
+	GENERATED_BODY()
+
+	/** 항상 켜져 있는 오오라 */
+	UPROPERTY(EditAnywhere, Category = "WH|Element")
+	TObjectPtr<UNiagaraSystem> AuraSystem;
+
+	/** 오오라 User 색 파라미터 (User. 없이 이름 → RGB, HDR 가능) */
+	UPROPERTY(EditAnywhere, Category = "WH|Element")
+	TMap<FName, FVector> AuraColors;
+
+	/** 얼굴 머티리얼의 눈 텍스처를 이걸로 바꾼다 */
+	UPROPERTY(EditAnywhere, Category = "WH|Element")
+	TObjectPtr<UTexture> EyeTexture;
+
+	/** 머리 머티리얼 색 파라미터에 곱한다 (흰색 = 원래 색) */
+	UPROPERTY(EditAnywhere, Category = "WH|Element")
+	FLinearColor HairColor = FLinearColor::White;
+};
 
 UCLASS()
 class PROJECTWH_API AWHCharacter : public ACharacter, public IAbilitySystemInterface
@@ -95,6 +121,9 @@ public:
 	/** 서버: Duration 동안 무적 (피격 반응 직후 연속 피격 방지) */
 	void GrantInvulnerability(float Duration);
 
+	/** 고른 원소(PlayerState)에 맞춰 오오라·눈·머리 색을 적용한다. 원소가 복제되거나 PlayerState가 붙을 때 불린다 */
+	void RefreshElementVisuals();
+
 	/** 높은 착지 중(이동 불가). 애니메이션이 착지 모션을 끝까지 유지하는 데 사용 */
 	bool IsHeavyLanding() const { return GetWorldTimerManager().IsTimerActive(HeavyLandTimerHandle); }
 
@@ -150,7 +179,7 @@ public:
 	void Debug_SelectIce();
 
 	UFUNCTION(CallInEditor, Category = "WH|Debug")
-	void Debug_SelectLightning();
+	void Debug_SelectCosmic();
 
 	UFUNCTION(CallInEditor, Category = "WH|Debug|Skill1 Amplify")
 	void Debug_Skill1Amplify_T1();
@@ -265,6 +294,27 @@ protected:
 	/** 회피로 공격을 씹었을 때 남는 잔상 (스칼라 Opacity를 받는 머티리얼). 속성별 머티리얼이 없을 때 쓴다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel")
 	TObjectPtr<UMaterialInterface> DodgeGhostMaterial;
+
+	/** 속성(Fire, Ice, Cosmic ...)별 겉모습 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Element")
+	TMap<FName, FWHElementVisualStruct> ElementVisuals;
+
+	/** 눈 텍스처가 있는 얼굴 머티리얼 슬롯과 바꿀 텍스처 파라미터들 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Element")
+	FName FaceMaterialSlot;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Element")
+	TArray<FName> EyeTextureParameters;
+
+	/** 머리 머티리얼 슬롯과 HairColor를 곱할 색 파라미터들 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Element")
+	FName HairMaterialSlot;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Element")
+	TArray<FName> HairColorParameters;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Element")
+	TObjectPtr<UNiagaraComponent> AuraComponent;
 
 	/** 속성(Fire, Ice, Cosmic ...)별 잔상 머티리얼 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel")
@@ -538,6 +588,9 @@ private:
 	TObjectPtr<UMaterialInterface> ActiveGhostMaterial;
 
 	FName DebugGhostElement;
+
+	/** 지금 겉모습에 적용된 원소 (같은 원소로 다시 불리면 건너뛴다) */
+	FName AppliedVisualElement;
 
 	void EndInvulnerability();
 	FTimerHandle InvulnerabilityTimerHandle;

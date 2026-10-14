@@ -8,6 +8,8 @@
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/AbilitySystem/Component/WHAugmentComponent.h"
 #include "WH/Combat/WHPersistentField.h"
+#include "WH/Combat/WHTargetReticle.h"
+#include "WH/Core/WHPlayerState.h"
 #include "Engine/World.h"
 #include "ProjectWH.h"
 
@@ -60,6 +62,15 @@ void UWHAbility_Skill2::ActivateAbility(
 		NumFields = FMath::Max(1, FMath::RoundToInt(ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetProjectileCountAttribute())));
 	}
 	TargetActor->SetNumFields(NumFields);
+
+	const APawn* Pawn = Cast<APawn>(GetAvatarActorFromActorInfo());
+	if (const AWHPlayerState* WHPS = Pawn ? Pawn->GetPlayerState<AWHPlayerState>() : nullptr)
+	{
+		if (const TSubclassOf<AWHTargetReticle>* ReticleClass = ElementReticleClasses.Find(WHPS->GetStartingElement()))
+		{
+			TargetActor->SetReticleClass(*ReticleClass);
+		}
+	}
 
 	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::ActivateAbility: spawned %s, NumFields=%d, starting WaitTargetData task"),
 		*TargetActor->GetName(), NumFields);
