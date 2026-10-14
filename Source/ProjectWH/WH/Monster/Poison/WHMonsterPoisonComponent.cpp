@@ -71,6 +71,8 @@ void UWHMonsterPoisonSubsystem::UpdateSlow(UAbilitySystemComponent* ASC, FWHMons
 		Sum += Slow;
 		Strongest = FMath::Max(Strongest, Slow);
 	}
+	// 가장 강한 감속은 전부, 나머지 독은 절반씩 합산. 적용 순서와 무관
+	// 예: 30% + 20% 독이면 40% 감속. 같은 ID는 Types에 하나만 있으므로 중복 합산 안 함
 	const float Combined = FMath::Clamp(Strongest + (Sum - Strongest) * .5f, 0.f, 1.f);
 	if (!IsValid(ASC) || Combined <= 0.f)
 	{
@@ -111,7 +113,7 @@ void UWHMonsterPoisonSubsystem::DealDamage(UAbilitySystemComponent* ASC,
 	if (Damage <= 0.f || HasTag(ASC, TEXT("State.Buff.Invulnerable"))) return;
 	FGameplayEffectSpec Spec(GetDefault<UWHMonsterPoisonDamageEffect>(), Context, 1.f);
 	Spec.SetSetByCallerMagnitude(PoisonDamageName, -Damage);
-	// Keep the existing death, replication, dodge, and hit-reaction pipeline.
+	// Health를 직접 대입하지 않고 기존 ASC에 효과 전달. 공용 전투 코드 수정 없음
 	ASC->ApplyGameplayEffectSpecToSelf(Spec);
 }
 
@@ -123,6 +125,7 @@ void UWHMonsterPoisonSubsystem::AdvanceTarget(UAbilitySystemComponent* ASC,
 		for (auto It = Target.Types.CreateIterator(); It; ++It)
 		{
 			FWHMonsterPoisonRecord& Record = It.Value();
+			// 늦어진 프레임에서 밀린 피해까지 처리한 뒤 만료 여부 확인
 			while (Record.State.ConsumeTick(Now))
 			{
 				DealDamage(ASC, Record.Context, Record.State.TickDamage);
@@ -162,7 +165,7 @@ bool UWHMonsterPoisonSubsystem::ApplyPoison(AActor* Monster, AActor* Target,
 	const double Now = GetWorld()->GetTimeSeconds();
 	const TWeakObjectPtr<UAbilitySystemComponent> Key(ASC);
 	FWHMonsterPoisonTarget& Active = Poisons.FindOrAdd(Key);
-	// PlayerState ASCs may outlive their pawn. Never transfer poison to a new avatar.
+	// PlayerState의 ASC가 남아 있어도 리스폰한 새 캐릭터에 이전 독을 넘기지 않음
 	if (Active.Avatar != Target)
 	{
 		Active.Types.Empty();
@@ -181,7 +184,7 @@ bool UWHMonsterPoisonSubsystem::ApplyPoison(AActor* Monster, AActor* Target,
 	float BurstFraction = 0.f;
 	if (FWHMonsterPoisonRecord* Existing = Active.Types.Find(Settings.PoisonId))
 	{
-		// Same kind refreshes without replacing its initial damage/settings snapshot.
+		// 같은 독이면 최초 피해량과 설정 유지. 마지막 시전자와 중첩/지속 시간만 갱신
 		Existing->Context = Context;
 		bBurst = Existing->State.Refresh(Now, AddedStacks);
 		BurstFraction = Existing->State.Settings.BurstMaxHealthFraction;
@@ -196,6 +199,7 @@ bool UWHMonsterPoisonSubsystem::ApplyPoison(AActor* Monster, AActor* Target,
 		bBurst = Settings.bBurstAtMaxStacks && Record.State.Stacks >= Settings.MaxStacks;
 		BurstFraction = Settings.BurstMaxHealthFraction;
 	}
+	// 폭발한 종류만 제거. 다른 독의 지속 피해와 감속은 계속 유지
 	if (bBurst) Active.Types.Remove(Settings.PoisonId);
 	UpdateSlow(ASC, Active);
 	if (bBurst)
@@ -233,9 +237,12 @@ UWHMonsterPoisonComponentBase::UWHMonsterPoisonComponentBase()
 }
 FWHMonsterPoisonSettings UWHGoblinShamanPoisonComponent::MakeSettings()
 {
+	// 고블린 독 공통 기본값. 기본 투사체와 낙하 스킬이 같은 ID/설정을 사용
+	// Duration=5, Interval=1, MaxStacks=10, 최초 현재 체력 기준은 구조체 기본값 사용
+	// 다른 독을 C++로 추가할 때는 별도 자식에서 설정을 만들고 고유 ID 지정
 	FWHMonsterPoisonSettings Settings;
 	Settings.PoisonId = TEXT("GoblinShaman");
-	Settings.TickFraction = .04f;
+	Settings.TickFraction = .04f; // 4%씩 5회 = 최초 현재 체력의 20%
 	Settings.bBurstAtMaxStacks = true;
 	Settings.BurstMaxHealthFraction = .9f;
 	Settings.SlowFraction = .2f;
@@ -249,7 +256,7 @@ UWHGoblinShamanPoisonComponent::UWHGoblinShamanPoisonComponent()
 UWHGoblinShamanEmpoweredPoisonComponent::UWHGoblinShamanEmpoweredPoisonComponent()
 {
 	StacksPerApplication = 3;
-	// The landing skill applies this once to each target in its area.
+	// 범위 판정에서 대상마다 한 번 호출. 투사체 정지 이벤트에는 연결하지 않음
 	bApplyOnProjectileStop = false;
 }
 
@@ -270,7 +277,8 @@ void UWHMonsterPoisonComponentBase::BeginPlay()
 		Movement = GetOwner()->FindComponentByClass<UProjectileMovementComponent>();
 		if (Movement)
 		{
-			// Apply poison before Blueprint direct damage grants hit-react immunity.
+			// BP 직접 피해로 피격 무적이 생기기 전에 독부터 적용
+			// 기존 정지 이벤트는 보관했다가 HandleProjectileStop 마지막에 다시 호출
 			OriginalStopHandlers = Movement->OnProjectileStop;
 			Movement->OnProjectileStop.Clear();
 			Movement->OnProjectileStop.AddUniqueDynamic(this, &ThisClass::HandleProjectileStop);
@@ -289,5 +297,6 @@ void UWHMonsterPoisonComponentBase::HandleProjectileStop(const FHitResult& Impac
 	const bool bApplied = ApplyPoisonToTarget(ImpactResult.GetActor(), nullptr);
 	UE_LOG(LogWHMonsterPoison, Log, TEXT("Poison impact: source=%s target=%s kind=%s applied=%d"),
 		*GetNameSafe(GetOwner()->GetInstigator()), *GetNameSafe(ImpactResult.GetActor()), *Poison.PoisonId.ToString(), bApplied);
+	// 원래 BP의 직접 피해/이펙트/투사체 제거 처리를 이어서 실행
 	OriginalStopHandlers.Broadcast(ImpactResult);
 }
