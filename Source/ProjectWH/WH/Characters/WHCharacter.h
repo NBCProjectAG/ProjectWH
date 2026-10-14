@@ -25,6 +25,8 @@ class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UTexture;
+class UWHWeaponVisualDataAsset;
+struct FWHWeaponElementVisualStruct;
 
 /** 원소를 고른 뒤의 겉모습 (오오라, 눈, 머리 색). 겉모습 전용이라 서버 제외 모든 머신에서 각자 적용한다 */
 USTRUCT(BlueprintType)
@@ -120,6 +122,10 @@ public:
 
 	/** 고른 원소(PlayerState)에 맞춰 오오라·눈·머리 색을 적용한다. 원소가 복제되거나 PlayerState가 붙을 때 불린다 */
 	void RefreshElementVisuals();
+
+	/** 든 무기의 겉모습을 바꾼다 (메시·손 위치·소환 연출·대가리 오라). 겉모습 전용이라 각 머신에서 부른다 */
+	UFUNCTION(BlueprintCallable, Category = "WH|Weapon")
+	void SetWeaponVisual(UWHWeaponVisualDataAsset* NewVisual);
 
 	/** 높은 착지 중(이동 불가). 애니메이션이 착지 모션을 끝까지 유지하는 데 사용 */
 	bool IsHeavyLanding() const { return GetWorldTimerManager().IsTimerActive(HeavyLandTimerHandle); }
@@ -369,6 +375,33 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon")
 	bool bHideWeaponOutOfCombat = false;
 
+	/** 처음 드는 무기. 장착 무기가 바뀌면 SetWeaponVisual로 바꾼다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon")
+	TObjectPtr<UWHWeaponVisualDataAsset> DefaultWeaponVisual;
+
+	/** 무기 머티리얼 규약: 보이는 비율 (0 = 안 보임, 1 = 대가리부터 끝까지 다 보임) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon")
+	FName WeaponRevealParameter = TEXT("Reveal");
+
+	/** 무기 머티리얼 규약: 경계선 빛 색 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon")
+	FName WeaponGlowColorParameter = TEXT("GlowColor");
+
+	/** 무기 머티리얼 규약: 경계선 빛 두께 (보이는 범위 = Reveal × (1 + EdgeWidth)). 반짝이를 경계선에 맞추는 데 읽는다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon")
+	FName WeaponEdgeWidthParameter = TEXT("EdgeWidth");
+
+	/** 무기 머티리얼 규약: 메시 기준 대가리 / 끝 위치 (무기 소켓에서 읽어 넘긴다) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon")
+	FName WeaponHeadPositionParameter = TEXT("HeadPosition");
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon")
+	FName WeaponTailPositionParameter = TEXT("TailPosition");
+
+	/** 몸 오라 궤도 중심 (루트 기준) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Element")
+	FVector AuraBodyOffset = FVector(0.f, 0.f, 32.f);
+
 	/** Default Input Mapping Context for character control */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
 	TObjectPtr<UInputMappingContext> DefaultMappingContext;
@@ -527,8 +560,32 @@ private:
 	/** 전투 중 대쉬가 시작되면 전투 상태 시간을 다시 센다 (서버) */
 	void OnDashingTagChanged(const FGameplayTag Tag, int32 NewCount);
 
-	/** State.Combat이 붙으면 무기를 보이고, 떨어지면 숨긴다 (bHideWeaponOutOfCombat일 때만) */
+	/** State.Combat이 붙으면 무기를 소환하고, 떨어지면 거둔다 (bHideWeaponOutOfCombat일 때만) */
 	void OnCombatTagChanged(const FGameplayTag Tag, int32 NewCount);
+
+	/** 소환/해제 진행. 매 프레임 다음 틱 타이머로 돈다 (서버 제외) */
+	void TickWeaponSummon();
+	void ApplyWeaponSummon();
+	void SpawnWeaponEffect(UNiagaraSystem* System, bool bAttach);
+	const FWHWeaponElementVisualStruct* GetWeaponElementVisual() const;
+	void AttachWeaponToHand();
+
+	/** 지금 무기가 보이다 마는 경계선의 월드 위치 */
+	FVector GetWeaponDissolveEdge() const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWHWeaponVisualDataAsset> WeaponVisual;
+
+	FTimerHandle WeaponSummonTimerHandle;
+	bool bWeaponSummoned = false;
+	float WeaponSummonAlpha = 0.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> WeaponMaterial;
+
+	/** 거두는 동안 경계선을 따라가는 반짝이 */
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> WeaponDissolveSparkle;
 
 	/** 기본 공격 중 스킬 캔슬 구간 전에 누른 스킬 (공격이 끝나면 버린다) */
 	TSubclassOf<UWHGameplayAbility> BufferedSkillClass;

@@ -9,6 +9,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "WHWeaponVisualDataAsset.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "TimerManager.h"
@@ -292,6 +295,9 @@ void AWHCharacter::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
 
+	AuraComponent->SetRelativeLocation(AuraBodyOffset);
+	SetWeaponVisual(DefaultWeaponVisual);
+
 	// InitAbilityActorInfo는 여러 번 불리므로 등록은 한 번만 불리는 여기서 한다.
 	// 하위 태그(State.Attacking.Locked)가 붙어도 State.Attacking 이벤트가 같이 온다.
 	if (AbilitySystemComponent)
@@ -313,6 +319,7 @@ void AWHCharacter::PostInitializeComponents()
 			const FGameplayTag CombatTag = FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false);
 			AbilitySystemComponent->RegisterGameplayTagEvent(CombatTag, EGameplayTagEventType::NewOrRemoved)
 				.AddUObject(this, &AWHCharacter::OnCombatTagChanged);
+			WeaponMeshComponent->SetVisibility(false);
 			OnCombatTagChanged(CombatTag, AbilitySystemComponent->GetTagCount(CombatTag));
 		}
 	}
@@ -418,7 +425,200 @@ void AWHCharacter::OnDashingTagChanged(const FGameplayTag Tag, int32 NewCount)
 
 void AWHCharacter::OnCombatTagChanged(const FGameplayTag Tag, int32 NewCount)
 {
-	WeaponMeshComponent->SetVisibility(NewCount > 0);
+	const bool bSummon = NewCount > 0;
+	if (bSummon == bWeaponSummoned)
+	{
+		return;
+	}
+	bWeaponSummoned = bSummon;
+
+	// 데디 서버는 겉모습이 필요 없다
+	if (GetNetMode() == NM_DedicatedServer || !WeaponVisual)
+	{
+		WeaponMeshComponent->SetVisibility(bSummon);
+		return;
+	}
+
+	const FWHWeaponElementVisualStruct* ElementVisual = GetWeaponElementVisual();
+	if (bSummon)
+	{
+		AttachWeaponToHand();
+		if (!WeaponMaterial)
+		{
+			WeaponMaterial = WeaponMeshComponent->CreateDynamicMaterialInstance(0);
+		}
+		if (WeaponMaterial)
+		{
+			// 무기마다 대가리·끝 방향이 달라 소켓 위치(메시 기준)를 넘겨 그 축으로 차오르게 한다
+			WeaponMaterial->SetVectorParameterValue(WeaponHeadPositionParameter,
+				FLinearColor(WeaponMeshComponent->GetSocketTransform(WeaponVisual->HeadSocket, RTS_Component).GetLocation()));
+			WeaponMaterial->SetVectorParameterValue(WeaponTailPositionParameter,
+				FLinearColor(WeaponMeshComponent->GetSocketTransform(WeaponVisual->TailSocket, RTS_Component).GetLocation()));
+			if (ElementVisual)
+			{
+				WeaponMaterial->SetVectorParameterValue(WeaponGlowColorParameter, ElementVisual->GlowColor);
+			}
+		}
+		SpawnWeaponEffect(ElementVisual ? ElementVisual->SummonSystem.Get() : nullptr, true);
+		if (WeaponDissolveSparkle)
+		{
+			WeaponDissolveSparkle->Deactivate();
+			WeaponDissolveSparkle = nullptr;
+		}
+	}
+	else
+	{
+		// 팔이 비전투 자세로 돌아가도 무기는 해제 시작 자리에 멈춘 채 사라진다
+		WeaponMeshComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	}
+
+	if (!bSummon && ElementVisual && ElementVisual->DissolveSparkleSystem && WeaponSummonAlpha > 0.f)
+	{
+		// 위치는 ApplyWeaponSummon이 매 프레임 경계선으로 옮긴다
+		WeaponDissolveSparkle = UNiagaraFunctionLibrary::SpawnSystemAttached(ElementVisual->DissolveSparkleSystem, WeaponMeshComponent,
+			NAME_None, GetWeaponDissolveEdge(), FRotator::ZeroRotator, EAttachLocation::KeepWorldPosition, true);
+	}
+
+	// 반대로 가는 도중이면 지금 값에서 이어서 돌린다
+	if (!GetWorldTimerManager().TimerExists(WeaponSummonTimerHandle))
+	{
+		WeaponSummonTimerHandle = GetWorldTimerManager().SetTimerForNextTick(this, &AWHCharacter::TickWeaponSummon);
+	}
+}
+
+void AWHCharacter::TickWeaponSummon()
+{
+	const float Step = WeaponVisual ? GetWorld()->GetDeltaSeconds() / WeaponVisual->SummonDuration : 1.f;
+	WeaponSummonAlpha = FMath::Clamp(WeaponSummonAlpha + (bWeaponSummoned ? Step : -Step), 0.f, 1.f);
+	ApplyWeaponSummon();
+
+	const bool bDone = bWeaponSummoned ? WeaponSummonAlpha >= 1.f : WeaponSummonAlpha <= 0.f;
+	if (!bDone)
+	{
+		WeaponSummonTimerHandle = GetWorldTimerManager().SetTimerForNextTick(this, &AWHCharacter::TickWeaponSummon);
+		return;
+	}
+
+	WeaponSummonTimerHandle.Invalidate();
+	if (!bWeaponSummoned)
+	{
+		if (WeaponDissolveSparkle)
+		{
+			WeaponDissolveSparkle->Deactivate();
+			WeaponDissolveSparkle = nullptr;
+		}
+		const FWHWeaponElementVisualStruct* ElementVisual = GetWeaponElementVisual();
+		SpawnWeaponEffect(ElementVisual ? ElementVisual->DismissSystem.Get() : nullptr, false);
+	}
+}
+
+void AWHCharacter::ApplyWeaponSummon()
+{
+	WeaponMeshComponent->SetVisibility(WeaponSummonAlpha > 0.f);
+	if (WeaponMaterial)
+	{
+		WeaponMaterial->SetScalarParameterValue(WeaponRevealParameter, WeaponSummonAlpha);
+	}
+	if (!WeaponVisual)
+	{
+		return;
+	}
+	if (WeaponDissolveSparkle)
+	{
+		WeaponDissolveSparkle->SetWorldLocation(GetWeaponDissolveEdge());
+	}
+
+	// 오라: 끝에 닿으면 몸이나 무기 대가리에 붙이고, 가는 동안은 둘 사이를 매 프레임 옮긴다
+	const float Blend = FMath::SmoothStep(0.f, 1.f, WeaponSummonAlpha);
+	const FAttachmentTransformRules SnapRules(EAttachmentRule::SnapToTarget, EAttachmentRule::SnapToTarget, EAttachmentRule::KeepWorld, false);
+	if (Blend >= 1.f)
+	{
+		AuraComponent->AttachToComponent(WeaponMeshComponent, SnapRules, WeaponVisual->HeadSocket);
+	}
+	else
+	{
+		AuraComponent->AttachToComponent(GetRootComponent(), SnapRules);
+		AuraComponent->SetRelativeLocation(AuraBodyOffset);
+		if (Blend > 0.f)
+		{
+			const FTransform Body = AuraComponent->GetComponentTransform();
+			const FTransform Head = WeaponMeshComponent->GetSocketTransform(WeaponVisual->HeadSocket);
+			AuraComponent->SetWorldLocationAndRotation(
+				FMath::Lerp(Body.GetLocation(), Head.GetLocation(), Blend),
+				FQuat::Slerp(Body.GetRotation(), Head.GetRotation(), Blend));
+		}
+	}
+	AuraComponent->SetWorldScale3D(FVector::OneVector);
+
+	// 궤도 반지름·리본·별 크기를 몸 오라 값에서 대가리 값으로
+	if (const UNiagaraSystem* AuraSystem = AuraComponent->GetAsset())
+	{
+		for (const TPair<FName, float>& Param : WeaponVisual->HeadAuraParameterScales)
+		{
+			const FNiagaraVariable Variable(FNiagaraTypeDefinition::GetFloatDef(), FName(TEXT("User.") + Param.Key.ToString()));
+			const TOptional<float> Base = AuraSystem->GetExposedParameters().GetParameterOptionalValue<float>(Variable);
+			if (Base.IsSet())
+			{
+				AuraComponent->SetVariableFloat(Param.Key, Base.GetValue() * FMath::Lerp(1.f, Param.Value, Blend));
+			}
+		}
+	}
+}
+
+void AWHCharacter::SpawnWeaponEffect(UNiagaraSystem* System, bool bAttach)
+{
+	if (!System || !WeaponVisual)
+	{
+		return;
+	}
+
+	if (bAttach)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAttached(System, WeaponMeshComponent, WeaponVisual->HeadSocket,
+			FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true);
+	}
+	else
+	{
+		const FTransform Head = WeaponMeshComponent->GetSocketTransform(WeaponVisual->HeadSocket);
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, System, Head.GetLocation(), Head.Rotator());
+	}
+}
+
+FVector AWHCharacter::GetWeaponDissolveEdge() const
+{
+	// 머티리얼과 같은 식: 대가리(0)→끝(1) 중 Reveal × (1 + EdgeWidth) 지점까지 보인다
+	float EdgeWidth = 0.f;
+	if (WeaponMaterial)
+	{
+		WeaponMaterial->GetScalarParameterValue(FHashedMaterialParameterInfo(WeaponEdgeWidthParameter), EdgeWidth);
+	}
+	const float Edge = FMath::Clamp(WeaponSummonAlpha * (1.f + EdgeWidth), 0.f, 1.f);
+	return FMath::Lerp(WeaponMeshComponent->GetSocketLocation(WeaponVisual->HeadSocket),
+		WeaponMeshComponent->GetSocketLocation(WeaponVisual->TailSocket), Edge);
+}
+
+const FWHWeaponElementVisualStruct* AWHCharacter::GetWeaponElementVisual() const
+{
+	return WeaponVisual ? WeaponVisual->ElementVisuals.Find(AppliedVisualElement) : nullptr;
+}
+
+void AWHCharacter::SetWeaponVisual(UWHWeaponVisualDataAsset* NewVisual)
+{
+	WeaponVisual = NewVisual;
+	WeaponMaterial = nullptr;
+	if (!WeaponVisual)
+	{
+		return;
+	}
+
+	WeaponMeshComponent->SetStaticMesh(WeaponVisual->Mesh);
+	AttachWeaponToHand();
+}
+
+void AWHCharacter::AttachWeaponToHand()
+{
+	WeaponMeshComponent->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, WeaponVisual->HandSocket);
+	WeaponMeshComponent->SetRelativeTransform(WeaponVisual->HandTransform);
 }
 
 void AWHCharacter::ServerPlayNonCombatStop_Implementation(bool bMirror, float PlayRate, float StartTime)
