@@ -68,7 +68,10 @@ void UWHQuickSlotComponent::BeginPlay()
 
 	PC->OnQuickSlotMenuRequested.AddUniqueDynamic(
 		this, &ThisClass::RequestSelectionMenu);
-	
+
+	PC->OnQuickSlotNextRequested.AddUniqueDynamic(
+		this, &ThisClass::SelectNextItem);
+
 	if (QuickSlotHUDClass)
 	{
 		QuickSlotHUD = CreateWidget<UWHQuickSlotHUDWidget>(
@@ -93,6 +96,9 @@ void UWHQuickSlotComponent::EndPlay(
 
 		PC->OnQuickSlotMenuRequested.RemoveDynamic(
 			this, &ThisClass::RequestSelectionMenu);
+
+		PC->OnQuickSlotNextRequested.RemoveDynamic(
+			this, &ThisClass::SelectNextItem);
 	}
 	
 	if (InventoryComponent)

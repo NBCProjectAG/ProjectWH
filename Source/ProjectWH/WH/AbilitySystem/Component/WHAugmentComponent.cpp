@@ -128,7 +128,38 @@ bool UWHAugmentComponent::IsNodeSelectable(FName NodeID) const
 		return false;
 	}
 
+	// 조합 노드: 두 스킬 줄의 지금 티어가 조건과 정확히 같아야 한다
+	if (Row->RequiredSkill1Tier > 0 && GetAppliedSkillTier(FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill1"), false)) != Row->RequiredSkill1Tier)
+	{
+		return false;
+	}
+	if (Row->RequiredSkill2Tier > 0 && GetAppliedSkillTier(FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill2"), false)) != Row->RequiredSkill2Tier)
+	{
+		return false;
+	}
+
 	return true;
+}
+
+FName UWHAugmentComponent::GetStartingNodeID(EWHElementType Element, int32 SkillIndex)
+{
+	return SkillIndex == 1
+		? FName(*FString::Printf(TEXT("Skill1_%sAmplify_T1"), GetElementName(Element)))
+		: FName(*FString::Printf(TEXT("Skill2_%sPersistent_T1"), GetElementName(Element)));
+}
+
+int32 UWHAugmentComponent::GetAppliedSkillTier(FGameplayTag SkillTag) const
+{
+	int32 Tier = 0;
+	for (const FName& NodeID : AppliedNodeIDs)
+	{
+		const FWHAugmentNodeRow* Row = FindRow(NodeID);
+		if (Row && !Row->IsComboNode() && Row->SkillTag == SkillTag)
+		{
+			Tier = FMath::Max(Tier, Row->Tier);
+		}
+	}
+	return Tier;
 }
 
 bool UWHAugmentComponent::TryApplyAugmentNode(FName NodeID)
@@ -203,7 +234,7 @@ bool UWHAugmentComponent::TryApplyAugmentNode(FName NodeID)
 	AppliedNodeIDs.Add(NodeID, &bAlreadyApplied);
 
 	// 런 전체 선택 이력 (GAME_FLOW_ARCHITECTURE.md §4.5). 폰이 아니라 PlayerState에 쌓는다.
-	if (!bAlreadyApplied)
+	if (!bAlreadyApplied && !bDevApplying)
 	{
 		const APawn* OwnerPawn = Cast<APawn>(GetOwner());
 		if (AWHPlayerState* WHPlayerState = OwnerPawn ? OwnerPawn->GetPlayerState<AWHPlayerState>() : nullptr)
@@ -232,8 +263,8 @@ void UWHAugmentComponent::Server_SelectStartingElement_Implementation(EWHElement
 {
 	const FString ElementName = GetElementName(Element);
 	bApplyingStartingElement = true;
-	TryApplyAugmentNode(*FString::Printf(TEXT("Skill1_%sAmplify_T1"), *ElementName));
-	TryApplyAugmentNode(*FString::Printf(TEXT("Skill2_%sPersistent_T1"), *ElementName));
+	TryApplyAugmentNode(GetStartingNodeID(Element, 1));
+	TryApplyAugmentNode(GetStartingNodeID(Element, 2));
 	bApplyingStartingElement = false;
 
 	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
@@ -376,4 +407,60 @@ void UWHAugmentComponent::PreloadCandidateNodes(const TArray<FName>& CandidateNo
 TSubclassOf<AActor> UWHAugmentComponent::GetActorOverride(FGameplayTag TreeTag) const
 {
 	return TreeActorOverrides.FindRef(TreeTag);
+}
+
+void UWHAugmentComponent::DevResetAugments(bool bClearElement)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+
+	if (CachedASC)
+	{
+		for (const TPair<FGameplayTag, FActiveGameplayEffectHandle>& Pair : ActiveTreeEffects)
+		{
+			CachedASC->RemoveActiveGameplayEffect(Pair.Value);
+		}
+	}
+	ActiveTreeEffects.Reset();
+	ActiveTreeEffectClasses.Reset();
+	TreeActorOverrides.Reset();
+	AppliedNodeIDs.Reset();
+	LockedExclusiveGroups.Reset();
+	PendingOfferNodeIDs.Reset();
+
+	if (!bClearElement)
+	{
+		return;
+	}
+
+	if (CachedASC)
+	{
+		const FGameplayTag ElementSelectedTag = FGameplayTag::RequestGameplayTag(TEXT("State.Element.Selected"), false);
+		if (ElementSelectedTag.IsValid())
+		{
+			CachedASC->SetLooseGameplayTagCount(ElementSelectedTag, 0, EGameplayTagReplicationState::TagOnly);
+		}
+	}
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (AWHPlayerState* WHPlayerState = OwnerPawn ? OwnerPawn->GetPlayerState<AWHPlayerState>() : nullptr)
+	{
+		WHPlayerState->SetStartingElement(NAME_None);
+	}
+}
+
+void UWHAugmentComponent::DevSelectElement(EWHElementType Element)
+{
+	bDevApplying = true;
+	Server_SelectStartingElement_Implementation(Element);
+	bDevApplying = false;
+}
+
+bool UWHAugmentComponent::DevApplyNode(FName NodeID)
+{
+	bDevApplying = true;
+	const bool bApplied = TryApplyAugmentNode(NodeID);
+	bDevApplying = false;
+	return bApplied;
 }

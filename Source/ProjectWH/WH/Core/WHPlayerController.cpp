@@ -77,6 +77,16 @@ void AWHPlayerController::RequestOpenQuickSlotMenu()
 	OnQuickSlotMenuRequested.Broadcast();
 }
 
+void AWHPlayerController::RequestNextQuickSlot()
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	OnQuickSlotNextRequested.Broadcast();
+}
+
 void AWHPlayerController::Server_NotifyLoadingComplete_Implementation()
 {
 	if (AWHGameMode* WHGameMode = GetWorld()->GetAuthGameMode<AWHGameMode>())

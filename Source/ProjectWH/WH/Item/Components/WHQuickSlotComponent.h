@@ -51,6 +51,8 @@ public:
 	// 등록 UI가 호출할 함수. None을 전달하면 해당 칸을 비운다.
 	bool RegisterItem(int32 Index, FName ItemId);
 
+	// 다음 등록 칸으로 선택을 옮긴다 (빈 칸은 건너뜀, 끝에서 처음으로).
+	UFUNCTION()
 	void SelectNextItem();
 
 	// 실제 사용 가능한 인벤토리 스택을 찾는다.
