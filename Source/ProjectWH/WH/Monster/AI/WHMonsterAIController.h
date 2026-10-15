@@ -1,4 +1,4 @@
-﻿
+
 
 
 #pragma once
@@ -50,6 +50,9 @@ public:
 protected:
 	// 몬스터 제어를 시작할 때 호출
 	virtual void OnPossess(APawn* InPawn) override;
+
+	// 컨트롤러를 공유해도 감지 범위는 소유 몬스터 기준으로 적용
+	void ApplyMonsterPerceptionSettings(const AWHMonsterCharacterBase* Monster);
 
 	// 몬스터 제어를 해제할 때 호출
 	virtual void OnUnPossess() override;
