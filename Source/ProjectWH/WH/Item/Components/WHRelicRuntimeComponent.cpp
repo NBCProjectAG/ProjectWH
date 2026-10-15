@@ -22,6 +22,7 @@
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/Item/Types/WHRelicRuntimeMath.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
+#include "WH/PCG/RoomLighting/WHRoomLightOrb.h"
 
 namespace
 {
@@ -498,32 +499,192 @@ void UWHRelicRuntimeComponent::UpdateDashContacts()
 			RecoilPercent = FMath::Max(RecoilPercent, State.Settings.DashRecoilPercent);
 		}
 		if (Multiplier > 0.f)
-		{
-			TArray<FHitResult> Hits;
-			FCollisionQueryParams Params;
-			Params.AddIgnoredActor(Pawn);
-			const ACharacter* Character = Cast<ACharacter>(Pawn);
-			const UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
-			const float Radius = Capsule ? Capsule->GetScaledCapsuleRadius() : 40.f;
-			const float HalfHeight = Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 88.f;
-			GetWorld()->SweepMultiByObjectType(Hits, PreviousLocation, CurrentLocation, FQuat::Identity,
-				FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeCapsule(Radius, HalfHeight), Params);
-			for (const auto& Hit : Hits)
-			{
-				if (!IsAlive(OwnerASC.Get())) break;
-				auto* Monster = Cast<AWHMonsterCharacterBase>(Hit.GetActor());
-				if (!Monster || Monster->IsDead() || DashHits.Contains(Monster) || !HasLineOfSight(GetWorld(), Pawn, Monster)) continue;
-				auto* Target = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Monster);
-				if (!IsAlive(Target) || FWHCombatStatics::IsInvulnerable(Target)) continue;
-				DashHits.Add(Monster);
-				const float Damage = FMath::Max(0.f, OwnerASC->GetNumericAttribute(UWHCharacterAttributeSet::GetAttackPowerAttribute()) * Multiplier - Target->GetNumericAttribute(UWHCharacterAttributeSet::GetDefenseAttribute()));
-				const float Before = Target->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute());
-				if (Damage <= 0.f) continue;
-				ApplyEffect(Target, UWHRelicHealthEffect::StaticClass(), -Damage, FGameplayTag::RequestGameplayTag(TEXT("Item.Runtime.DashDamage")));
-				const float Actual = WHRelicRuntimeMath::ActualDamage(Before, Target->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute()));
-				const float Recoil = Actual * FMath::Max(0.f, RecoilPercent);
-				if (Recoil > 0.f) ApplyEffect(OwnerASC.Get(), UWHRelicHealthEffect::StaticClass(), -Recoil, FGameplayTag::RequestGameplayTag(TEXT("Item.Runtime.Recoil")));
-				UE_LOG(LogTemp, Log, TEXT("[WHRelicRuntime] Dash Target=%s Damage=%.2f Recoil=%.2f"), *GetNameSafe(Monster), Actual, Recoil);
+{
+    TArray<FHitResult> Hits;
+
+    FCollisionQueryParams Params;
+    Params.AddIgnoredActor(Pawn);
+
+    const ACharacter* Character = Cast<ACharacter>(Pawn);
+
+    const UCapsuleComponent* Capsule =
+        Character ? Character->GetCapsuleComponent() : nullptr;
+
+    const float Radius =
+        Capsule ? Capsule->GetScaledCapsuleRadius() : 40.f;
+
+    const float HalfHeight =
+        Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 88.f;
+
+    // 기존 몬스터와 일반적인 기믹 피격 컴포넌트를 검색한다.
+    FCollisionObjectQueryParams ObjectParams;
+    ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+    ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+    ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+
+    GetWorld()->SweepMultiByObjectType(
+        Hits,
+        PreviousLocation,
+        CurrentLocation,
+        FQuat::Identity,
+        ObjectParams,
+        FCollisionShape::MakeCapsule(Radius, HalfHeight),
+        Params);
+
+    const FGameplayAttribute HealthAttribute =
+        UWHCharacterAttributeSet::GetHealthAttribute();
+
+    const FGameplayAttribute DefenseAttribute =
+        UWHCharacterAttributeSet::GetDefenseAttribute();
+
+    const FGameplayAttribute AttackAttribute =
+        UWHCharacterAttributeSet::GetAttackPowerAttribute();
+
+    const FName DamageableGimmickTag(TEXT("DamageableGimmick"));
+
+    for (const FHitResult& Hit : Hits)
+    {
+        if (!IsAlive(OwnerASC.Get()))
+        {
+            break;
+        }
+
+        AActor* Candidate = Hit.GetActor();
+
+        if (!IsValid(Candidate)
+            || Candidate == Pawn
+            || Candidate->IsActorBeingDestroyed()
+            || DashHits.Contains(Candidate))
+        {
+            continue;
+        }
+
+        AWHMonsterCharacterBase* Monster =
+            Cast<AWHMonsterCharacterBase>(Candidate);
+
+        AWHRoomLightOrb* Orb =
+            Cast<AWHRoomLightOrb>(Candidate);
+
+        if (Monster)
+        {
+            if (Monster->IsDead())
+            {
+                continue;
+            }
+        }
+        else
+        {
+            // 플레이어 등 몬스터가 아닌 Pawn은 피해 대상에서 제외한다.
+            if (Candidate->IsA<APawn>())
+            {
+                continue;
+            }
+
+            // 구슬 또는 명시적으로 허용한 기믹만 추가 대상으로 받는다.
+            if (!Orb
+                && !Candidate->ActorHasTag(DamageableGimmickTag))
+            {
+                continue;
+            }
+        }
+
+        UAbilitySystemComponent* Target =
+            UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(
+                Candidate);
+
+        if (!IsValid(Target)
+            || !Target->HasAttributeSetForAttribute(HealthAttribute)
+            || Target->GetNumericAttribute(HealthAttribute) <= 0.f
+            || FWHCombatStatics::IsInvulnerable(Target))
+        {
+            continue;
+        }
+
+        // 움직이는 구슬은 고정된 액터 기준점 대신 실제 구슬 위치를 쓴다.
+        const FVector TargetLocation = Orb
+            ? Orb->GetOrbWorldLocation()
+            : Candidate->GetActorLocation();
+
+        FCollisionQueryParams SightParams;
+        SightParams.AddIgnoredActor(Pawn);
+        SightParams.AddIgnoredActor(Candidate);
+
+        if (GetWorld()->LineTraceTestByChannel(
+                Pawn->GetActorLocation(),
+                TargetLocation,
+                ECC_Visibility,
+                SightParams))
+        {
+            continue;
+        }
+
+        // Defense Attribute가 없는 기믹은 방어력 0으로 처리한다.
+        const float Defense =
+            Target->HasAttributeSetForAttribute(DefenseAttribute)
+                ? Target->GetNumericAttribute(DefenseAttribute)
+                : 0.f;
+
+        const float Damage = FMath::Max(
+            0.f,
+            OwnerASC->GetNumericAttribute(AttackAttribute)
+                * Multiplier
+                - Defense);
+
+        if (Damage <= 0.f)
+        {
+            continue;
+        }
+
+        const float Before =
+            Target->GetNumericAttribute(HealthAttribute);
+
+        // 효과 적용 중 재진입하더라도 한 대시에서 중복 타격하지 않는다.
+        DashHits.Add(Candidate);
+
+        const TWeakObjectPtr<UAbilitySystemComponent> WeakTarget(Target);
+        const FString TargetName = GetNameSafe(Candidate);
+
+        ApplyEffect(
+            Target,
+            UWHRelicHealthEffect::StaticClass(),
+            -Damage,
+            FGameplayTag::RequestGameplayTag(
+                TEXT("Item.Runtime.DashDamage")));
+
+        // 피해 적용으로 대상이 파괴될 수 있으므로 ASC를 다시 확인한다.
+        UAbilitySystemComponent* RemainingTarget = WeakTarget.Get();
+
+        float Actual = 0.f;
+
+        if (IsValid(RemainingTarget)
+            && RemainingTarget->HasAttributeSetForAttribute(
+                HealthAttribute))
+        {
+            Actual = WHRelicRuntimeMath::ActualDamage(
+                Before,
+                RemainingTarget->GetNumericAttribute(HealthAttribute));
+        }
+
+        const float Recoil =
+            Actual * FMath::Max(0.f, RecoilPercent);
+
+        if (Recoil > 0.f && IsAlive(OwnerASC.Get()))
+        {
+            ApplyEffect(
+                OwnerASC.Get(),
+                UWHRelicHealthEffect::StaticClass(),
+                -Recoil,
+                FGameplayTag::RequestGameplayTag(
+                    TEXT("Item.Runtime.Recoil")));
+        }
+
+        UE_LOG(
+            LogTemp,
+            Log,
+            TEXT("[WHRelicRuntime] Dash Target=%s Damage=%.2f Recoil=%.2f"),
+            *TargetName,
+            Actual,
+            Recoil);
 			}
 		}
 	}
