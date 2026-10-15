@@ -1,4 +1,4 @@
-﻿
+
 
 
 #pragma once
@@ -65,6 +65,14 @@ public:
 		return MeleeAbilityClass;
 	}
 	
+	// 컨트롤러가 제어를 시작할 때 이 몬스터의 감지 설정 조회
+	float GetMonsterSightRadius() const { return MonsterSightRadius; }
+	float GetMonsterLoseSightRadius() const { return MonsterLoseSightRadius; }
+	float GetMonsterSightHalfAngle() const { return MonsterSightHalfAngle; }
+	float GetMonsterHearingRange() const { return MonsterHearingRange; }
+	float GetMonsterSightMaxAge() const { return MonsterSightMaxAge; }
+	float GetMonsterHearingMaxAge() const { return MonsterHearingMaxAge; }
+
 	// AIController가 사용할 거리
 	float GetCloseTargetKeepDistance() const
 	{
@@ -150,6 +158,44 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Stats",
 		meta = (ClampMin = "0.0"))
 	float InitialMoveSpeed = 300.f;
+
+	// 거리별로 계산한 조준 시간에 곱하는 배율. 0.5면 절반, 2면 두 배
+	// 엘리트 자식 BP에서 변경. 발사와 재장전 속도는 기존 값 유지
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Combat|Aim",
+		meta = (ClampMin = "0.1", ClampMax = "10.0", UIMin = "0.1", UIMax = "10.0"))
+	float AimTimeMultiplier = 1.f;
+
+
+	// 각 몬스터 BP의 클래스 디폴트에서 설정. 엘리트 자식 BP도 개별 변경 가능
+	// 최초로 적을 발견하는 거리. 100은 약 1m
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Perception",
+		meta = (ClampMin = "0.0"))
+	float MonsterSightRadius = 1500.f;
+
+	// 이미 발견한 적의 시야 유지 거리. 감지 거리보다 작으면 감지 거리로 보정
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Perception",
+		meta = (ClampMin = "0.0"))
+	float MonsterLoseSightRadius = 1800.f;
+
+	// 정면 기준 한쪽 시야각. 60이면 좌우 합쳐 120도
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Perception",
+		meta = (ClampMin = "0.0", ClampMax = "180.0"))
+	float MonsterSightHalfAngle = 60.f;
+
+	// 소음을 감지하는 거리. 주변 동료의 지원 요청 범위에도 사용
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Perception",
+		meta = (ClampMin = "0.0"))
+	float MonsterHearingRange = 1500.f;
+
+	// 시각 감지 정보의 기억 시간. 0이면 만료하지 않음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Perception",
+		meta = (ClampMin = "0.0"))
+	float MonsterSightMaxAge = 5.f;
+
+	// 청각 감지 정보의 기억 시간. 행동 트리의 조사 종료 시간과는 별도
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Perception",
+		meta = (ClampMin = "0.0"))
+	float MonsterHearingMaxAge = 5.f;
 	
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 

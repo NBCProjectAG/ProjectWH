@@ -1203,7 +1203,18 @@ Multicast_PlayBlockHitReaction_Implementation()
 void AWHMonsterCharacterBase::BeginReplicatedDistanceAim(
     UAnimMontage* Montage, float Start, float End, float PlayRate)
 {
-    if (!HasAuthority() || !Montage || End <= Start || PlayRate <= 0.f) return;
+    if (!HasAuthority() || !Montage || End <= Start || !FMath::IsFinite(PlayRate) || PlayRate <= 0.f) return;
+
+    // 조준 시간이 짧아질수록 재생 속도는 빨라져야 하므로 배율로 나눈다.
+    // 노티파이에서 설정한 속도를 서버에서 보정하고 같은 값을 클라이언트에 전달한다.
+    const float TimeMultiplier = FMath::IsFinite(AimTimeMultiplier)
+        ? FMath::Clamp(AimTimeMultiplier, 0.1f, 10.f) : 1.f;
+    PlayRate /= TimeMultiplier;
+    UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+    if (!Anim || !Anim->Montage_IsActive(Montage) || Anim->Montage_GetIsStopped(Montage)) return;
+    Anim->Montage_SetPlayRate(Montage, PlayRate);
+
+    // 조준 종료와 중단 시 속도 복원은 기존 노티파이가 담당한다.
     const AGameStateBase* GS = GetWorld()->GetGameState();
     const double ServerTime = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
     Multicast_BeginDistanceAim(Montage, Start, End, PlayRate, ServerTime, ++DistanceAimSerial);

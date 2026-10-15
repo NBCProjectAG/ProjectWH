@@ -1,4 +1,4 @@
-﻿
+
 
 
 #include "WHMonsterAIController.h"
@@ -120,6 +120,9 @@ void AWHMonsterAIController::OnPossess(APawn* InPawn)
 		return;
 	}
 
+	// 행동 트리 실행 전에 몬스터 BP의 시야와 청각 설정 반영
+	ApplyMonsterPerceptionSettings(Monster);
+
 	// 블루프린트에서 BT 지정 필요
 	if (!MonsterBehaviorTree || !MonsterBehaviorTree->BlackboardAsset)
 	{
@@ -168,6 +171,27 @@ void AWHMonsterAIController::OnPossess(APawn* InPawn)
 
 	UE_LOG(LogTemp, Log, TEXT("[MonsterAI] BT started: %s"),
 		bStarted ? TEXT("true") : TEXT("false"));
+}
+
+void AWHMonsterAIController::ApplyMonsterPerceptionSettings(
+    const AWHMonsterCharacterBase* Monster)
+{
+    if (!Monster || !MonsterPerception || !SightConfig || !HearingConfig) return;
+
+    // 시야 유지 거리가 최초 감지 거리보다 작아지지 않도록 보정
+    SightConfig->SightRadius = FMath::Max(0.f, Monster->GetMonsterSightRadius());
+    SightConfig->LoseSightRadius = FMath::Max(
+        SightConfig->SightRadius, Monster->GetMonsterLoseSightRadius());
+    SightConfig->PeripheralVisionAngleDegrees = FMath::Clamp(
+        Monster->GetMonsterSightHalfAngle(), 0.f, 180.f);
+    SightConfig->SetMaxAge(FMath::Max(0.f, Monster->GetMonsterSightMaxAge()));
+    HearingConfig->HearingRange = FMath::Max(0.f, Monster->GetMonsterHearingRange());
+    HearingConfig->SetMaxAge(FMath::Max(0.f, Monster->GetMonsterHearingMaxAge()));
+
+    // 이미 등록된 감각에도 새 값을 전달. 다른 몬스터를 제어하면 다시 적용
+    MonsterPerception->ConfigureSense(*SightConfig);
+    MonsterPerception->ConfigureSense(*HearingConfig);
+    MonsterPerception->RequestStimuliListenerUpdate();
 }
 
 void AWHMonsterAIController::OnUnPossess()
