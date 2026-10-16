@@ -17,6 +17,37 @@ struct FOnAttributeChangeData;
 struct FActiveGameplayEffectsContainer;
 struct FGameplayEffectSpec;
 class UWHRoomComponent;
+class AWHRoomLightOrb;
+
+USTRUCT(BlueprintType)
+struct FWHOrbHealthViewStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly)
+	bool bReady = false;
+
+	UPROPERTY(BlueprintReadOnly)
+	bool bDamageable = false;
+
+	UPROPERTY(BlueprintReadOnly)
+	bool bBroken = false;
+
+	UPROPERTY(BlueprintReadOnly)
+	float Current = 0.f;
+
+	UPROPERTY(BlueprintReadOnly)
+	float Maximum = 0.f;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
+	FWHOrbHealthViewChanged,
+	AWHRoomLightOrb*, Orb,
+	const FWHOrbHealthViewStruct&, View);
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
+	FWHOrbBroken,
+	AWHRoomLightOrb*, Orb);
 
 /** 구슬의 이동 방식. */
 UENUM(BlueprintType)
@@ -76,17 +107,41 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WH|Light Orb")
 	float GetCurrentHealth() const { return CurrentHealth; }
 
-	virtual float TakeDamage(
-		float DamageAmount,
-		struct FDamageEvent const& DamageEvent,
-		class AController* EventInstigator,
-		AActor* DamageCauser) override;
+	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent,	class AController* EventInstigator,	AActor* DamageCauser) override;
+	
+	UFUNCTION(BlueprintPure, Category = "WH|Light Orb|UI")
+	FWHOrbHealthViewStruct GetOrbHealthView() const { return HealthView; }
+
+	UFUNCTION(BlueprintPure, Category = "WH|Light Orb|UI")
+	bool CanDisplayOrbHealth() const
+	{
+		return HealthView.bReady && HealthView.bDamageable && !HealthView.bBroken;
+	}
+
+	UPROPERTY(BlueprintAssignable, Category = "WH|Light Orb|UI")
+	FWHOrbHealthViewChanged OnOrbHealthViewChanged;
+
+	// 서버에서 실제 파괴가 확정됐을 때만 발생합니다.
+	UPROPERTY(BlueprintAssignable, Category = "WH|Light Orb|Break")
+	FWHOrbBroken OnOrbBroken;
+	
+	/** 서버에서 상호작용으로 파괴할 수 있는지 확인한다. */
+	bool CanBreakByInteraction() const;
+
+	/** 기존 파괴 처리를 상호작용으로 실행한다. */
+	void BreakByInteraction();
 
 protected:
+	/** 자식 구슬이 이동 방식을 선택적으로 재정의한다. */
+	virtual void UpdateOrbMovement(float DeltaSeconds);
+
 	virtual void BeginPlay() override;
 	
 	virtual void EndPlay(
 	const EEndPlayReason::Type EndPlayReason) override;
+	
+	AActor* FindMovementTarget() const;
+
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly,
 		Category = "WH|Light Orb|Health")
@@ -220,11 +275,22 @@ protected:
 		int32 OtherBodyIndex,
 		bool bFromSweep,
 		const FHitResult& SweepResult);
+	
+	/** 현재 방의 살아 있는 몬스터가 남아 있으면 구슬 피해를 차단한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+		Category = "WH|Light Orb|Break")
+	bool bRequireRoomMonstersDefeatedBeforeBreak = false;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+	Category = "WH|Light Orb|Laser")
+	bool bSpawnMonstersOnLaserContact = false;
+
+	/** 호출할 몬스터 스포너 컴포넌트의 Component Tag. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+		Category = "WH|Light Orb|Laser")
+	FName LaserContactSpawnerTag = NAME_None;
 
 private:
-	/** 기존 Tick의 이동 처리를 담당한다. */
-	void UpdateOrbMovement(float DeltaSeconds);
-
 	/** 방 클리어용 구슬은 방 진행 중에만 피해를 허용한다. */
 	bool IsRoomBreakAllowed() const;
 
@@ -271,7 +337,6 @@ private:
 	/** 종료가 시작된 구슬에 후속 효과가 적용되지 않도록 한다. */
 	bool bOrbEndingPlay = false;
 	
-	AActor* FindMovementTarget() const;
 	void TickDynamicMovement(float DeltaSeconds);
 
 	UFUNCTION()
@@ -297,4 +362,16 @@ private:
 	void HandleRoomStateChanged(UWHRoomComponent* Room);
 
 	TWeakObjectPtr<UWHRoomComponent> CleanupRoom;
+	
+	UPROPERTY(ReplicatedUsing = OnRep_HealthView)
+	FWHOrbHealthViewStruct HealthView;
+
+	UFUNCTION()
+	void OnRep_HealthView();
+
+	void PublishHealthView();
+	
+	TSet<TWeakObjectPtr<AActor>> LaserSpawnContacts;
+
+	void TrySpawnLaserContactMonsters();
 };
