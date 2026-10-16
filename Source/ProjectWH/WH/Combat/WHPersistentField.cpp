@@ -8,12 +8,6 @@
 #include "WHCombatStatics.h"
 #include "ProjectWH.h"
 
-namespace
-{
-	/** Extra lifetime after the field ends, long enough for the main VFX's dissolve (NS_FireStorm ~1 s) */
-	constexpr float VFXFadeOutTime = 1.2f;
-}
-
 AWHPersistentField::AWHPersistentField()
 {
 	PrimaryActorTick.bCanEverTick = false;
@@ -34,6 +28,11 @@ AWHPersistentField::AWHPersistentField()
 	WindupVFXComponent->bAutoActivate = false;
 }
 
+float AWHPersistentField::GetDefaultFieldRadius() const
+{
+	return CollisionComponent->GetUnscaledSphereRadius() * FieldScale;
+}
+
 void AWHPersistentField::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -45,6 +44,14 @@ void AWHPersistentField::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 void AWHPersistentField::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Hit area and both VFX grow together, keeping the BP's authored radius/scales as the 1x baseline
+	if (!FMath::IsNearlyEqual(FieldScale, 1.0f))
+	{
+		CollisionComponent->SetSphereRadius(CollisionComponent->GetUnscaledSphereRadius() * FieldScale);
+		VFXComponent->SetRelativeScale3D(VFXComponent->GetRelativeScale3D() * FieldScale);
+		WindupVFXComponent->SetRelativeScale3D(WindupVFXComponent->GetRelativeScale3D() * FieldScale);
+	}
 
 	// Super::BeginPlay already consumed InitialLifeSpan, so the lifespan has to be set directly.
 	// Damage stops on time, but the actor lingers a little so the main VFX can dissolve instead of popping out.
@@ -59,7 +66,7 @@ void AWHPersistentField::BeginPlay()
 
 	if (ActivationDelay <= 0.0f)
 	{
-		if (HasAuthority())
+		if (HasAuthority() && bDamageOnTick)
 		{
 			GetWorldTimerManager().SetTimer(TickTimerHandle, this, &AWHPersistentField::TickDamage, TickInterval, true, TickInterval);
 		}
@@ -77,7 +84,7 @@ void AWHPersistentField::ActivateField()
 	WindupVFXComponent->Deactivate();
 	VFXComponent->Activate(true);
 
-	if (HasAuthority())
+	if (HasAuthority() && bDamageOnTick)
 	{
 		TickDamage();
 		GetWorldTimerManager().SetTimer(TickTimerHandle, this, &AWHPersistentField::TickDamage, TickInterval, true);

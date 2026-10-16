@@ -6,6 +6,8 @@
 #include "Components/SphereComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Net/UnrealNetwork.h"
 #include "WH/Combat/WHCombatStatics.h"
 
 AWHCosmicField::AWHCosmicField()
@@ -18,13 +20,34 @@ AWHCosmicField::AWHCosmicField()
 	StarCircleVFXComponent->SetupAttachment(RootComponent);
 	StarCircleVFXComponent->bAutoActivate = false;
 
+	GroundCircleVFXComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("GroundCircleVFXComponent"));
+	GroundCircleVFXComponent->SetupAttachment(RootComponent);
+	GroundCircleVFXComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 2.0f));  // just above the floor, no z-fighting
+	GroundCircleVFXComponent->bAutoActivate = false;
+
+	// Damage comes from the stars, not from standing inside
+	bDamageOnTick = false;
+
 	// Only the falling stars tick, and only while there are some
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 }
 
+void AWHCosmicField::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	// Arrives with the spawn bunch, before the client's BeginPlay rolls the stars
+	DOREPLIFETIME_CONDITION(AWHCosmicField, StarSeed, COND_InitialOnly);
+}
+
 void AWHCosmicField::BeginPlay()
 {
+	if (HasAuthority())
+	{
+		StarSeed = FMath::Rand();
+	}
+
 	Super::BeginPlay();
 
 	if (HasAuthority() && PullSpeed > 0.0f)
@@ -35,19 +58,41 @@ void AWHCosmicField::BeginPlay()
 	if (GetNetMode() != NM_DedicatedServer)
 	{
 		StarCircleVFXComponent->SetRelativeLocation(FVector(0.0f, 0.0f, StarSpawnHeight));
-		StarCircleVFXComponent->Activate(true);
+		for (UNiagaraComponent* Circle : { StarCircleVFXComponent.Get(), GroundCircleVFXComponent.Get() })
+		{
+			if (!CircleSizeParameter.IsNone())
+			{
+				// Super::BeginPlay already applied FieldScale to the sphere
+				Circle->SetVariableFloat(CircleSizeParameter, CollisionComponent->GetUnscaledSphereRadius() * CircleSizePerRadius);
+			}
+			Circle->Activate(true);
+		}
+		CircleOpenTime = GetWorld()->GetTimeSeconds();
 	}
 
-	if (StarVFX && StarsPerSecond > 0.0f)
+	if (StarVFX && StarCount > 0)
 	{
-		// Stars spawned right before the field ends still need to land: stay around for one more fall.
+		// Stars spawned right before the field ends still need to land, and the circles close after that.
 		// Also on the server, whose destroy replicates and would cut the clients' stars short.
-		SetLifeSpan(GetLifeSpan() + StarSpawnHeight / FMath::Max(StarMaxSpeed, 1.0f));
+		SetLifeSpan(GetLifeSpan() + GetStarFallSeconds() + GetCircleCloseSeconds());
 
-		if (GetNetMode() != NM_DedicatedServer)
+		// Same seed on every machine → the server's damaging stars fall where the clients see them
+		FRandomStream Stream(StarSeed);
+		for (int32 i = 0; i < StarCount; ++i)
 		{
-			GetWorldTimerManager().SetTimer(StarSpawnTimerHandle, this, &AWHCosmicField::SpawnStar, 1.0f / StarsPerSecond, true, ActivationDelay);
+			StarSpawnTimes.Add(Stream.FRandRange(0.0f, FieldDuration));
 		}
+		StarSpawnTimes.Sort();
+		StarSpawnTimes[0] = 0.0f;  // the first one drops the moment the circle opens
+		const float SpawnRadius = StarSpawnRadius * FieldScale;
+		for (int32 i = 0; i < StarCount; ++i)
+		{
+			const float Angle = Stream.FRandRange(0.0f, UE_TWO_PI);
+			const float Distance = SpawnRadius * FMath::Sqrt(Stream.FRand());  // uniform over the disc
+			StarSpawnOffsets.Add(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Distance);
+		}
+		StarSpawnStartTime = GetWorld()->GetTimeSeconds() + ActivationDelay;
+		GetWorldTimerManager().SetTimer(StarSpawnTimerHandle, this, &AWHCosmicField::SpawnStar, FMath::Max(ActivationDelay + StarSpawnTimes[0], KINDA_SMALL_NUMBER), false);
 	}
 }
 
@@ -66,14 +111,38 @@ void AWHCosmicField::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AWHCosmicField::SpawnStar()
 {
-	const FVector2D Offset = FMath::RandPointInCircle(StarSpawnRadius);
-	FFallingStar Star;
-	Star.Location = GetActorLocation() + FVector(Offset.X, Offset.Y, StarSpawnHeight);
-	Star.VFX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, StarVFX, Star.Location);
-	if (Star.VFX.IsValid())
+	// Every star due by now (a slow frame can pass several), then wait for the next one
+	const float Elapsed = GetWorld()->GetTimeSeconds() - StarSpawnStartTime;
+	while (StarSpawnTimes.IsValidIndex(NextStarIndex) && StarSpawnTimes[NextStarIndex] <= Elapsed + KINDA_SMALL_NUMBER)
 	{
+		const FVector2D Offset = StarSpawnOffsets[NextStarIndex];
+		++NextStarIndex;
+		FFallingStar Star;
+		Star.Location = GetActorLocation() + FVector(Offset.X, Offset.Y, StarSpawnHeight);
+		if (GetNetMode() != NM_DedicatedServer)
+		{
+			Star.VFX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, StarVFX, Star.Location, FRotator::ZeroRotator, FVector(StarVFXScale));
+		}
+		if (Star.VFX.IsValid())
+		{
+			for (const TPair<FName, float>& Param : StarParameterScales)
+			{
+				const FNiagaraVariable Variable(FNiagaraTypeDefinition::GetFloatDef(), FName(TEXT("User.") + Param.Key.ToString()));
+				const TOptional<float> Base = StarVFX->GetExposedParameters().GetParameterOptionalValue<float>(Variable);
+				if (Base.IsSet())
+				{
+					Star.VFX->SetVariableFloat(Param.Key, Base.GetValue() * Param.Value);
+				}
+			}
+		}
+		// Kept even without VFX: the server's star still has to land and deal its damage
 		FallingStars.Add(Star);
 		SetActorTickEnabled(true);
+	}
+
+	if (StarSpawnTimes.IsValidIndex(NextStarIndex))
+	{
+		GetWorldTimerManager().SetTimer(StarSpawnTimerHandle, this, &AWHCosmicField::SpawnStar, FMath::Max(StarSpawnTimes[NextStarIndex] - Elapsed, KINDA_SMALL_NUMBER), false);
 	}
 }
 
@@ -91,16 +160,69 @@ void AWHCosmicField::Tick(float DeltaSeconds)
 	if (FallingStars.IsEmpty())
 	{
 		SetActorTickEnabled(false);
+
+		// The last star just landed
+		if (!StarSpawnTimes.IsValidIndex(NextStarIndex))
+		{
+			CloseCircles();
+		}
 	}
+}
+
+void AWHCosmicField::CloseCircles()
+{
+	if (bCirclesClosing)
+	{
+		return;
+	}
+	bCirclesClosing = true;
+
+	const float CloseSeconds = GetCircleCloseSeconds();
+	if (CloseSeconds <= 0.0f || CircleCloseAgeParameter.IsNone())
+	{
+		StarCircleVFXComponent->DeactivateImmediate();
+		GroundCircleVFXComponent->DeactivateImmediate();
+		return;
+	}
+
+	// The circle particle was spawned when the circles opened, so its age is the time since then
+	const float CloseEndAge = GetWorld()->GetTimeSeconds() - CircleOpenTime + CloseSeconds;
+	StarCircleVFXComponent->SetVariableFloat(CircleCloseAgeParameter, CloseEndAge);
+	GroundCircleVFXComponent->SetVariableFloat(CircleCloseAgeParameter, CloseEndAge);
+
+	// Their particle lives for the whole field, so switch them off once they are a point again
+	GetWorldTimerManager().SetTimer(CircleCloseTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		StarCircleVFXComponent->DeactivateImmediate();
+		GroundCircleVFXComponent->DeactivateImmediate();
+	}), CloseSeconds, false);
+}
+
+float AWHCosmicField::GetCircleCloseSeconds() const
+{
+	const UNiagaraSystem* CircleSystem = StarCircleVFXComponent->GetAsset();
+	if (!CircleSystem || CircleGrowSpeedParameter.IsNone())
+	{
+		return 0.0f;
+	}
+	const FNiagaraVariable Variable(FNiagaraTypeDefinition::GetFloatDef(), FName(TEXT("User.") + CircleGrowSpeedParameter.ToString()));
+	const TOptional<float> GrowSpeed = CircleSystem->GetExposedParameters().GetParameterOptionalValue<float>(Variable);
+	return GrowSpeed.IsSet() && GrowSpeed.GetValue() > 0.0f ? 1.0f / GrowSpeed.GetValue() : 0.0f;
+}
+
+float AWHCosmicField::GetStarFallSeconds() const
+{
+	const float Gravity = FMath::Max(StarGravity, KINDA_SMALL_NUMBER);
+	const float MaxSpeed = FMath::Max(StarMaxSpeed, 1.0f);
+	const float AccelDistance = MaxSpeed * MaxSpeed / (2.0f * Gravity);
+	return StarSpawnHeight <= AccelDistance
+		? FMath::Sqrt(2.0f * StarSpawnHeight / Gravity)
+		: MaxSpeed / Gravity + (StarSpawnHeight - AccelDistance) / MaxSpeed;
 }
 
 bool AWHCosmicField::MoveStar(FFallingStar& Star, float DeltaSeconds)
 {
-	UNiagaraComponent* VFX = Star.VFX.Get();
-	if (!VFX)
-	{
-		return false;
-	}
+	UNiagaraComponent* VFX = Star.VFX.Get();  // null on a dedicated server
 
 	Star.Speed = FMath::Min(Star.Speed + StarGravity * DeltaSeconds, StarMaxSpeed);
 	const FVector Next = Star.Location - FVector(0.0f, 0.0f, Star.Speed * DeltaSeconds);
@@ -127,11 +249,19 @@ bool AWHCosmicField::MoveStar(FFallingStar& Star, float DeltaSeconds)
 			continue;
 		}
 
-		VFX->SetWorldLocation(Hit.ImpactPoint);
-		VFX->Deactivate();
-		if (StarHitVFX)
+		if (HasAuthority())
 		{
-			if (UNiagaraComponent* HitVFX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, StarHitVFX, Hit.ImpactPoint, Hit.ImpactNormal.Rotation()))
+			DamageAroundStarHit(Hit.ImpactPoint);
+		}
+
+		if (VFX)
+		{
+			VFX->SetWorldLocation(Hit.ImpactPoint);
+			VFX->Deactivate();
+		}
+		if (StarHitVFX && GetNetMode() != NM_DedicatedServer)
+		{
+			if (UNiagaraComponent* HitVFX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, StarHitVFX, Hit.ImpactPoint, Hit.ImpactNormal.Rotation(), FVector(StarHitVFXScale)))
 			{
 				FTimerHandle Handle;
 				GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(HitVFX, [HitVFX]() { HitVFX->Deactivate(); }), FMath::Max(StarHitVFXDuration, KINDA_SMALL_NUMBER), false);
@@ -141,20 +271,33 @@ bool AWHCosmicField::MoveStar(FFallingStar& Star, float DeltaSeconds)
 	}
 
 	Star.Location = Next;
-	VFX->SetWorldLocation(Next);
+	if (VFX)
+	{
+		VFX->SetWorldLocation(Next);
+	}
 
 	// Nothing below (off the map): drop it once it is well past where the ground should have been
 	if (Next.Z < GetActorLocation().Z - StarSpawnHeight)
 	{
-		VFX->Deactivate();
+		if (VFX)
+		{
+			VFX->Deactivate();
+		}
 		return false;
 	}
 	return true;
 }
 
-void AWHCosmicField::OnServerTickTarget(AActor* Target)
+void AWHCosmicField::DamageAroundStarHit(const FVector& Location)
 {
-	FWHCosmicStatics::AddMass(GetInstigator(), Target, MassPerTick, CollapseClass, DamageEffectClass, SourceAbilityTags, bCanTriggerCollapse);
+	TArray<AActor*> Enemies;
+	FWHCosmicStatics::GatherEnemiesInRadius(GetInstigator(), GetWorld(), Location, StarHitRadius, Enemies);
+	for (AActor* Enemy : Enemies)
+	{
+		FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
+			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Enemy), DamageEffectClass, SourceAbilityTags);
+		FWHCosmicStatics::AddMass(GetInstigator(), Enemy, MassPerStarHit, CollapseClass, DamageEffectClass, SourceAbilityTags, bCanTriggerCollapse);
+	}
 }
 
 void AWHCosmicField::TickPull()
@@ -172,7 +315,11 @@ void AWHCosmicField::OnFieldEnded()
 	GetWorldTimerManager().ClearTimer(PullTimerHandle);
 	GetWorldTimerManager().ClearTimer(StarSpawnTimerHandle);
 	CoreVFXComponent->Deactivate();
-	StarCircleVFXComponent->DeactivateImmediate();  // its particle lives for the whole field, so no natural fade
+	// With stars, the circles stay until the last one lands (Tick closes them)
+	if (!StarVFX || StarCount <= 0)
+	{
+		CloseCircles();
+	}
 
 	if (!bBurstOnEnd)
 	{
@@ -181,7 +328,7 @@ void AWHCosmicField::OnFieldEnded()
 
 	if (GetNetMode() != NM_DedicatedServer && BurstVFX)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, BurstVFX, GetActorLocation());
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, BurstVFX, GetActorLocation(), FRotator::ZeroRotator, FVector(BurstVFXScale));
 	}
 
 	if (!HasAuthority())

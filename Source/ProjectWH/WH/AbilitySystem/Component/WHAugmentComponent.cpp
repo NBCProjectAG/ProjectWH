@@ -9,6 +9,7 @@
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/WHGameState.h"
 #include "GameFramework/Pawn.h"
+#include "Net/UnrealNetwork.h"
 
 namespace
 {
@@ -43,8 +44,16 @@ UWHAugmentComponent::UWHAugmentComponent()
 	// Replicated so the component can own Server/Client RPCs (Server_TryApplyAugmentNode,
 	// Client_ReceiveAugmentOffer). Node/tier state itself isn't replicated as properties —
 	// it lives implicitly in the GE effects the ASC already replicates, plus the server-picked
-	// offer list sent to the owning client (see ServerRollAugmentChoices).
+	// offer list sent to the owning client (see ServerRollAugmentChoices). Only the per-tree
+	// actor overrides replicate (owner only, see TreeActorOverrides).
 	SetIsReplicatedByDefault(true);
+}
+
+void UWHAugmentComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME_CONDITION(UWHAugmentComponent, TreeActorOverrides, COND_OwnerOnly);
 }
 
 void UWHAugmentComponent::BeginPlay()
@@ -221,7 +230,16 @@ bool UWHAugmentComponent::TryApplyAugmentNode(FName NodeID)
 		{
 			OverrideClass = Row->ActorOverrideClass.LoadSynchronous();
 		}
-		TreeActorOverrides.Add(Row->TreeTag, OverrideClass);
+		FWHTreeActorOverrideStruct* Existing = TreeActorOverrides.FindByPredicate(
+			[&Row](const FWHTreeActorOverrideStruct& Entry) { return Entry.TreeTag == Row->TreeTag; });
+		if (Existing)
+		{
+			Existing->ActorClass = OverrideClass;
+		}
+		else
+		{
+			TreeActorOverrides.Add({ Row->TreeTag, OverrideClass });
+		}
 	}
 
 	// 3) Lock out the rest of this node's exclusive group ("hold this line").
@@ -406,7 +424,9 @@ void UWHAugmentComponent::PreloadCandidateNodes(const TArray<FName>& CandidateNo
 
 TSubclassOf<AActor> UWHAugmentComponent::GetActorOverride(FGameplayTag TreeTag) const
 {
-	return TreeActorOverrides.FindRef(TreeTag);
+	const FWHTreeActorOverrideStruct* Entry = TreeActorOverrides.FindByPredicate(
+		[&TreeTag](const FWHTreeActorOverrideStruct& Candidate) { return Candidate.TreeTag == TreeTag; });
+	return Entry ? Entry->ActorClass : nullptr;
 }
 
 void UWHAugmentComponent::DevResetAugments(bool bClearElement)

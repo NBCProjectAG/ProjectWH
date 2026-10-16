@@ -410,6 +410,12 @@ void AWHCharacter::ExitCombatState()
 		return;
 	}
 
+	// 공격·스킬이 길게 이어지는 중(예: 스킬2 조준)에도 풀지 않는다. 끝나는 순간 OnAttackingTagChanged가 다시 센다
+	if (IsAttacking())
+	{
+		return;
+	}
+
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->SetLooseGameplayTagCount(
@@ -1507,6 +1513,9 @@ void AWHCharacter::PlayDissolve(bool bAppear)
 
 	// 무기 등 붙어 있는 것도 같이 숨겼다가 보인다
 	MeshComp->SetHiddenInGame(false, true);
+	// 지팡이와 오라는 소환·해제 때 메시에서 떨어지기도 해서 따로 되돌린다
+	WeaponMeshComponent->SetHiddenInGame(false);
+	AuraComponent->SetHiddenInGame(false);
 
 	bDissolveAppearing = bAppear;
 	DissolveStartTime = GetWorld()->GetTimeSeconds();
@@ -1525,6 +1534,8 @@ void AWHCharacter::TickDissolve()
 		if (!bDissolveAppearing)
 		{
 			GetMesh()->SetHiddenInGame(true, true);
+			WeaponMeshComponent->SetHiddenInGame(true);
+			AuraComponent->SetHiddenInGame(true);
 		}
 	}
 }

@@ -63,6 +63,12 @@ void UWHAbility_Skill2::ActivateAbility(
 	}
 	TargetActor->SetNumFields(NumFields);
 
+	// Aim circle = the hit area of the field this tier will place
+	if (const TSubclassOf<AWHPersistentField> PreviewClass = GetFieldClassToSpawn())
+	{
+		TargetActor->SetReticleRadius(PreviewClass->GetDefaultObject<AWHPersistentField>()->GetDefaultFieldRadius());
+	}
+
 	const APawn* Pawn = Cast<APawn>(GetAvatarActorFromActorInfo());
 	if (const AWHPlayerState* WHPS = Pawn ? Pawn->GetPlayerState<AWHPlayerState>() : nullptr)
 	{
@@ -139,6 +145,20 @@ void UWHAbility_Skill2::OnFieldTargetingCancelled(const FGameplayAbilityTargetDa
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
 
+TSubclassOf<AWHPersistentField> UWHAbility_Skill2::GetFieldClassToSpawn() const
+{
+	// Tier-based field override (e.g. bigger/longer-lasting field at T2/T3), same mechanism as the
+	// projectile skills' ActorOverrideClass augment.
+	const AWHCharacter* Character = GetWHCharacterFromActorInfo();
+	const UWHAugmentComponent* AugmentComponent = Character ? Character->GetAugmentComponent() : nullptr;
+	const TSubclassOf<AActor> Override = AugmentComponent && AugmentTreeTag.IsValid() ? AugmentComponent->GetActorOverride(AugmentTreeTag) : nullptr;
+	if (Override && Override->IsChildOf(AWHPersistentField::StaticClass()))
+	{
+		return TSubclassOf<AWHPersistentField>(Override);
+	}
+	return FieldClass;
+}
+
 void UWHAbility_Skill2::SpawnFieldsFromTargetData(const FGameplayAbilityTargetDataHandle& Data)
 {
 	const FGameplayAbilityTargetData* TargetData = Data.Get(0);
@@ -163,22 +183,7 @@ void UWHAbility_Skill2::SpawnFieldsFromTargetData(const FGameplayAbilityTargetDa
 		NumFields = FMath::Max(1, FMath::RoundToInt(ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetProjectileCountAttribute())));
 	}
 
-	// Tier-based field override (e.g. bigger/longer-lasting field at T2/T3), same mechanism as the
-	// projectile skills' ActorOverrideClass augment.
-	TSubclassOf<AWHPersistentField> SpawnClass = FieldClass;
-	if (AugmentTreeTag.IsValid() && Character)
-	{
-		if (UWHAugmentComponent* AugmentComponent = Character->GetAugmentComponent())
-		{
-			if (TSubclassOf<AActor> Override = AugmentComponent->GetActorOverride(AugmentTreeTag))
-			{
-				if (Override->IsChildOf(AWHPersistentField::StaticClass()))
-				{
-					SpawnClass = TSubclassOf<AWHPersistentField>(Override);
-				}
-			}
-		}
-	}
+	const TSubclassOf<AWHPersistentField> SpawnClass = GetFieldClassToSpawn();
 
 	TArray<FVector> GridLocations;
 	AWHTargetActor_FieldGrid::ComputeGridWorldLocations(

@@ -16,6 +16,19 @@ struct FStreamableHandle;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnAugmentOfferReceived, const TArray<FName>&, CandidateNodeIDs);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnElementSelectionPrompted);
 
+/** One tree's current behavior/visual override actor class. */
+USTRUCT()
+struct FWHTreeActorOverrideStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGameplayTag TreeTag;
+
+	UPROPERTY()
+	TSubclassOf<AActor> ActorClass;
+};
+
 /**
  * Tracks selected augment nodes for the owning character and applies their effects.
  * See ProjectWH-Docs/gameplay/GAS_AUGMENT_SYSTEM.md for the design behind this.
@@ -34,6 +47,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/**
 	 * Authoritative apply. Server-only — returns false immediately if called without authority.
@@ -154,9 +168,10 @@ private:
 	TMap<FGameplayTag, TSubclassOf<UGameplayEffect>> ActiveTreeEffectClasses;
 
 	// Per-tree currently selected behavior/visual override. UPROPERTY so GC keeps the loaded
-	// BP classes alive (the soft row refs don't, e.g. on a dedicated server).
-	UPROPERTY()
-	TMap<FGameplayTag, TSubclassOf<AActor>> TreeActorOverrides;
+	// BP classes alive (the soft row refs don't, e.g. on a dedicated server). Replicated to the
+	// owner so locally predicted abilities see it too (e.g. Skill2 sizes its aim circle to the field).
+	UPROPERTY(Replicated)
+	TArray<FWHTreeActorOverrideStruct> TreeActorOverrides;
 
 	TSet<FName> AppliedNodeIDs;
 	TSet<FGameplayTag> LockedExclusiveGroups;
