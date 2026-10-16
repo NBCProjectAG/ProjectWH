@@ -1,5 +1,7 @@
 #include "WHPeriodicAreaTrap.h"
 
+#include "Components/BoxComponent.h"
+#include "GameFramework/Pawn.h"
 #include "TimerManager.h"
 
 void AWHPeriodicAreaTrap::StartBehavior()
@@ -20,6 +22,7 @@ void AWHPeriodicAreaTrap::StopBehavior()
 {
 	GetWorldTimerManager().ClearTimer(PhaseTimerHandle);
 	GetWorldTimerManager().ClearTimer(DamageTimerHandle);
+	DamagedTargets.Reset();
 }
 
 void AWHPeriodicAreaTrap::EnterWarning()
@@ -39,15 +42,40 @@ void AWHPeriodicAreaTrap::EnterWarning()
 void AWHPeriodicAreaTrap::EnterActive()
 {
 	SetTrapPhase(EWHTrapPhase::Active);
-	ApplyToOverlappingTargets();
+	DamagedTargets.Reset();
+	ApplyDamageTick();
 	if (bRepeatDamageWhileActive)
 	{
 		const float Interval = FMath::Max(0.05f, DamageInterval);
 		GetWorldTimerManager().SetTimer(DamageTimerHandle, this,
-			&AWHPeriodicAreaTrap::ApplyToOverlappingTargets, Interval, true);
+			&AWHPeriodicAreaTrap::ApplyDamageTick, Interval, true);
 	}
 	GetWorldTimerManager().SetTimer(PhaseTimerHandle, this,
 		&AWHPeriodicAreaTrap::EnterCooldown, FMath::Max(0.05f, ActiveDuration), false);
+}
+
+void AWHPeriodicAreaTrap::ApplyDamageTick()
+{
+	if (!HasAuthority() || GetTrapPhase() != EWHTrapPhase::Active)
+	{
+		return;
+	}
+	if (!bDamageOncePerActivation)
+	{
+		ApplyToOverlappingTargets();
+		return;
+	}
+
+	TArray<AActor*> Targets;
+	EffectBounds->GetOverlappingActors(Targets, APawn::StaticClass());
+	for (AActor* Target : Targets)
+	{
+		const TWeakObjectPtr<AActor> WeakTarget(Target);
+		if (IsValid(Target) && !DamagedTargets.Contains(WeakTarget) && ApplyTrapEffect(Target))
+		{
+			DamagedTargets.Add(WeakTarget);
+		}
+	}
 }
 
 void AWHPeriodicAreaTrap::EnterCooldown()

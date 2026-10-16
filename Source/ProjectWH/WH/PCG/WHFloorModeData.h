@@ -63,8 +63,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Content")
 	TObjectPtr<UDungeonContentSet> TreasureSet;
 
+	/** 기존 함정 목록. FloorTrapSet이 비어 있을 때 바닥 Zone에서 사용한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Content")
 	TObjectPtr<UDungeonContentSet> TrapSet;
+
+	/** 바닥 함정 목록. 비어 있으면 기존 TrapSet을 사용한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Content")
+	TObjectPtr<UDungeonContentSet> FloorTrapSet;
+
+	/** 벽 함정 목록. 벽 Zone은 이 목록 또는 Zone의 TrapSetOverride를 사용한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Content")
+	TObjectPtr<UDungeonContentSet> WallTrapSet;
 
 	/** 보물/함정 구역 하나에 무언가 나올 확률. 몬스터 구역은 Min/Max Spawn Count 사용 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Content", meta = (ClampMin = "0.0", ClampMax = "1.0"))

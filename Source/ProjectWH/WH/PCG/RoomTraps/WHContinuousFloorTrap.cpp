@@ -20,8 +20,22 @@ void AWHContinuousFloorTrap::BeginPlay()
 
 void AWHContinuousFloorTrap::StartBehavior()
 {
-	SetTrapPhase(EWHTrapPhase::Active);
 	LastDamageTimes.Reset();
+	if (WarningDuration > 0.f)
+	{
+		SetTrapPhase(EWHTrapPhase::Warning);
+		GetWorldTimerManager().SetTimer(WarningTimerHandle, this,
+			&AWHContinuousFloorTrap::EnterActive, WarningDuration, false);
+	}
+	else
+	{
+		EnterActive();
+	}
+}
+
+void AWHContinuousFloorTrap::EnterActive()
+{
+	SetTrapPhase(EWHTrapPhase::Active);
 	if (bDamageOnEntry)
 	{
 		DamageOccupants();
@@ -33,6 +47,7 @@ void AWHContinuousFloorTrap::StartBehavior()
 
 void AWHContinuousFloorTrap::StopBehavior()
 {
+	GetWorldTimerManager().ClearTimer(WarningTimerHandle);
 	GetWorldTimerManager().ClearTimer(DamageTimerHandle);
 	LastDamageTimes.Reset();
 }

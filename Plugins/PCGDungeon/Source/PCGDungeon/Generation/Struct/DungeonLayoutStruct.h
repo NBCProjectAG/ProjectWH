@@ -50,8 +50,17 @@ struct FDungeonLayoutStruct
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content")
 	TObjectPtr<UDungeonContentSet> TreasureSet;
 
+	// Legacy trap pool, used only for floor zones when FloorTrapSet is unset.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content")
 	TObjectPtr<UDungeonContentSet> TrapSet;
+
+	/** Floor trap pool. If unset, floor zones use the legacy TrapSet. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content")
+	TObjectPtr<UDungeonContentSet> FloorTrapSet;
+
+	/** Wall trap pool. Wall zones require this or a zone-level TrapSetOverride. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content")
+	TObjectPtr<UDungeonContentSet> WallTrapSet;
 
 	// Chance [0,1] that a Treasure or Trap zone spawns something. Monster zones use their own count range.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Content", meta = (ClampMin = "0.0", ClampMax = "1.0"))

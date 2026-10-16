@@ -628,17 +628,31 @@ bool ADungeonGenerator::FindSpawnPointInZone(const UDungeonContentZoneComponent*
 
 bool ADungeonGenerator::SpawnContentInZone(const UDungeonContentZoneComponent* Zone, EDungeonContentCategoryType Category, TSubclassOf<AActor> ContentClass)
 {
-	FVector SpawnPoint;
-	if (!FindSpawnPointInZone(Zone, SpawnPoint))
+	FTransform SpawnTransform;
+	if (Category == EDungeonContentCategoryType::Trap
+		&& Zone->TrapPlacementSurface == EDungeonTrapPlacementSurface::Wall)
 	{
-		return false;
+		if (!Zone->FindWallSpawnTransform(RandomStream, ContentClearanceRadius,
+			MaxContentPlacementAttempts, SpawnTransform))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		FVector SpawnPoint;
+		if (!FindSpawnPointInZone(Zone, SpawnPoint))
+		{
+			return false;
+		}
+		const FRotator SpawnRotation = Category == EDungeonContentCategoryType::Trap
+			? FRotator(0.f, Zone->GetComponentRotation().Yaw, 0.f)
+			: FRotator::ZeroRotator;
+		SpawnTransform = FTransform(SpawnRotation, SpawnPoint);
 	}
 
 	const double StartTime = FPlatformTime::Seconds();
-	const FRotator SpawnRotation = Category == EDungeonContentCategoryType::Trap
-		? FRotator(0.f, Zone->GetComponentRotation().Yaw, 0.f)
-		: FRotator::ZeroRotator;
-	AActor* Content = SpawnContentActor(ContentClass, FTransform(SpawnRotation, SpawnPoint));
+	AActor* Content = SpawnContentActor(ContentClass, SpawnTransform);
 	ContentSpawnTimeAccumulatedSeconds += FPlatformTime::Seconds() - StartTime;
 
 	if (!Content)
@@ -669,7 +683,7 @@ void ADungeonGenerator::PopulateLocalContent(ADungeonRoomBase* Room)
 
 void ADungeonGenerator::PopulateRoomContentForCategory(ADungeonRoomBase* Room, EDungeonContentCategoryType Category, UDungeonContentSet* ContentSet)
 {
-	if (!ContentSet || ContentSet->Entries.Num() == 0)
+	if (Category != EDungeonContentCategoryType::Trap && (!ContentSet || ContentSet->Entries.Num() == 0))
 	{
 		if (Category == EDungeonContentCategoryType::Monster && Room->GetContentZones(Category).ContainsByPredicate([](const UDungeonContentZoneComponent* Zone)
 		{
@@ -683,6 +697,25 @@ void ADungeonGenerator::PopulateRoomContentForCategory(ADungeonRoomBase* Room, E
 
 	for (UDungeonContentZoneComponent* Zone : Room->GetContentZones(Category))
 	{
+		UDungeonContentSet* ZoneContentSet = ContentSet;
+		if (Category == EDungeonContentCategoryType::Trap)
+		{
+			ZoneContentSet = Zone->TrapSetOverride;
+			if (!ZoneContentSet)
+			{
+				ZoneContentSet = Zone->TrapPlacementSurface == EDungeonTrapPlacementSurface::Wall
+					? Layout.WallTrapSet.Get()
+					: (Layout.FloorTrapSet ? Layout.FloorTrapSet.Get() : Layout.TrapSet.Get());
+			}
+			if (!ZoneContentSet || ZoneContentSet->Entries.IsEmpty())
+			{
+				UE_LOG(LogDungeonGeneration, Warning, TEXT("Trap zone %s on %s has no %s trap set"),
+					*Zone->GetName(), *GetNameSafe(Room),
+					Zone->TrapPlacementSurface == EDungeonTrapPlacementSurface::Wall ? TEXT("wall") : TEXT("floor"));
+				continue;
+			}
+		}
+
 		if (Category == EDungeonContentCategoryType::Monster)
 		{
 			const int32 MinCount = FMath::Max(0, Zone->MinSpawnCount);
@@ -712,7 +745,7 @@ void ADungeonGenerator::PopulateRoomContentForCategory(ADungeonRoomBase* Room, E
 			continue;
 		}
 
-		const TSubclassOf<AActor> ContentClass = ContentSet->PickRandomContentClass(RandomStream);
+		const TSubclassOf<AActor> ContentClass = ZoneContentSet->PickRandomContentClass(RandomStream);
 		if (ContentClass)
 		{
 			SpawnContentInZone(Zone, Category, ContentClass);

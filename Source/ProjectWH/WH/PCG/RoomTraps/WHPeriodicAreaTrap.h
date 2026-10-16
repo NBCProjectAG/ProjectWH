@@ -30,6 +30,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Trap|Timing")
 	bool bRepeatDamageWhileActive = false;
 
+	/** Keep checking occupants while active, but damage each target only once per activation. Useful for spikes. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Trap|Timing", meta = (EditCondition = "bRepeatDamageWhileActive"))
+	bool bDamageOncePerActivation = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Trap|Timing",
 		meta = (ClampMin = "0.05", EditCondition = "bRepeatDamageWhileActive"))
 	float DamageInterval = 0.5f;
@@ -41,7 +45,9 @@ private:
 	void EnterWarning();
 	void EnterActive();
 	void EnterCooldown();
+	void ApplyDamageTick();
 
 	FTimerHandle PhaseTimerHandle;
 	FTimerHandle DamageTimerHandle;
+	TSet<TWeakObjectPtr<AActor>> DamagedTargets;
 };
