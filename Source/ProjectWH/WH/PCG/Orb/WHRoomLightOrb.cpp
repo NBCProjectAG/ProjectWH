@@ -8,6 +8,7 @@
 #include "Components/SphereComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "WH/PCG/WHRoomComponent.h"
+#include "WH/PCG/WHRoomMonsterSpawnerComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
 #include "AbilitySystemComponent.h"
@@ -136,6 +137,7 @@ void AWHRoomLightOrb::BeginPlay()
 
         ReplicatedOrbLocation = GetOrbWorldLocation();
         bOrbLocationReady = true;
+        PublishHealthView();
     }
 
     if (MovementMode == EWHLightOrbMovementMode::SplinePatrol)
@@ -149,8 +151,7 @@ void AWHRoomLightOrb::BeginPlay()
     }
 }
 
-void AWHRoomLightOrb::GetLifetimeReplicatedProps(
-    TArray<FLifetimeProperty>& OutLifetimeProps) const
+void AWHRoomLightOrb::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
@@ -163,6 +164,7 @@ void AWHRoomLightOrb::GetLifetimeReplicatedProps(
     DOREPLIFETIME(AWHRoomLightOrb, ReplicatedOrbLocation);
     DOREPLIFETIME(AWHRoomLightOrb, bOrbLocationReady);
     DOREPLIFETIME(AWHRoomLightOrb, CurrentHealth);
+    DOREPLIFETIME(AWHRoomLightOrb, HealthView);
 }
 
 bool AWHRoomLightOrb::FindPatrolSpline()
@@ -634,8 +636,7 @@ void AWHRoomLightOrb::EndPlay(const EEndPlayReason::Type EndPlayReason)
     Super::EndPlay(EndPlayReason);
 }
 
-void AWHRoomLightOrb::HandleOrbHealthChanged(
-    const FOnAttributeChangeData& Data)
+void AWHRoomLightOrb::HandleOrbHealthChanged(const FOnAttributeChangeData& Data)
 {
     if (!HasAuthority()
         || !bCanBeDestroyed
@@ -649,8 +650,8 @@ void AWHRoomLightOrb::HandleOrbHealthChanged(
 
     CurrentHealth = FMath::Clamp(
         Data.NewValue, 0.f, FMath::Max(1.f, MaxHealth));
-
-    ForceNetUpdate();
+    
+    PublishHealthView();
 
     if (CurrentHealth <= 0.f && IsRoomBreakAllowed())
     {
@@ -667,13 +668,20 @@ void AWHRoomLightOrb::HandleOrbHealthChanged(
 
 void AWHRoomLightOrb::BreakOrb()
 {
-    if (!HasAuthority() || bBreakHandled
-    || !IsRoomBreakAllowed())
+    if (!HasAuthority()
+    || bBreakHandled
+    || !bBreakQueued
+    || bOrbEndingPlay
+    || IsActorBeingDestroyed())
     {
         return;
     }
 
     bBreakHandled = true;
+    bBreakQueued = false;
+    
+    PublishHealthView();
+    OnOrbBroken.Broadcast(this);
 
     // 파괴하기 전에 지정된 구슬의 이동을 시작시킨다.
     for (const TObjectPtr<AWHRoomLightOrb>& Entry : ActivateOnBreak)
@@ -740,8 +748,11 @@ void AWHRoomLightOrb::OnLaserBeginOverlap(
 
 bool AWHRoomLightOrb::IsRoomBreakAllowed() const
 {
-    // 일반 파괴 구슬은 기존처럼 사용할 수 있다.
-    if (!bClearRoomOnBreak)
+    const bool bNeedsRoom =
+        bClearRoomOnBreak
+        || bRequireRoomMonstersDefeatedBeforeBreak;
+
+    if (!bNeedsRoom)
     {
         return true;
     }
@@ -752,9 +763,19 @@ bool AWHRoomLightOrb::IsRoomBreakAllowed() const
         ? ParentRoom->FindComponentByClass<UWHRoomComponent>()
         : nullptr;
 
-    // 방 클리어용 구슬은 소속 방이 진행 중일 때만 허용한다.
-    return Room
-        && Room->GetRoomState() == EWHRoomStateType::Active;
+    if (!Room
+        || Room->GetRoomState() != EWHRoomStateType::Active)
+    {
+        return false;
+    }
+
+    if (bRequireRoomMonstersDefeatedBeforeBreak
+        && !Room->GetLivingRoomMonsters().IsEmpty())
+    {
+        return false;
+    }
+
+    return true;
 }
 
 bool AWHRoomLightOrb::CanApplyOrbGameplayEffect(
@@ -841,6 +862,19 @@ void AWHRoomLightOrb::ApplyLaserDamageOnce(AActor* TargetActor)
     }
 
     const TWeakObjectPtr<AActor> Key(TargetActor);
+    
+    if (bSpawnMonstersOnLaserContact
+    && !LaserSpawnContacts.Contains(Key))
+    {
+        // 소환 중 재진입해도 한 번만 처리한다.
+        LaserSpawnContacts.Add(Key);
+        TrySpawnLaserContactMonsters();
+
+        if (IsActorBeingDestroyed() || !CanLaserDealDamage())
+        {
+            return;
+        }
+    }
 
     if (LaserContacts.Contains(Key))
     {
@@ -899,6 +933,7 @@ void AWHRoomLightOrb::UpdateLaserDamage(
     if (!CanLaserDealDamage() || !World)
     {
         LaserContacts.Reset();
+        LaserSpawnContacts.Reset();
         return;
     }
 
@@ -991,6 +1026,14 @@ void AWHRoomLightOrb::UpdateLaserDamage(
             It.RemoveCurrent();
         }
     }
+    
+    for (auto It = LaserSpawnContacts.CreateIterator(); It; ++It)
+    {
+        if (!CurrentContacts.Contains(*It))
+        {
+            It.RemoveCurrent();
+        }
+    }
 }
 
 void AWHRoomLightOrb::BindRoomClearCleanup()
@@ -1030,4 +1073,106 @@ void AWHRoomLightOrb::HandleRoomStateChanged(UWHRoomComponent* Room)
     // 이 구슬의 파괴 연쇄나 방 완료 처리를 다시 실행하지 않기 위해서다.
     bOrbEndingPlay = true;
     Destroy();
+}
+
+void AWHRoomLightOrb::PublishHealthView()
+{
+    if (!HasAuthority())
+    {
+        return;
+    }
+
+    HealthView.bReady = true;
+    HealthView.bDamageable = bCanBeDestroyed;
+    HealthView.bBroken = bBreakHandled;
+    HealthView.Maximum = FMath::Max(1.f, MaxHealth);
+    HealthView.Current = FMath::Clamp(
+        CurrentHealth,
+        0.f,
+        HealthView.Maximum);
+
+    OnRep_HealthView();
+    ForceNetUpdate();
+}
+
+void AWHRoomLightOrb::OnRep_HealthView()
+{
+    OnOrbHealthViewChanged.Broadcast(this, HealthView);
+}
+
+
+void AWHRoomLightOrb::TrySpawnLaserContactMonsters()
+{
+    if (!HasAuthority() || LaserContactSpawnerTag.IsNone())
+    {
+        return;
+    }
+
+    AActor* ParentRoom = GetParentActor();
+
+    if (!IsValid(ParentRoom))
+    {
+        return;
+    }
+
+    TArray<UWHRoomMonsterSpawnerComponent*> Spawners;
+    ParentRoom->GetComponents<UWHRoomMonsterSpawnerComponent>(Spawners);
+
+    UWHRoomMonsterSpawnerComponent* Selected = nullptr;
+
+    for (UWHRoomMonsterSpawnerComponent* Spawner : Spawners)
+    {
+        if (!IsValid(Spawner)
+            || !Spawner->ComponentHasTag(LaserContactSpawnerTag))
+        {
+            continue;
+        }
+
+        if (Selected)
+        {
+            UE_LOG(LogTemp, Warning,
+                TEXT("레이저 접촉 스포너 태그가 중복되었습니다: %s"),
+                *LaserContactSpawnerTag.ToString());
+
+            return;
+        }
+
+        Selected = Spawner;
+    }
+
+    if (Selected)
+    {
+        Selected->SpawnWave();
+    }
+    else
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("레이저 접촉 스포너를 찾지 못했습니다: %s"),
+            *LaserContactSpawnerTag.ToString());
+    }
+}
+
+bool AWHRoomLightOrb::CanBreakByInteraction() const
+{
+    return HasAuthority()
+        && bCanBeDestroyed
+        && !bBreakHandled
+        && !bBreakQueued
+        && !bOrbEndingPlay
+        && !IsActorBeingDestroyed()
+        && OrbAbilitySystem
+        && OrbAttributes
+        && OrbAttributes->GetHealth() > 0.f
+        && IsRoomBreakAllowed();
+}
+
+void AWHRoomLightOrb::BreakByInteraction()
+{
+    if (!CanBreakByInteraction())
+    {
+        return;
+    }
+
+    // 기존 체력 소진 및 파괴 후 처리를 그대로 사용한다.
+    ApplyOrbDamage(OrbAttributes->GetHealth());
 }

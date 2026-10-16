@@ -7,7 +7,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "GameplayEffect.h"
-#include "WHRoomLightOrb.h"
+#include "WH/PCG/Orb/WHRoomLightOrb.h"
 #include "WH/PCG/WHRoomComponent.h"
 
 UWHRoomLightEffectComponent::UWHRoomLightEffectComponent()
@@ -284,7 +284,7 @@ void UWHRoomLightEffectComponent::UpdateEffects()
         }
     }
 
-    // 条件外になった効果を解除する。
+    // 조건을 벗어난 대상에게서 이 컴포넌트의 효과만 제거한다.
     for (int32 Index = ActiveEffects.Num() - 1;
         Index >= 0; --Index)
     {
@@ -323,7 +323,7 @@ void UWHRoomLightEffectComponent::UpdateEffects()
         }
     }
 
-    // 新しい条件対象にだけ適用する。
+    // 새로 조건을 만족한 대상에게만 효과를 적용한다.
     for (const FWHLightOrbAppliedEffect& Desired :
         DesiredEffects)
     {

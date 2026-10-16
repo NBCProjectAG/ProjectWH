@@ -22,7 +22,7 @@
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/Item/Types/WHRelicRuntimeMath.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
-#include "WH/PCG/RoomLighting/WHRoomLightOrb.h"
+#include "WH/PCG/Orb/WHRoomLightOrb.h"
 
 namespace
 {
