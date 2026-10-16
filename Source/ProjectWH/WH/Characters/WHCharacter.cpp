@@ -23,6 +23,7 @@
 #include "../Core/Message/WHMessageTags.h"
 #include "../AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "../AbilitySystem/Component/WHAugmentComponent.h"
+#include "../Combat/WHLockOnComponent.h"
 #include "../Interaction/WHInteractionComponent.h"
 #include "../AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "../AbilitySystem/Ability/WHGameplayAbility.h"
@@ -90,6 +91,7 @@ AWHCharacter::AWHCharacter(const FObjectInitializer& ObjectInitializer)
 	AbilitySystemComponent = CreateDefaultSubobject<UWHAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UWHCharacterAttributeSet>(TEXT("AttributeSet"));
 	AugmentComponent = CreateDefaultSubobject<UWHAugmentComponent>(TEXT("AugmentComponent"));
+	LockOnComponent = CreateDefaultSubobject<UWHLockOnComponent>(TEXT("LockOnComponent"));
 	InteractionComponent = CreateDefaultSubobject<UWHInteractionComponent>(TEXT("InteractionComponent"));
 
 	// Default team tag for hero characters
@@ -681,11 +683,9 @@ void AWHCharacter::OnAttackingTagChanged(const FGameplayTag Tag, int32 NewCount)
 
 	if (NewCount > 0)
 	{
-		// 방향은 마우스(카메라)로만 정한다. 몸이 다 돌기 전에 공격이 나가지 않도록 회전은 공격 준비 동작 안에 끝난다
-		SavedRotationRate = MoveComp->RotationRate;
+		// 몸은 누른 순간의 공격 방향(락온 중이면 대상)으로 돈다. 몸이 다 돌기 전에 공격이 나가지 않도록 회전은 공격 준비 동작 안에 끝난다
 		MoveComp->bOrientRotationToMovement = false;
-		MoveComp->bUseControllerDesiredRotation = true;
-		MoveComp->RotationRate = FRotator(0.0f, AttackRotationRate, 0.0f);
+		SetActorTickEnabled(true);
 
 		// 공중 공격은 막혀 있으므로 남은 속도는 지면 이동뿐이다
 		MoveComp->StopMovementImmediately();
@@ -694,9 +694,8 @@ void AWHCharacter::OnAttackingTagChanged(const FGameplayTag Tag, int32 NewCount)
 	{
 		BufferedSkillClass = nullptr;
 		SetMeleeFacing(false);
+		SetActorTickEnabled(false);
 		MoveComp->bOrientRotationToMovement = true;
-		MoveComp->bUseControllerDesiredRotation = false;
-		MoveComp->RotationRate = SavedRotationRate;
 	}
 }
 
@@ -717,15 +716,9 @@ void AWHCharacter::SetMeleeFacing(bool bEnable)
 		}
 	}
 
-	if (bEnable)
+	bMeleeFacing = bEnable;
+	if (!bEnable)
 	{
-		// 카메라 추적(OnAttackingTagChanged)을 끄고, 서버와 본인 클라이언트가 같은 AttackFacingYaw로 각자 돈다
-		GetCharacterMovement()->bUseControllerDesiredRotation = false;
-		SetActorTickEnabled(true);
-	}
-	else
-	{
-		SetActorTickEnabled(false);
 		SetAnimRootMotionTranslationScale(1.0f);
 	}
 }
@@ -733,18 +726,57 @@ void AWHCharacter::SetMeleeFacing(bool bEnable)
 void AWHCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	TickMeleeFacing(DeltaSeconds);
+	TickAttackFacing(DeltaSeconds);
 }
 
-void AWHCharacter::TickMeleeFacing(float DeltaSeconds)
+void AWHCharacter::TickAttackFacing(float DeltaSeconds)
 {
+	// 락온 중이면 공격 내내 대상을 따라 돈다 (서버는 본인 클라가 보낸 대상으로 같은 계산을 한다)
+	if (const AActor* LockTarget = LockOnComponent ? LockOnComponent->GetLockTarget() : nullptr)
+	{
+		AttackFacingYaw = (LockTarget->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+	}
+
 	// 카메라 팔(PostPhysics)보다 먼저 돌아야 한다. 타이머에서 돌리면 카메라가 계산된 뒤 몸이 돌아 그 프레임만 카메라가 같이 돌아가 흔들린다
 	const FRotator Current = GetActorRotation();
 	const FRotator Target(0.0f, AttackFacingYaw, 0.0f);
 	SetActorRotation(FMath::RInterpConstantTo(Current, Target, DeltaSeconds, AttackRotationRate));
 
-	// 앞에 적이 붙어 있으면 전진을 멈춘다. 캡슐끼리 밀며 옆으로 미끄러지지 않고 그 자리에서 때린다
-	SetAnimRootMotionTranslationScale(IsEnemyInMeleeStopRange() ? 0.0f : 1.0f);
+	// 근접: 앞에 적이 붙어 있으면 전진을 멈춘다. 캡슐끼리 밀며 옆으로 미끄러지지 않고 그 자리에서 때린다
+	if (bMeleeFacing)
+	{
+		SetAnimRootMotionTranslationScale(IsEnemyInMeleeStopRange() ? 0.0f : 1.0f);
+	}
+}
+
+FVector AWHCharacter::GetAttackAimDirection(const FVector& From) const
+{
+	if (const AActor* LockTarget = LockOnComponent ? LockOnComponent->GetLockTarget() : nullptr)
+	{
+		return (LockTarget->GetActorLocation() - From).GetSafeNormal();
+	}
+	return FRotator(0.0f, AttackFacingYaw, 0.0f).Vector();
+}
+
+void AWHCharacter::UpdateAttackFacingFromInput()
+{
+	const AActor* LockTarget = LockOnComponent ? LockOnComponent->GetLockTarget() : nullptr;
+	AttackFacingYaw = LockTarget ? (LockTarget->GetActorLocation() - GetActorLocation()).Rotation().Yaw : GetDashInputYaw();
+}
+
+void AWHCharacter::Server_SetAttackFacingYaw_Implementation(float Yaw)
+{
+	AttackFacingYaw = Yaw;
+}
+
+void AWHCharacter::ActivateSkillWithFacing(TSubclassOf<UWHGameplayAbility> SkillClass)
+{
+	UpdateAttackFacingFromInput();
+	if (!HasAuthority())
+	{
+		Server_SetAttackFacingYaw(AttackFacingYaw);
+	}
+	ActivateOrRequestAbility(SkillClass);
 }
 
 bool AWHCharacter::IsEnemyInMeleeStopRange() const
@@ -806,6 +838,12 @@ void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 		if (IA_Zoom)
 		{
 			EnhancedInputComponent->BindAction(IA_Zoom, ETriggerEvent::Triggered, this, &AWHCharacter::Input_Zoom);
+		}
+
+		// Lock-on (Mouse Wheel Click)
+		if (IA_LockOn)
+		{
+			EnhancedInputComponent->BindAction(IA_LockOn, ETriggerEvent::Started, this, &AWHCharacter::Input_LockOn);
 		}
 
 		// Jumping (Space)
@@ -939,6 +977,12 @@ void AWHCharacter::Input_Look(const FInputActionValue& Value)
 {
 	const FVector2D LookAxisVector = Value.Get<FVector2D>();
 
+	// 락온 중엔 카메라를 락온이 움직인다
+	if (LockOnComponent && LockOnComponent->IsLockedOn())
+	{
+		return;
+	}
+
 	if (Controller != nullptr)
 	{
 		// 반전 옵션은 키매핑과 같은 입력 사용자 설정(세이브 슬롯)에 있다
@@ -954,8 +998,23 @@ void AWHCharacter::Input_Look(const FInputActionValue& Value)
 
 void AWHCharacter::Input_Zoom(const FInputActionValue& Value)
 {
+	// 락온 중엔 휠이 대상 좌우 전환 (휠 위 = 오른쪽)
+	if (LockOnComponent && LockOnComponent->IsLockedOn())
+	{
+		LockOnComponent->SwitchTarget(Value.Get<float>());
+		return;
+	}
+
 	// 휠을 올리면 가까이
 	CameraBoom->TargetArmLength = FMath::Clamp(CameraBoom->TargetArmLength - Value.Get<float>() * ZoomStep, MinZoomDistance, MaxZoomDistance);
+}
+
+void AWHCharacter::Input_LockOn()
+{
+	if (LockOnComponent)
+	{
+		LockOnComponent->ToggleLockOn();
+	}
 }
 
 void AWHCharacter::ActivateOrRequestAbility(TSubclassOf<UWHGameplayAbility> InAbilityClass)
@@ -1071,7 +1130,7 @@ void AWHCharacter::ActivateSkillOrBuffer(TSubclassOf<UWHGameplayAbility> SkillCl
 		return;
 	}
 
-	ActivateOrRequestAbility(SkillClass);
+	ActivateSkillWithFacing(SkillClass);
 }
 
 void AWHCharacter::OnSkillCancelWindowTagChanged(const FGameplayTag Tag, int32 NewCount)
@@ -1089,7 +1148,7 @@ void AWHCharacter::ActivateBufferedSkill()
 	BufferedSkillClass = nullptr;
 	if (SkillClass && CancelBasicAttackInWindow(TEXT("State.AttackCancel.Skill")))
 	{
-		ActivateOrRequestAbility(SkillClass);
+		ActivateSkillWithFacing(SkillClass);
 	}
 }
 
@@ -1132,11 +1191,8 @@ void AWHCharacter::Input_BasicAttack()
 		return;
 	}
 
-	// 방향은 누를 때마다 조준으로 정한다. 서버로는 어빌리티가 발동 이벤트 데이터/타겟 데이터로 보낸다
-	if (Controller)
-	{
-		AttackFacingYaw = Controller->GetControlRotation().Yaw;
-	}
+	// 방향은 누를 때마다 정한다 (락온 대상, 아니면 이동 입력·몸 정면). 서버로는 어빌리티가 발동 이벤트 데이터/타겟 데이터로 보낸다
+	UpdateAttackFacingFromInput();
 
 	FGameplayAbilitySpec* Spec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(BasicAttackAbilityClass) : nullptr;
 

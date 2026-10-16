@@ -75,72 +75,22 @@ float UWHGameplayAbility::GetYawFromTargetData(const FGameplayAbilityTargetDataH
 	return Data.Num() > 0 && Data.Get(0) ? Data.Get(0)->GetEndPointTransform().Rotator().Yaw : Fallback;
 }
 
-void UWHGameplayAbility::GetAimViewPoint(FVector& OutLocation, FRotator& OutRotation) const
-{
-	AWHCharacter* Character = GetWHCharacterFromActorInfo();
-	if (!Character)
-	{
-		OutLocation = FVector::ZeroVector;
-		OutRotation = FRotator::ZeroRotator;
-		return;
-	}
-
-	if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
-	{
-		PC->GetPlayerViewPoint(OutLocation, OutRotation);
-	}
-	else
-	{
-		OutLocation = Character->GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
-		OutRotation = Character->GetActorRotation();
-	}
-}
-
 bool UWHGameplayAbility::ComputeProjectileSpawnTransform(
 	FVector& OutSpawnLocation,
 	FRotator& OutSpawnRotation,
 	float ForwardOffset,
-	float UpOffset,
-	float TraceDistance) const
+	float UpOffset) const
 {
 	AWHCharacter* Character = GetWHCharacterFromActorInfo();
-	if (!Character)
+	if (!Character || !Character->GetWorld())
 	{
 		return false;
 	}
 
-	UWorld* World = Character->GetWorld();
-	if (!World)
-	{
-		return false;
-	}
-
-	// 1. Get camera viewpoint (screen center)
-	FVector CameraLocation;
-	FRotator CameraRotation;
-	GetAimViewPoint(CameraLocation, CameraRotation);
-
-	// 2. Find screen center target point via raycast
-	const FVector TraceEnd = CameraLocation + (CameraRotation.Vector() * TraceDistance);
-	FHitResult CameraHit;
-	FCollisionQueryParams TraceParams;
-	TraceParams.AddIgnoredActor(Character);
-	TraceParams.bTraceComplex = false;
-
-	const bool bHit = World->LineTraceSingleByChannel(CameraHit, CameraLocation, TraceEnd, ECC_Visibility, TraceParams);
-	const FVector TargetPoint = bHit ? CameraHit.ImpactPoint : TraceEnd;
-
-	// 3. Calculate spawn location in front of the character along the aim direction
-	const FVector AimForward = FRotator(0.0f, CameraRotation.Yaw, 0.0f).Vector();
+	// 수평 공격 방향으로 몸 앞에 만들고, 그 자리에서 다시 공격 방향(락온 대상이면 높이 포함)으로 쏜다
+	const FVector AimForward = Character->GetAttackAimDirection(Character->GetActorLocation()).GetSafeNormal2D();
 	OutSpawnLocation = Character->GetActorLocation() + (AimForward * ForwardOffset) + FVector(0.0f, 0.0f, UpOffset);
-
-	// 4. Aim vector toward screen center target point
-	FVector AimDir = (TargetPoint - OutSpawnLocation).GetSafeNormal();
-	if (FVector::DotProduct(AimDir, CameraRotation.Vector()) < 0.0f)
-	{
-		AimDir = CameraRotation.Vector();
-	}
-	OutSpawnRotation = AimDir.Rotation();
+	OutSpawnRotation = Character->GetAttackAimDirection(OutSpawnLocation).Rotation();
 
 	return true;
 }

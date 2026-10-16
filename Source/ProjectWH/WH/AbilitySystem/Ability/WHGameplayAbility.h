@@ -51,23 +51,16 @@ protected:
 	float NoMontageWindupSeconds = 0.3f;
 
 	/**
-	 * Camera viewpoint (screen center) used for aiming. Falls back to the avatar's own location/rotation
-	 * when there is no player controller. The avatar's body may still be turning toward it.
-	 */
-	void GetAimViewPoint(FVector& OutLocation, FRotator& OutRotation) const;
-
-	/**
-	 * Raycasts from the camera to screen center and computes a spawn transform for a thrown projectile
-	 * in front of the avatar along the aim direction (not the body's facing, which may still be turning).
-	 * Returns false if there is no valid avatar/world (caller should abort the throw in that case).
+	 * 던지는 투사체의 생성 위치·방향: 아바타 앞, 공격 방향(AWHCharacter::GetAttackAimDirection — 락온 대상 쪽,
+	 * 아니면 누른 순간의 방향)으로. 몸이 아직 도는 중이어도 몸 정면이 아니라 공격 방향을 쓴다.
+	 * 아바타·월드가 없으면 false (던지기를 그만둔다).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "WH|Ability")
 	bool ComputeProjectileSpawnTransform(
 		FVector& OutSpawnLocation,
 		FRotator& OutSpawnRotation,
 		float ForwardOffset = 80.0f,
-		float UpOffset = 40.0f,
-		float TraceDistance = 10000.0f) const;
+		float UpOffset = 40.0f) const;
 
 	/** Shared AbilityTask_PlayMontageAndWait completion handler: ends the ability normally. */
 	UFUNCTION()
