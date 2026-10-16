@@ -101,6 +101,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Pulse", meta = (EditCondition = "PulseInterval > 0"))
 	TObjectPtr<UNiagaraSystem> PulseVFX;
 
+	/** 맥동마다 화면 흔들림 단계 (1~5, 프로젝트 설정 WH Combat). 0 = 안 흔듦 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Pulse", meta = (EditCondition = "PulseInterval > 0", ClampMin = "0", ClampMax = "5"))
+	int32 PulseShakeLevel = 0;
+
+	/** 붕괴가 생기는 순간 화면 흔들림 단계 (1~5). 0 = 안 흔듦 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0", ClampMax = "5"))
+	int32 StartShakeLevel = 0;
+
 	void TickPulse();
 
 	UFUNCTION(NetMulticast, Unreliable)

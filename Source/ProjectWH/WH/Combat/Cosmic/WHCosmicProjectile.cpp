@@ -63,7 +63,11 @@ void AWHCosmicProjectile::OnServerHitTarget(AActor* Target, const FHitResult& Hi
 			}
 		}
 	}
+}
 
+void AWHCosmicProjectile::OnServerImpact(const FHitResult& Hit, AActor* DirectTarget)
+{
+	// 적이든 바닥이든 터진 자리 반경 안의 적 전부 (직접 맞은 적은 이미 맞았으니 뺀다)
 	if (ImpactRadius <= 0.0f)
 	{
 		return;
@@ -73,7 +77,7 @@ void AWHCosmicProjectile::OnServerHitTarget(AActor* Target, const FHitResult& Hi
 	FWHCosmicStatics::GatherEnemiesInRadius(GetInstigator(), GetWorld(), Hit.ImpactPoint, ImpactRadius, Nearby);
 	for (AActor* Actor : Nearby)
 	{
-		if (Actor == Target)
+		if (Actor == DirectTarget)
 		{
 			continue;
 		}

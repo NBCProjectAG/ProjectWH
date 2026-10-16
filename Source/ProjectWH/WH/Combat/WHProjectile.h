@@ -67,6 +67,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile")
 	TObjectPtr<UNiagaraSystem> ImpactVFX;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile", meta = (ClampMin = "0.01"))
+	float ImpactVFXScale = 1.0f;
+
+	/** 터질 때 화면 흔들림 단계 (1~5, 프로젝트 설정 WH Combat). 0 = 안 흔듦 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile", meta = (ClampMin = "0", ClampMax = "5"))
+	int32 ImpactShakeLevel = 0;
+
 	/**
 	 * Gameplay Effect applying magic damage to hit target. Not EditDefaultsOnly on purpose: every
 	 * spawner (WHAbility_ProjectileSkill, WHAbility_BasicAttack) always calls SetDamageEffectClass
@@ -108,6 +115,9 @@ protected:
 
 	/** Server: a hostile target was just hit (after damage/field spawn). Subclasses add on-hit effects here. */
 	virtual void OnServerHitTarget(AActor* Target, const FHitResult& Hit) {}
+
+	/** Server: the projectile is about to burst at Hit, whatever it hit (enemy, wall, floor). DirectTarget = the enemy it hit, or null. */
+	virtual void OnServerImpact(const FHitResult& Hit, AActor* DirectTarget) {}
 
 	/** Spawns FieldClassToSpawnOnImpact at the impact point, handing it the same damage GE/source tags. */
 	void SpawnPersistentField(const FHitResult& Hit);

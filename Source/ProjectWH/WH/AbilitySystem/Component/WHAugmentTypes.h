@@ -6,6 +6,7 @@
 #include "WHAugmentTypes.generated.h"
 
 class UGameplayEffect;
+class UWHGameplayAbility;
 
 /** Stage1 starting element choice. Drives which per-element T1 rows get auto-applied to Skill1/Skill2. */
 UENUM(BlueprintType)
@@ -69,6 +70,13 @@ struct PROJECTWH_API FWHAugmentNodeRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, Category = "Augment|Combo", meta = (ClampMin = "0"))
 	int32 RequiredSkill2Tier = 0;
+
+	/**
+	 * 조합 증강: 고르면 SkillTag 칸의 어빌리티가 통째로 이걸로 바뀐다. 비우면 칸은 그대로.
+	 * 이 어빌리티도 SkillTag(Ability.Skill1/2)를 에셋 태그로 가져야 한다 (칸 찾기, 회피·피격 끊기, 계수).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Augment|Combo")
+	TSoftClassPtr<UWHGameplayAbility> ReplacementAbilityClass;
 
 	bool IsComboNode() const { return RequiredSkill1Tier > 0 || RequiredSkill2Tier > 0; }
 

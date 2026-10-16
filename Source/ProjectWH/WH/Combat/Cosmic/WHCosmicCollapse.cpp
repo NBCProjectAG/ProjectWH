@@ -31,6 +31,9 @@ void AWHCosmicCollapse::BeginPlay()
 	Super::BeginPlay();
 	SetLifeSpan(Duration + VFXLingerSeconds);
 
+	// 복제되는 액터라 각 머신이 스스로 흔든다 (데디 서버는 PlayCameraShake가 무시)
+	FWHCombatStatics::PlayCameraShake(this, StartShakeLevel, GetActorLocation());
+
 	if (!HasAuthority())
 	{
 		return;
@@ -117,6 +120,7 @@ void AWHCosmicCollapse::Multicast_Pulse_Implementation()
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, PulseVFX, GetActorLocation(), FRotator::ZeroRotator, FVector(RadiusScale));
 	}
+	FWHCombatStatics::PlayCameraShake(this, PulseShakeLevel, GetActorLocation());
 }
 
 void AWHCosmicCollapse::Absorb()

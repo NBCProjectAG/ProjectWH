@@ -1161,14 +1161,24 @@ void AWHCharacter::Input_BasicAttack()
 	ActivateOrRequestAbility(BasicAttackAbilityClass);
 }
 
+TSubclassOf<UWHGameplayAbility> AWHCharacter::GetSkillAbilityClass(int32 SkillIndex) const
+{
+	const FGameplayTag SkillTag = FGameplayTag::RequestGameplayTag(SkillIndex == 1 ? TEXT("Ability.Skill1") : TEXT("Ability.Skill2"), false);
+	if (const TSubclassOf<UWHGameplayAbility> Replacement = AugmentComponent ? AugmentComponent->GetSlotAbility(SkillTag) : nullptr)
+	{
+		return Replacement;
+	}
+	return SkillIndex == 1 ? Skill1AbilityClass : Skill2AbilityClass;
+}
+
 void AWHCharacter::Input_Skill1()
 {
-	ActivateSkillOrBuffer(Skill1AbilityClass);
+	ActivateSkillOrBuffer(GetSkillAbilityClass(1));
 }
 
 void AWHCharacter::Input_Skill2()
 {
-	ActivateSkillOrBuffer(Skill2AbilityClass);
+	ActivateSkillOrBuffer(GetSkillAbilityClass(2));
 }
 
 void AWHCharacter::Input_Interact()
@@ -1562,8 +1572,8 @@ void AWHCharacter::HandleAbilityActivated(UGameplayAbility* Ability)
 
 	const TPair<TSubclassOf<UWHGameplayAbility>, EWHStatType> AbilityStats[] = {
 		{ BasicAttackAbilityClass, EWHStatType::BasicAttacksUsed },
-		{ Skill1AbilityClass, EWHStatType::Skill1Used },
-		{ Skill2AbilityClass, EWHStatType::Skill2Used },
+		{ GetSkillAbilityClass(1), EWHStatType::Skill1Used },
+		{ GetSkillAbilityClass(2), EWHStatType::Skill2Used },
 		{ DashAbilityClass, EWHStatType::DashesUsed },
 		{ DodgeAbilityClass, EWHStatType::DodgesUsed },
 	};

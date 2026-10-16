@@ -133,6 +133,7 @@ void AWHProjectile::OnHit(
 		}
 		bHasImpacted = true;
 
+		AActor* DirectTarget = nullptr;
 		if (UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(OtherActor))
 		{
 			// Invulnerable targets (e.g. mid-dodge) take no damage and cannot be parry-countered
@@ -142,6 +143,7 @@ void AWHProjectile::OnHit(
 				{
 					CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				}
+				OnServerImpact(Hit, nullptr);
 				Multicast_OnImpact(Hit);
 				Destroy();
 				return;
@@ -178,6 +180,7 @@ void AWHProjectile::OnHit(
 			}
 
 			OnServerHitTarget(OtherActor, Hit);
+			DirectTarget = OtherActor;
 		}
 
 		// Disable collision immediately to prevent duplicate hits during teardown
@@ -185,6 +188,8 @@ void AWHProjectile::OnHit(
 		{
 			CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
+
+		OnServerImpact(Hit, DirectTarget);
 
 		// Broadcast impact VFX/SFX to all clients
 		Multicast_OnImpact(Hit);
@@ -220,8 +225,9 @@ void AWHProjectile::Multicast_OnImpact_Implementation(const FHitResult& HitResul
 	{
 		if (ImpactVFX)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactVFX, HitResult.ImpactPoint, GetActorRotation());
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactVFX, HitResult.ImpactPoint, GetActorRotation(), FVector(ImpactVFXScale));
 		}
+		FWHCombatStatics::PlayCameraShake(this, ImpactShakeLevel, HitResult.ImpactPoint);
 		OnProjectileImpact(HitResult);
 	}
 }

@@ -29,6 +29,7 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnServerHitTarget(AActor* Target, const FHitResult& Hit) override;
+	virtual void OnServerImpact(const FHitResult& Hit, AActor* DirectTarget) override;
 
 	void SpawnSatellite();
 
@@ -55,7 +56,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (EditCondition = "SplashMassRadius > 0"))
 	int32 SplashMass = 1;
 
-	/** > 0: damage + mass also land on every enemy within this radius of the hit (Supernova). */
+	/** > 0: the bolt bursts here — damage + mass on every enemy within this radius, also when it hits the floor or a wall. */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
 	float ImpactRadius = 0.0f;
 

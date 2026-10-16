@@ -231,6 +231,15 @@ void UWHGameplayAbility::ApplyCooldown(
 	const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo) const
 {
+	// 쿨타임 없음 상태: 쿨타임을 아예 걸지 않는다. 태그가 본인 클라에도 복제되므로 예측 쪽도 똑같이 건너뛴다
+	// (걸고 나서 서버가 지우면 클라의 예측 쿨타임이 맞춰질 서버 효과가 없어 영영 안 풀린다)
+	const UAbilitySystemComponent* OwnerASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
+	const FGameplayTag NoCooldownTag = FGameplayTag::RequestGameplayTag(TEXT("State.Buff.NoCooldown"), false);
+	if (OwnerASC && NoCooldownTag.IsValid() && OwnerASC->HasMatchingGameplayTag(NoCooldownTag))
+	{
+		return;
+	}
+
 	UGameplayEffect* CooldownGE = GetCooldownGameplayEffect();
 	if (!CooldownGE || BaseCooldownSeconds <= 0.f)
 	{

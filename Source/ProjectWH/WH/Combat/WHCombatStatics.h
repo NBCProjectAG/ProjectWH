@@ -40,4 +40,10 @@ public:
 		UAbilitySystemComponent* TargetASC,
 		TSubclassOf<UGameplayEffect> DamageEffectClass,
 		const FGameplayTagContainer& SourceAbilityTags);
+
+	/**
+	 * 코스메틱, 각 머신에서 호출: Epicenter 근처의 이 머신 로컬 플레이어 화면을 Level단계(1~5, UWHCombatSettings)로 흔든다.
+	 * 0 이하 = 안 흔듦. 데디 서버는 아무것도 안 한다.
+	 */
+	static void PlayCameraShake(const UObject* WorldContext, int32 Level, const FVector& Epicenter);
 };

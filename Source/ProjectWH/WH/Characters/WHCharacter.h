@@ -529,6 +529,8 @@ protected:
 	bool CancelBasicAttackInWindow(const TCHAR* WindowTag);
 	/** 기본 공격 중이면 스킬 캔슬 구간부터 끊고 발동한다. 그 전에 누른 스킬은 구간이 열릴 때 발동한다 */
 	void ActivateSkillOrBuffer(TSubclassOf<UWHGameplayAbility> SkillClass);
+	/** 지금 스킬1(SkillIndex 1) / 스킬2(2) 칸에 든 어빌리티. 조합 증강으로 바뀌었으면 그 클래스 */
+	TSubclassOf<UWHGameplayAbility> GetSkillAbilityClass(int32 SkillIndex) const;
 	virtual void Input_Dodge();
 	virtual void Input_BasicAttack();
 	virtual void Input_Skill1();
