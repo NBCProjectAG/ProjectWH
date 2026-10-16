@@ -144,7 +144,7 @@ private:
 	// "Global selection" — called once, after every room is placed. Returns how many were spawned.
 	int32 PopulateGlobalContent(EDungeonContentCategoryType Category, UDungeonContentSet* ContentSet, int32 Count);
 
-	// Spawns ContentClass at a clear spot in Zone and records it against the zone's room. False if no spot fit.
+	// Spawns ContentClass at a clear floor spot, or on a wall for wall trap zones, and records it against the room.
 	bool SpawnContentInZone(const UDungeonContentZoneComponent* Zone, EDungeonContentCategoryType Category, TSubclassOf<AActor> ContentClass);
 
 	// Random X/Y inside Zone, dropped onto the floor below and checked for clearance. False if no clear

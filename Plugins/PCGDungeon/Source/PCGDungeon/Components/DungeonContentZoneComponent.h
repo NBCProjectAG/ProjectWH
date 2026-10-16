@@ -5,6 +5,15 @@
 #include "Rooms/Enum/DungeonContentCategoryType.h"
 #include "DungeonContentZoneComponent.generated.h"
 
+class UDungeonContentSet;
+
+UENUM(BlueprintType)
+enum class EDungeonTrapPlacementSurface : uint8
+{
+	Floor UMETA(DisplayName = "Floor"),
+	Wall UMETA(DisplayName = "Wall")
+};
+
 /**
  * Marks a region inside a room where the generator may place content (monsters, treasure, traps,
  * puzzles, a secret merchant...). Place one as a child component in the room Blueprint, sized to
@@ -26,6 +35,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Placement")
 	bool bAllowElevatedFloor = false;
 
+	/** Trap zones only. Floor keeps the existing downward trace; Wall traces opposite local +X. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Trap", meta = (EditCondition = "Category == EDungeonContentCategoryType::Trap", EditConditionHides))
+	EDungeonTrapPlacementSurface TrapPlacementSurface = EDungeonTrapPlacementSurface::Floor;
+
+	/** Optional trap pool for this zone. Overrides the floor or wall pool from the dungeon layout. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Trap", meta = (EditCondition = "Category == EDungeonContentCategoryType::Trap", EditConditionHides))
+	TObjectPtr<UDungeonContentSet> TrapSetOverride;
+
+	/** Extra wall search distance beyond this zone's outer (-X) face. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Trap|Wall", meta = (ClampMin = "0.0", EditCondition = "Category == EDungeonContentCategoryType::Trap && TrapPlacementSurface == EDungeonTrapPlacementSurface::Wall", EditConditionHides))
+	float WallSearchDepth = 200.f;
+
+	/** Move the trap origin this far into the room from the wall hit. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Trap|Wall", meta = (ClampMin = "0.0", EditCondition = "Category == EDungeonContentCategoryType::Trap && TrapPlacementSurface == EDungeonTrapPlacementSurface::Wall", EditConditionHides))
+	float WallSurfaceOffset = 5.f;
+
 	// Roll a count in this range when the room is placed. Zero allows an empty zone.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Monster", meta = (ClampMin = "0", EditCondition = "Category == EDungeonContentCategoryType::Monster", EditConditionHides))
 	int32 MinSpawnCount = 1;
@@ -36,4 +61,8 @@ public:
 	/** Find a clear floor point in this zone for both generation and room-driven spawning. */
 	bool FindSpawnPoint(const FRandomStream& RandomStream, float ClearanceRadius, int32 MaxAttempts,
 		float FloorSearchDepth, FVector& OutPoint) const;
+
+	/** Local +X must point into the room. Returns a wall-mounted transform facing the wall normal. */
+	bool FindWallSpawnTransform(const FRandomStream& RandomStream, float ClearanceRadius, int32 MaxAttempts,
+		FTransform& OutTransform) const;
 };

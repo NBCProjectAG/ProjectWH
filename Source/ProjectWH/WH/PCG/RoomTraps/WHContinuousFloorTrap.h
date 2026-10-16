@@ -18,6 +18,10 @@ protected:
 	virtual void StartBehavior() override;
 	virtual void StopBehavior() override;
 
+	/** Time to show the warning phase before continuous damage starts. Zero starts damage immediately. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Trap|Timing", meta = (ClampMin = "0.0"))
+	float WarningDuration = 0.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Trap|Timing", meta = (ClampMin = "0.05"))
 	float DamageInterval = 1.f;
 
@@ -30,9 +34,11 @@ private:
 	void HandleTargetEntered(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
 		UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 
+	void EnterActive();
 	void DamageOccupants();
 	void TryDamageTarget(AActor* Target);
 
+	FTimerHandle WarningTimerHandle;
 	FTimerHandle DamageTimerHandle;
 	TMap<TWeakObjectPtr<AActor>, double> LastDamageTimes;
 };

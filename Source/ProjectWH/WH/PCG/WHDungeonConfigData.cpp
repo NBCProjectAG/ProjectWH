@@ -122,6 +122,8 @@ FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mo
 	Layout.MonsterSet = Mode->MonsterSet;
 	Layout.TreasureSet = Mode->TreasureSet;
 	Layout.TrapSet = Mode->TrapSet;
+	Layout.FloorTrapSet = Mode->FloorTrapSet;
+	Layout.WallTrapSet = Mode->WallTrapSet;
 	Layout.LocalContentSpawnChance = Mode->LocalContentSpawnChance;
 	Layout.PuzzleSet = Mode->PuzzleSet;
 	Layout.PuzzleCount = Mode->PuzzleCount;
