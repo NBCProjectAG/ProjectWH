@@ -210,10 +210,13 @@ void UWHRoomProgression::TickCountdown()
 	}
 
 	const TArray<AWHCharacter*> Living = GetLivingCharacters();
-	const bool bRoomInProgress = Rooms.ContainsByPredicate([](const TWeakObjectPtr<UWHRoomComponent>& Room)
-	{
-		return Room.IsValid() && Room->GetRoomState() == EWHRoomStateType::Active;
-	});
+	const bool bRoomInProgress = Rooms.ContainsByPredicate(
+	[](const TWeakObjectPtr<UWHRoomComponent>& Room)
+{
+	return Room.IsValid()
+		&& (Room->GetRoomState() == EWHRoomStateType::Active
+			|| Room->IsAwaitingStartTrigger());
+});
 
 	if (CountdownConnection != INDEX_NONE)
 	{

@@ -45,6 +45,10 @@ public:
 	/** Only Monster zones with this Component Tag are used. None uses every Monster zone in the room. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner")
 	FName ZoneTag = NAME_None;
+	
+	/** 지정하면 해당 이름의 Zone만 사용한다. 비우면 기존 방식으로 동작한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner")
+	FName ZoneComponentName = NAME_None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Wave", meta = (ClampMin = "0"))
 	int32 MinSpawnCount = 1;

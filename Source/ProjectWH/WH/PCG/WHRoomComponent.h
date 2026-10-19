@@ -167,6 +167,24 @@ public:
 	/** 서버 전용. 방 BP의 보상 기믹은 Result == Success일 때만 보상을 지급한다. */
 	UPROPERTY(BlueprintAssignable, Category = "WH|Room")
 	FWHOnRoomCompleted OnRoomCompleted;
+	
+	// 서버: 시작 구역의 조건을 충족했을 때 호출한다.
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly,
+		Category = "WH|Room|Start")
+	bool TryStartRoomFromTrigger();
+
+	// 이 방이 위치 트리거를 기다리도록 설정되어 있는지 확인한다.
+	bool IsStartTriggerRequired() const
+	{
+		return bRequireStartTrigger;
+	}
+
+	// 서버: 입장 처리는 되었지만 전투 시작을 기다리는 상태다.
+	bool IsAwaitingStartTrigger() const
+	{
+		return bRoomStartRequested
+			&& RoomState == EWHRoomStateType::Unvisited;
+	}
 
 protected:
 	virtual void BeginPlay() override;
@@ -178,6 +196,11 @@ protected:
 	/** 비우면 방이 시작되자마자 클리어 (시작 방, 통로, 화톳불 방). 일반 방은 보통 Kill All Monsters */
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadOnly, Category = "WH|Room")
 	TObjectPtr<UWHRoomClearRule> ClearRule;
+	
+	// 켜면 입장 직후 시작하지 않고 시작 구역의 조건을 기다린다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+		Category = "WH|Room|Start")
+	bool bRequireStartTrigger = false;
 
 private:
 	UFUNCTION()
@@ -200,4 +223,6 @@ private:
 	TArray<TWeakObjectPtr<AWHRoomSpawnerChoice>> SpawnerChoices;
 	int32 SelectedSpawnerNumber = 0;
 	bool bCombatStarted = false;
+	bool bRoomStartRequested = false;
+	bool bStartTriggerActivated = false;
 };

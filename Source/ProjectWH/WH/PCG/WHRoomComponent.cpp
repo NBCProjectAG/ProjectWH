@@ -68,6 +68,8 @@ void UWHRoomComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UWHRoomComponent::InitRoom(bool bInLockedRooms, const TArray<AActor*>& InMonsters)
 {
 	bInitialized = true;
+	bRoomStartRequested = false;
+	bStartTriggerActivated = false;
 	bLockedRooms = bInLockedRooms;
 	RoomState = EWHRoomStateType::Unvisited;
 	CompletionResult = EWHRoomCompletionResultType::None;
@@ -82,26 +84,68 @@ void UWHRoomComponent::InitRoom(bool bInLockedRooms, const TArray<AActor*>& InMo
 
 void UWHRoomComponent::StartRoom()
 {
-	if (!bInitialized || RoomState != EWHRoomStateType::Unvisited)
+	AActor* Owner = GetOwner();
+
+	if (!Owner
+		|| !Owner->HasAuthority()
+		|| !bInitialized
+		|| RoomState != EWHRoomStateType::Unvisited)
 	{
 		return;
 	}
 
+	// 테스트 생성기나 방 이동 코드가 시작을 요청해도,
+	// 위치 조건을 사용하는 방은 여기에서 대기한다.
+	if (bRequireStartTrigger && !bStartTriggerActivated)
+	{
+		if (!bRoomStartRequested)
+		{
+			UE_LOG(
+				LogTemp,
+				Log,
+				TEXT("[방 시작] %s: 시작 구역 조건을 기다립니다."),
+				*GetNameSafe(Owner));
+		}
+
+		bRoomStartRequested = true;
+		return;
+	}
+
+	bRoomStartRequested = false;
 	RoomState = EWHRoomStateType::Active;
-	UE_LOG(LogTemp, Log, TEXT("[WHRoom] %s started (%s)"), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(RoomType));
+
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT("[WHRoom] %s started (%s)"),
+		*GetNameSafe(Owner),
+		*UEnum::GetValueAsString(RoomType));
+
 	BroadcastRoomMessage(WHMessageTags::Room_Started);
 	OnRoomStateChanged.Broadcast(this);
-	if (RoomState == EWHRoomStateType::Active && !GetLivingRoomMonsters().IsEmpty())
+
+	// 시작 알림 처리 중 방이 종료된 경우에는 진행하지 않는다.
+	if (RoomState != EWHRoomStateType::Active)
+	{
+		return;
+	}
+
+	if (!GetLivingRoomMonsters().IsEmpty())
 	{
 		NotifyCombatStarted();
 	}
 
-	// 뚫린 통로 층은 들어오는 것 자체가 돌파
+	if (RoomState != EWHRoomStateType::Active)
+	{
+		return;
+	}
+
 	if (!bLockedRooms || !ClearRule)
 	{
 		ClearRoom();
 		return;
 	}
+
 	ClearRule->BeginRule();
 }
 
@@ -389,4 +433,25 @@ void UWHRoomComponent::OnRoomBeginOverlap(UPrimitiveComponent* OverlappedCompone
 	{
 		StartRoom();
 	}
+}
+
+
+bool UWHRoomComponent::TryStartRoomFromTrigger()
+{
+	AActor* Owner = GetOwner();
+
+	if (!Owner
+		|| !Owner->HasAuthority()
+		|| !bInitialized
+		|| !bRequireStartTrigger
+		|| !bRoomStartRequested
+		|| RoomState != EWHRoomStateType::Unvisited)
+	{
+		return false;
+	}
+
+	bStartTriggerActivated = true;
+	StartRoom();
+
+	return RoomState != EWHRoomStateType::Unvisited;
 }
