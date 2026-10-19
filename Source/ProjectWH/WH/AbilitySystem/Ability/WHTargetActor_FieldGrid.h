@@ -34,6 +34,9 @@ public:
 	/** Replaces the default reticle (e.g. the caster's element look). Set before StartTargeting; null keeps the default. */
 	void SetReticleClass(TSubclassOf<AWHTargetReticle> InReticleClass);
 
+	/** Hit radius of the field being placed, so each reticle is drawn at that size. Set before StartTargeting. */
+	void SetReticleRadius(float InRadius) { ReticleRadius = InRadius; }
+
 	/** Shifts the grid's ground center by InputVector (X=right, Y=forward, camera-relative), re-snapped to the ground each move. Called every frame WASD is held. */
 	void MoveCenter(const FVector2D& InputVector, float DeltaSeconds);
 
@@ -66,6 +69,7 @@ private:
 	void DestroyReticles();
 
 	int32 NumFields = 1;
+	float ReticleRadius = 0.0f;
 	FVector CenterLocation = FVector::ZeroVector;
 
 	UPROPERTY()

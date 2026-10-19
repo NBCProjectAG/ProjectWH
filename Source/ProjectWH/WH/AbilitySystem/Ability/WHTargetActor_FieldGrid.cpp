@@ -11,6 +11,9 @@
 namespace
 {
 	constexpr float GroundTraceDistance = 1000.0f;
+
+	/** Reticles are flat ground decals: lift them off the floor or they z-fight with it and flicker */
+	const FVector ReticleGroundOffset(0.0f, 0.0f, 2.0f);
 }
 
 AWHTargetActor_FieldGrid::AWHTargetActor_FieldGrid()
@@ -115,7 +118,7 @@ void AWHTargetActor_FieldGrid::UpdateReticlePositions() const
 	{
 		if (Reticles[i])
 		{
-			Reticles[i]->SetActorLocation(GridLocations[i]);
+			Reticles[i]->SetActorLocation(GridLocations[i] + ReticleGroundOffset);
 		}
 	}
 }
@@ -167,9 +170,10 @@ void AWHTargetActor_FieldGrid::StartTargeting(UGameplayAbility* Ability)
 	{
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		if (AWHTargetReticle* Reticle = World->SpawnActor<AWHTargetReticle>(ReticleClassToSpawn, Location, FRotator::ZeroRotator, SpawnParams))
+		if (AWHTargetReticle* Reticle = World->SpawnActor<AWHTargetReticle>(ReticleClassToSpawn, Location + ReticleGroundOffset, FRotator::ZeroRotator, SpawnParams))
 		{
 			UE_LOG(LogProjectWHGAS, Log, TEXT("WHTargetActor_FieldGrid::StartTargeting: spawned reticle %s at %s"), *Reticle->GetName(), *Location.ToString());
+			Reticle->SetRadius(ReticleRadius);
 			Reticles.Add(Reticle);
 		}
 		else

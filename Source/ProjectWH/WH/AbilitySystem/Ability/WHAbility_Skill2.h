@@ -70,4 +70,7 @@ protected:
 	void OnFieldTargetingCancelled(const FGameplayAbilityTargetDataHandle& Data);
 
 	void SpawnFieldsFromTargetData(const FGameplayAbilityTargetDataHandle& Data);
+
+	/** The augment tree's field override for the current tier, or FieldClass. */
+	TSubclassOf<AWHPersistentField> GetFieldClassToSpawn() const;
 };

@@ -11,10 +11,37 @@
 class UAbilitySystemComponent;
 class UDataTable;
 class UGameplayEffect;
+class UWHGameplayAbility;
 struct FStreamableHandle;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnAugmentOfferReceived, const TArray<FName>&, CandidateNodeIDs);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnElementSelectionPrompted);
+
+/** One tree's current behavior/visual override actor class. */
+USTRUCT()
+struct FWHTreeActorOverrideStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGameplayTag TreeTag;
+
+	UPROPERTY()
+	TSubclassOf<AActor> ActorClass;
+};
+
+/** 조합 증강으로 바뀐 스킬 칸 하나 (SkillTag = Ability.Skill1/2) */
+USTRUCT()
+struct FWHSlotAbilityStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGameplayTag SkillTag;
+
+	UPROPERTY()
+	TSubclassOf<UWHGameplayAbility> AbilityClass;
+};
 
 /**
  * Tracks selected augment nodes for the owning character and applies their effects.
@@ -34,6 +61,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/**
 	 * Authoritative apply. Server-only — returns false immediately if called without authority.
@@ -75,6 +103,12 @@ public:
 	/** Current behavior/visual override actor class for a tree, or nullptr if not yet unlocked. */
 	UFUNCTION(BlueprintCallable, Category = "WH|Augment")
 	TSubclassOf<AActor> GetActorOverride(FGameplayTag TreeTag) const;
+
+	/** 조합 증강으로 SkillTag 칸에 들어간 어빌리티. 바뀐 적 없으면 nullptr (캐릭터 기본 스킬 그대로) */
+	TSubclassOf<UWHGameplayAbility> GetSlotAbility(FGameplayTag SkillTag) const;
+
+	/** 서버: 고른 강화 증강들이 이 투사체 클래스에 주는 변화의 합 */
+	FWHProjectileModifierStruct GetProjectileModifier(const UClass* ProjectileClass) const;
 
 	/** Server: whether NodeID has been applied this run. */
 	bool HasAppliedNode(FName NodeID) const { return AppliedNodeIDs.Contains(NodeID); }
@@ -145,6 +179,9 @@ private:
 
 	const FWHAugmentNodeRow* FindRow(FName NodeID) const;
 
+	/** 서버: SkillTag 칸의 어빌리티를 빼고 NewClass를 준다 (원래 것으로 되돌리기도 이걸로) */
+	void SwapSlotAbility(FGameplayTag SkillTag, TSubclassOf<UWHGameplayAbility> NewClass);
+
 	UPROPERTY()
 	TObjectPtr<UAbilitySystemComponent> CachedASC;
 
@@ -154,9 +191,18 @@ private:
 	TMap<FGameplayTag, TSubclassOf<UGameplayEffect>> ActiveTreeEffectClasses;
 
 	// Per-tree currently selected behavior/visual override. UPROPERTY so GC keeps the loaded
-	// BP classes alive (the soft row refs don't, e.g. on a dedicated server).
+	// BP classes alive (the soft row refs don't, e.g. on a dedicated server). Replicated to the
+	// owner so locally predicted abilities see it too (e.g. Skill2 sizes its aim circle to the field).
+	UPROPERTY(Replicated)
+	TArray<FWHTreeActorOverrideStruct> TreeActorOverrides;
+
+	// 조합 증강으로 바뀐 칸. 본인 클라는 이걸 보고 입력에 맞는 어빌리티를 발동한다
+	UPROPERTY(Replicated)
+	TArray<FWHSlotAbilityStruct> SlotAbilities;
+
+	// 서버: 칸을 처음 바꿀 때 빼낸 원래 어빌리티 (초기화 때 되돌림)
 	UPROPERTY()
-	TMap<FGameplayTag, TSubclassOf<AActor>> TreeActorOverrides;
+	TMap<FGameplayTag, TSubclassOf<UWHGameplayAbility>> OriginalSlotAbilities;
 
 	TSet<FName> AppliedNodeIDs;
 	TSet<FGameplayTag> LockedExclusiveGroups;

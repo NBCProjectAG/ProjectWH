@@ -17,6 +17,7 @@ class UWHCharacterAttributeSet;
 class UWHGameplayAbility;
 class UGameplayAbility;
 class UWHAugmentComponent;
+class UWHLockOnComponent;
 struct FGameplayEffectContextHandle;
 class UWHInteractionComponent;
 class AWHTargetActor_FieldGrid;
@@ -66,7 +67,7 @@ public:
 	virtual void PawnClientRestart() override;
 	virtual void PostInitializeComponents() override;
 
-	/** 근접 콤보 중에만 켜진다 (SetMeleeFacing) */
+	/** 공격 중(State.Attacking)에만 켜진다: 몸을 AttackFacingYaw 쪽으로 돌린다 */
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
@@ -80,6 +81,11 @@ public:
 	void SetTeamTag(const FGameplayTag& InTag) { TeamTag = InTag; }
 
 	UWHAugmentComponent* GetAugmentComponent() const { return AugmentComponent; }
+
+	UWHLockOnComponent* GetLockOnComponent() const { return LockOnComponent; }
+
+	/** 공격이 나가는 방향 (From 기준). 락온 중이면 대상 쪽, 아니면 수평 AttackFacingYaw 쪽 */
+	FVector GetAttackAimDirection(const FVector& From) const;
 
 	/** While set, WASD (Input_Move) drives this reticle's ground cursor instead of moving the character. */
 	void SetActiveFieldTargetActor(AWHTargetActor_FieldGrid* InTargetActor) { ActiveFieldTargetActor = InTargetActor; }
@@ -137,14 +143,17 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerPlayNonCombatStop(bool bMirror, float PlayRate, float StartTime);
 
-	/** 기본 공격을 누른 순간의 조준 방향(Yaw). 본인 클라이언트가 입력에서 정하고, 서버는 어빌리티가 받은 값으로 맞춘다 */
+	/**
+	 * 공격·스킬을 누른 순간의 방향(Yaw). 본인 클라이언트가 입력에서 정한다 (락온 대상 쪽, 아니면 이동 입력 방향, 입력이 없으면 몸 정면).
+	 * 서버는 기본 공격은 어빌리티가 받은 값으로, 스킬은 Server_SetAttackFacingYaw로 맞춘다
+	 */
 	float GetAttackFacingYaw() const { return AttackFacingYaw; }
 	void SetAttackFacingYaw(float Yaw) { AttackFacingYaw = Yaw; }
 
 	/** 대쉬 방향: 직전 이동 입력 방향, 입력이 없으면 몸 정면 (본인 클라이언트에서만 의미 있음) */
 	float GetDashInputYaw() const;
 
-	/** 근접 콤보 중엔 카메라를 계속 따라가지 않고 AttackFacingYaw 쪽으로 돈다 */
+	/** 근접 콤보 중: 앞에 붙은 적 앞에서 전진을 멈추고, 루트 모션 위치 보정을 너그럽게 받는다 */
 	void SetMeleeFacing(bool bEnable);
 
 	/**
@@ -260,7 +269,7 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Death")
 	void OnDeathPrevented();
 
-	/** 공격 중(State.Attacking) 몸이 카메라 방향으로 도는 속도 (도/초). 180도 회전 시간이 공격 준비 동작보다 짧아야 한다 */
+	/** 공격 중(State.Attacking) 몸이 공격 방향으로 도는 속도 (도/초). 180도 회전 시간이 공격 준비 동작보다 짧아야 한다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Attack", meta = (ClampMin = "1.0"))
 	float AttackRotationRate = 1200.0f;
 
@@ -416,7 +425,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
 	TObjectPtr<UInputAction> IA_Look;
 
-	/** 마우스 휠 카메라 줌 (Axis1D, 휠 위 = +1) */
+	/** 락온 걸기/풀기 (휠 클릭) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
+	TObjectPtr<UInputAction> IA_LockOn;
+
+	/** 마우스 휠 카메라 줌 (Axis1D, 휠 위 = +1). 락온 중엔 대상 좌우 전환 (휠 위 = 오른쪽) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Input")
 	TObjectPtr<UInputAction> IA_Zoom;
 
@@ -475,6 +488,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|AbilitySystem")
 	TObjectPtr<UWHAugmentComponent> AugmentComponent;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Combat")
+	TObjectPtr<UWHLockOnComponent> LockOnComponent;
+
 	/** F 상호작용 (시체 루팅 등). 주변 대상 탐색 + 서버 요청 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Interaction")
 	TObjectPtr<UWHInteractionComponent> InteractionComponent;
@@ -521,6 +537,17 @@ protected:
 	virtual void Input_Move(const FInputActionValue& Value);
 	virtual void Input_Look(const FInputActionValue& Value);
 	void Input_Zoom(const FInputActionValue& Value);
+	void Input_LockOn();
+
+	/** 본인 클라: 누른 순간의 공격 방향을 정한다 (GetAttackFacingYaw 참고) */
+	void UpdateAttackFacingFromInput();
+
+	/** 스킬은 발동 이벤트 데이터가 없어 방향을 따로 보낸다. 같은 액터 채널의 Reliable이라 뒤따르는 발동 RPC보다 먼저 닿는다 */
+	UFUNCTION(Server, Reliable)
+	void Server_SetAttackFacingYaw(float Yaw);
+
+	/** 방향을 정해 서버에 보내고 스킬을 발동한다 */
+	void ActivateSkillWithFacing(TSubclassOf<UWHGameplayAbility> SkillClass);
 	virtual void Input_Dash();
 	void Input_Jump();
 	/** 대쉬 착지 구간이면 대쉬를 끊고 true */
@@ -529,6 +556,8 @@ protected:
 	bool CancelBasicAttackInWindow(const TCHAR* WindowTag);
 	/** 기본 공격 중이면 스킬 캔슬 구간부터 끊고 발동한다. 그 전에 누른 스킬은 구간이 열릴 때 발동한다 */
 	void ActivateSkillOrBuffer(TSubclassOf<UWHGameplayAbility> SkillClass);
+	/** 지금 스킬1(SkillIndex 1) / 스킬2(2) 칸에 든 어빌리티. 조합 증강으로 바뀌었으면 그 클래스 */
+	TSubclassOf<UWHGameplayAbility> GetSkillAbilityClass(int32 SkillIndex) const;
 	virtual void Input_Dodge();
 	virtual void Input_BasicAttack();
 	virtual void Input_Skill1();
@@ -590,9 +619,6 @@ private:
 	/** 기본 공격 중 스킬 캔슬 구간 전에 누른 스킬 (공격이 끝나면 버린다) */
 	TSubclassOf<UWHGameplayAbility> BufferedSkillClass;
 
-	/** 공격 모드 진입 전 RotationRate (되돌릴 때 사용) */
-	FRotator SavedRotationRate;
-
 	void ExitCombatState();
 	FTimerHandle CombatStateTimerHandle;
 
@@ -600,9 +626,10 @@ private:
 	float FallStartTime = 0.f;
 	FTimerHandle HeavyLandTimerHandle;
 
-	void TickMeleeFacing(float DeltaSeconds);
+	void TickAttackFacing(float DeltaSeconds);
 	bool IsEnemyInMeleeStopRange() const;
 	float AttackFacingYaw = 0.f;
+	bool bMeleeFacing = false;
 
 	bool bAbilitiesGiven = false;
 	FTimerHandle QuickSlotHoldTimerHandle;

@@ -49,6 +49,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
 	TObjectPtr<UNiagaraSystem> ImpactVFX;
 
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0.01"))
+	float ImpactVFXScale = 1.0f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
 	float OrbitRadius = 140.0f;
 

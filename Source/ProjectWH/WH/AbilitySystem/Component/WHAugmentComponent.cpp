@@ -9,6 +9,8 @@
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/WHGameState.h"
 #include "GameFramework/Pawn.h"
+#include "Net/UnrealNetwork.h"
+#include "WH/AbilitySystem/Ability/WHGameplayAbility.h"
 
 namespace
 {
@@ -43,8 +45,17 @@ UWHAugmentComponent::UWHAugmentComponent()
 	// Replicated so the component can own Server/Client RPCs (Server_TryApplyAugmentNode,
 	// Client_ReceiveAugmentOffer). Node/tier state itself isn't replicated as properties —
 	// it lives implicitly in the GE effects the ASC already replicates, plus the server-picked
-	// offer list sent to the owning client (see ServerRollAugmentChoices).
+	// offer list sent to the owning client (see ServerRollAugmentChoices). Only the per-tree
+	// actor overrides replicate (owner only, see TreeActorOverrides).
 	SetIsReplicatedByDefault(true);
+}
+
+void UWHAugmentComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME_CONDITION(UWHAugmentComponent, TreeActorOverrides, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UWHAugmentComponent, SlotAbilities, COND_OwnerOnly);
 }
 
 void UWHAugmentComponent::BeginPlay()
@@ -221,10 +232,30 @@ bool UWHAugmentComponent::TryApplyAugmentNode(FName NodeID)
 		{
 			OverrideClass = Row->ActorOverrideClass.LoadSynchronous();
 		}
-		TreeActorOverrides.Add(Row->TreeTag, OverrideClass);
+		FWHTreeActorOverrideStruct* Existing = TreeActorOverrides.FindByPredicate(
+			[&Row](const FWHTreeActorOverrideStruct& Entry) { return Entry.TreeTag == Row->TreeTag; });
+		if (Existing)
+		{
+			Existing->ActorClass = OverrideClass;
+		}
+		else
+		{
+			TreeActorOverrides.Add({ Row->TreeTag, OverrideClass });
+		}
 	}
 
-	// 3) Lock out the rest of this node's exclusive group ("hold this line").
+	// 3) 조합 증강: 그 칸의 스킬을 통째로 교체
+	if (!Row->ReplacementAbilityClass.IsNull())
+	{
+		TSubclassOf<UWHGameplayAbility> ReplacementClass = Row->ReplacementAbilityClass.Get();
+		if (!ReplacementClass)
+		{
+			ReplacementClass = Row->ReplacementAbilityClass.LoadSynchronous();
+		}
+		SwapSlotAbility(Row->SkillTag, ReplacementClass);
+	}
+
+	// 4) Lock out the rest of this node's exclusive group ("hold this line").
 	if (Row->ExclusiveGroupTag.IsValid())
 	{
 		LockedExclusiveGroups.Add(Row->ExclusiveGroupTag);
@@ -395,6 +426,10 @@ void UWHAugmentComponent::PreloadCandidateNodes(const TArray<FName>& CandidateNo
 			{
 				PathsToLoad.Add(Row->ActorOverrideClass.ToSoftObjectPath());
 			}
+			if (!Row->ReplacementAbilityClass.IsNull())
+			{
+				PathsToLoad.Add(Row->ReplacementAbilityClass.ToSoftObjectPath());
+			}
 		}
 	}
 
@@ -406,7 +441,90 @@ void UWHAugmentComponent::PreloadCandidateNodes(const TArray<FName>& CandidateNo
 
 TSubclassOf<AActor> UWHAugmentComponent::GetActorOverride(FGameplayTag TreeTag) const
 {
-	return TreeActorOverrides.FindRef(TreeTag);
+	const FWHTreeActorOverrideStruct* Entry = TreeActorOverrides.FindByPredicate(
+		[&TreeTag](const FWHTreeActorOverrideStruct& Candidate) { return Candidate.TreeTag == TreeTag; });
+	return Entry ? Entry->ActorClass : nullptr;
+}
+
+TSubclassOf<UWHGameplayAbility> UWHAugmentComponent::GetSlotAbility(FGameplayTag SkillTag) const
+{
+	const FWHSlotAbilityStruct* Entry = SlotAbilities.FindByPredicate(
+		[&SkillTag](const FWHSlotAbilityStruct& Candidate) { return Candidate.SkillTag == SkillTag; });
+	return Entry ? Entry->AbilityClass : nullptr;
+}
+
+FWHProjectileModifierStruct UWHAugmentComponent::GetProjectileModifier(const UClass* ProjectileClass) const
+{
+	FWHProjectileModifierStruct Total;
+	if (!ProjectileClass)
+	{
+		return Total;
+	}
+
+	for (const FName& NodeID : AppliedNodeIDs)
+	{
+		const FWHAugmentNodeRow* Row = FindRow(NodeID);
+		if (!Row)
+		{
+			continue;
+		}
+		for (const FWHProjectileModifierStruct& Modifier : Row->ProjectileModifiers)
+		{
+			// 생긴 투사체의 클래스는 이미 로드돼 있으니 Get()으로 충분하다 (아직 안 생긴 클래스면 해당 없음)
+			const UClass* Target = Modifier.TargetClass.Get();
+			if (Target && ProjectileClass->IsChildOf(Target))
+			{
+				Total += Modifier;
+			}
+		}
+	}
+	return Total;
+}
+
+void UWHAugmentComponent::SwapSlotAbility(FGameplayTag SkillTag, TSubclassOf<UWHGameplayAbility> NewClass)
+{
+	if (!CachedASC || !SkillTag.IsValid() || !NewClass)
+	{
+		return;
+	}
+
+	// 지금 그 칸에 있는 어빌리티 = SkillTag를 에셋 태그로 가진 것
+	FGameplayAbilitySpecHandle OldHandle;
+	TSubclassOf<UWHGameplayAbility> OldClass;
+	for (const FGameplayAbilitySpec& Spec : CachedASC->GetActivatableAbilities())
+	{
+		if (Spec.Ability && Spec.Ability->GetAssetTags().HasTagExact(SkillTag))
+		{
+			OldHandle = Spec.Handle;
+			OldClass = Spec.Ability->GetClass();
+			break;
+		}
+	}
+	if (OldClass == NewClass)
+	{
+		return;
+	}
+	if (OldClass && !OriginalSlotAbilities.Contains(SkillTag))
+	{
+		OriginalSlotAbilities.Add(SkillTag, OldClass);
+	}
+
+	if (OldHandle.IsValid())
+	{
+		CachedASC->ClearAbility(OldHandle);
+	}
+	CachedASC->GiveAbility(FGameplayAbilitySpec(NewClass, 1, INDEX_NONE, GetOwner()));
+
+	// 원래 스킬로 돌아왔으면 교체 기록을 지운다 (입력이 캐릭터 기본 클래스를 쓰게)
+	SlotAbilities.RemoveAll([&SkillTag](const FWHSlotAbilityStruct& Entry) { return Entry.SkillTag == SkillTag; });
+	const TSubclassOf<UWHGameplayAbility>* Original = OriginalSlotAbilities.Find(SkillTag);
+	if (!Original || *Original != NewClass)
+	{
+		SlotAbilities.Add({ SkillTag, NewClass });
+	}
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("SwapSlotAbility(%s): %s -> %s on %s"),
+		*SkillTag.ToString(), *GetNameSafe(OldClass.Get()), *GetNameSafe(NewClass.Get()), *GetNameSafe(GetOwner()));
 }
 
 void UWHAugmentComponent::DevResetAugments(bool bClearElement)
@@ -415,6 +533,14 @@ void UWHAugmentComponent::DevResetAugments(bool bClearElement)
 	{
 		return;
 	}
+
+	// 조합으로 바꾼 칸을 원래 스킬로 되돌린다
+	for (const TPair<FGameplayTag, TSubclassOf<UWHGameplayAbility>>& Pair : OriginalSlotAbilities)
+	{
+		SwapSlotAbility(Pair.Key, Pair.Value);
+	}
+	OriginalSlotAbilities.Reset();
+	SlotAbilities.Reset();
 
 	if (CachedASC)
 	{

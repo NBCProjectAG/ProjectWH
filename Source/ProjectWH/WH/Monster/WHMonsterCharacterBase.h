@@ -23,6 +23,7 @@ namespace WHMonsterTags
 class UWHAbilitySystemComponent;
 class UWHCharacterAttributeSet;
 class UWHMonsterMeleeAbility;
+class UGameplayAbility;
 class UPhysicalAnimationComponent;
 class UAnimMontage;
 
@@ -85,8 +86,14 @@ public:
 		return UnreachableTargetWaitTime;
 	}
 	
-	// 다른 반응으로 넘어갈 때는 AI 재시작 생략 가능
-	void CancelHealthStagger(bool bResumeAI = true);
+	// 경직 GA가 호출: 각 화면에 경직 상체 반응 시작·종료. ImpulseStrength < 0이면 StaggerImpulseStrength
+	void SetStaggerVisual(bool bActive, float Duration, float ImpulseStrength = -1.f);
+
+	// 이 태그가 있으면 경직 반응 생략 (넉백·공중 등)
+	const FGameplayTagContainer& GetHealthStaggerBlockedTags() const
+	{
+		return HealthStaggerBlockedTags;
+	}
 	
 	// 현재 방어 상태 조회
 	UFUNCTION(BlueprintPure, Category = "Monster|Guard")
@@ -286,6 +293,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Combat")
 	TSubclassOf<UWHMonsterMeleeAbility> MeleeAbilityClass;
 
+	// 경직 반응 능력 (State.Debuff.Staggered가 붙으면 발동)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Stagger")
+	TSubclassOf<UGameplayAbility> StaggerAbilityClass;
+
 	// 서버에서 공격 능력 부여
 	void GiveMonsterAbilities();
 	
@@ -348,11 +359,6 @@ protected:
 	// 다음에 검사할 체력 구간 번호
 	int32 NextHealthStaggerStep = 1;
 
-	// 서버에서 관리하는 대경직 상태
-	bool bIsStaggered = false;
-
-	FTimerHandle StaggerTimerHandle;
-	
 	// 넉백·공중 상태 등에서 체력 대경직 차단
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
 		Category = "Monster|Stagger",
@@ -365,15 +371,6 @@ protected:
 	// 지나간 체력 구간을 소모하고 대경직 시도
 	bool TryHealthStagger(float NewHealth);
 
-	// 대경직 시작
-	void StartHealthStagger();
-
-	// 시간이 끝나면 대경직 종료
-	void EndHealthStagger();
-	
-	// 대경직 때문에 중단한 AI
-	TWeakObjectPtr<UBrainComponent> StaggerStoppedBrain;
-	
 	// 각 화면에서 대경직 연출 중인지 확인
 	bool bStaggerVisualActive = false;
 

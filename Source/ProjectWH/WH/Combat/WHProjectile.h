@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GameplayTagContainer.h"
+#include "WH/AbilitySystem/Component/WHAugmentTypes.h"
 #include "WHProjectile.generated.h"
 
 class USphereComponent;
@@ -67,6 +68,55 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile")
 	TObjectPtr<UNiagaraSystem> ImpactVFX;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile", meta = (ClampMin = "0.01"))
+	float ImpactVFXScale = 1.0f;
+
+	/** 터질 때 화면 흔들림 단계 (1~5, 프로젝트 설정 WH Combat). 0 = 안 흔듦 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile", meta = (ClampMin = "0", ClampMax = "5"))
+	int32 ImpactShakeLevel = 0;
+
+	/** 피격 지점에 ImpactVFX와 함께 똑바로 세워 띄우는 VFX (예: 바닥에서 솟는 수정) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile")
+	TObjectPtr<UNiagaraSystem> SecondaryImpactVFX;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile", meta = (ClampMin = "0.01"))
+	float SecondaryImpactVFXScale = 1.0f;
+
+	/** > 0: 터진 뒤 바로 없애지 않고 그 자리에 멈춰 이 시간(초) 동안 VFX를 꺼 가며 남긴다 (꼬리가 툭 끊기지 않고 사라지게) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile", meta = (ClampMin = "0.0", Units = "s"))
+	float ImpactLingerSeconds = 0.0f;
+
+	/** 서버: 터진 뒤 정리 — ImpactLingerSeconds가 있으면 멈춰서 남기고, 없으면 바로 없앤다 */
+	void FinishImpact();
+
+	// --- 크기 단계 (프로젝트 설정 WH Combat → Size Levels). 0 = 단계를 안 쓰고 BP에 적힌 크기 그대로
+
+	/** 1~10. 강화 증강(ProjectileModifiers)이 생길 때 더한다. 스폰과 함께 복제되어 모든 머신이 같은 크기로 그린다 */
+	UPROPERTY(EditDefaultsOnly, Replicated, BlueprintReadOnly, Category = "WH|Projectile|Size", meta = (ClampMin = "0", ClampMax = "10"))
+	int32 SizeLevel = 0;
+
+	/** BP에 놓인 VFX(그 크기 그대로)가 보이는 지름 (cm). 단계 지름 ÷ 이 값만큼 VFX를 키우거나 줄인다. 0 = VFX는 그대로 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile|Size", meta = (ClampMin = "0.0", Units = "cm"))
+	float VFXNativeDiameter = 0.0f;
+
+	/** 맞는 크기(충돌 구)도 단계 지름에 맞춘다. 낮게 날며 커지면 바닥에 닿는 탄·관통 탄은 끈다 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile|Size")
+	bool bSizeDrivesCollision = true;
+
+	/** 서버: 생길 때 시전자의 강화 증강 합 (서브클래스가 갈라지기 등에 쓴다) */
+	FWHProjectileModifierStruct AppliedModifier;
+
+	/** 지금 단계의 지름 (cm). 단계를 안 쓰면 0 */
+	float GetSizeDiameter() const;
+
+	/** 모든 머신: SizeLevel에 맞춰 VFX·충돌 크기를 정한다 */
+	void ApplySizeLevel();
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** BP에 놓인 VFX 크기 (단계로 다시 맞출 때의 기준) */
+	FVector AuthoredVFXScale = FVector::OneVector;
+
 	/**
 	 * Gameplay Effect applying magic damage to hit target. Not EditDefaultsOnly on purpose: every
 	 * spawner (WHAbility_ProjectileSkill, WHAbility_BasicAttack) always calls SetDamageEffectClass
@@ -108,6 +158,9 @@ protected:
 
 	/** Server: a hostile target was just hit (after damage/field spawn). Subclasses add on-hit effects here. */
 	virtual void OnServerHitTarget(AActor* Target, const FHitResult& Hit) {}
+
+	/** Server: the projectile is about to burst at Hit, whatever it hit (enemy, wall, floor). DirectTarget = the enemy it hit, or null. */
+	virtual void OnServerImpact(const FHitResult& Hit, AActor* DirectTarget) {}
 
 	/** Spawns FieldClassToSpawnOnImpact at the impact point, handing it the same damage GE/source tags. */
 	void SpawnPersistentField(const FHitResult& Hit);

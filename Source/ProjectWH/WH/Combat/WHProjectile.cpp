@@ -11,6 +11,9 @@
 #include "WHCombatStatics.h"
 #include "WHPersistentField.h"
 #include "EngineUtils.h"
+#include "Net/UnrealNetwork.h"
+#include "WHCombatSettings.h"
+#include "WH/AbilitySystem/Component/WHAugmentComponent.h"
 
 AWHProjectile::AWHProjectile()
 {
@@ -72,9 +75,59 @@ bool AWHProjectile::IsFriendlyTarget(const AActor* TargetActor) const
 	return false;
 }
 
+void AWHProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	// 서버가 강화까지 더한 단계를 스폰과 함께 보낸다 (다른 클라이언트는 시전자의 증강을 모른다)
+	DOREPLIFETIME_CONDITION(AWHProjectile, SizeLevel, COND_InitialOnly);
+}
+
+float AWHProjectile::GetSizeDiameter() const
+{
+	return GetDefault<UWHCombatSettings>()->GetProjectileDiameter(SizeLevel);
+}
+
+void AWHProjectile::ApplySizeLevel()
+{
+	const float Diameter = GetSizeDiameter();
+	if (Diameter <= 0.0f)
+	{
+		return;
+	}
+
+	if (VFXComponent && VFXNativeDiameter > 0.0f)
+	{
+		VFXComponent->SetRelativeScale3D(AuthoredVFXScale * (Diameter / VFXNativeDiameter));
+	}
+	if (CollisionComponent && bSizeDrivesCollision)
+	{
+		CollisionComponent->SetSphereRadius(Diameter * 0.5f);
+	}
+}
+
 void AWHProjectile::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 크기 단계: 서버가 강화 증강을 더하고(복제됨), 모든 머신이 그 단계로 VFX·충돌 크기를 맞춘다
+	if (VFXComponent)
+	{
+		AuthoredVFXScale = VFXComponent->GetRelativeScale3D();
+	}
+	if (HasAuthority())
+	{
+		const AWHCharacter* Caster = Cast<AWHCharacter>(GetInstigator());
+		if (const UWHAugmentComponent* Augments = Caster ? Caster->GetAugmentComponent() : nullptr)
+		{
+			AppliedModifier = Augments->GetProjectileModifier(GetClass());
+		}
+		if (SizeLevel > 0)
+		{
+			SizeLevel = FMath::Max(1, SizeLevel + AppliedModifier.SizeLevelDelta);
+		}
+	}
+	ApplySizeLevel();
 
 	// Ignore instigator collision so projectile doesn't collide with caster immediately upon spawn
 	if (CollisionComponent && GetInstigator())
@@ -133,6 +186,7 @@ void AWHProjectile::OnHit(
 		}
 		bHasImpacted = true;
 
+		AActor* DirectTarget = nullptr;
 		if (UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(OtherActor))
 		{
 			// Invulnerable targets (e.g. mid-dodge) take no damage and cannot be parry-countered
@@ -142,8 +196,9 @@ void AWHProjectile::OnHit(
 				{
 					CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				}
+				OnServerImpact(Hit, nullptr);
 				Multicast_OnImpact(Hit);
-				Destroy();
+				FinishImpact();
 				return;
 			}
 
@@ -178,6 +233,7 @@ void AWHProjectile::OnHit(
 			}
 
 			OnServerHitTarget(OtherActor, Hit);
+			DirectTarget = OtherActor;
 		}
 
 		// Disable collision immediately to prevent duplicate hits during teardown
@@ -186,10 +242,12 @@ void AWHProjectile::OnHit(
 			CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
 
+		OnServerImpact(Hit, DirectTarget);
+
 		// Broadcast impact VFX/SFX to all clients
 		Multicast_OnImpact(Hit);
 
-		Destroy();
+		FinishImpact();
 	}
 }
 
@@ -213,15 +271,55 @@ void AWHProjectile::SpawnPersistentField(const FHitResult& Hit)
 	}
 }
 
+void AWHProjectile::FinishImpact()
+{
+	if (ImpactLingerSeconds <= 0.0f)
+	{
+		Destroy();
+		return;
+	}
+
+	if (ProjectileMovementComponent)
+	{
+		ProjectileMovementComponent->StopMovementImmediately();
+	}
+	SetLifeSpan(ImpactLingerSeconds);
+}
+
 void AWHProjectile::Multicast_OnImpact_Implementation(const FHitResult& HitResult)
 {
+	// 남기는 동안은 각 머신에서 멈추고 VFX만 꺼서 꼬리가 자연스럽게 사라지게 한다
+	if (ImpactLingerSeconds > 0.0f)
+	{
+		if (CollisionComponent)
+		{
+			CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+		if (ProjectileMovementComponent)
+		{
+			ProjectileMovementComponent->StopMovementImmediately();
+		}
+		if (VFXComponent)
+		{
+			VFXComponent->Deactivate();
+		}
+	}
+
 	// Dedicated server is headless, only clients and listen host execute cosmetic events
 	if (GetNetMode() != NM_DedicatedServer)
 	{
-		if (ImpactVFX)
+		// 결정적(시드 고정) NS는 매번 같은 모양으로 터지므로, 맞은 자리에서 시드를 정한다 (클라마다 같은 자리 = 같은 모양)
+		if (UNiagaraComponent* Impact = ImpactVFX ? UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactVFX, HitResult.ImpactPoint,
+			GetActorRotation(), FVector(ImpactVFXScale), true, false) : nullptr)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactVFX, HitResult.ImpactPoint, GetActorRotation());
+			Impact->SetRandomSeedOffset(static_cast<int32>(GetTypeHash(FIntVector(HitResult.ImpactPoint))));
+			Impact->Activate();
 		}
+		if (SecondaryImpactVFX)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, SecondaryImpactVFX, HitResult.ImpactPoint, FRotator::ZeroRotator, FVector(SecondaryImpactVFXScale));
+		}
+		FWHCombatStatics::PlayCameraShake(this, ImpactShakeLevel, HitResult.ImpactPoint);
 		OnProjectileImpact(HitResult);
 	}
 }

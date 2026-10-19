@@ -28,6 +28,9 @@ public:
 	/** Must be called before BeginPlay (spawn deferred) */
 	void SetActivationDelay(float InDelay) { ActivationDelay = FMath::Max(0.0f, InDelay); }
 
+	/** Hit radius a spawned field will have. Call on the class default (BeginPlay already folds FieldScale into the sphere). */
+	float GetDefaultFieldRadius() const;
+
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
@@ -36,6 +39,9 @@ protected:
 	bool IsFriendlyTarget(const AActor* TargetActor) const;
 
 	void TickDamage();
+
+	/** Server: every damage tick, before the targets inside are damaged (even when nobody is inside). */
+	virtual void OnServerDamageTick() {}
 
 	/** Server: called for each hostile target inside the field on every damage tick, after its damage. */
 	virtual void OnServerTickTarget(AActor* Target) {}
@@ -64,13 +70,25 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Replicated, Category = "WH|Field", meta = (ClampMin = "0.0"))
 	float ActivationDelay = 0.0f;
 
-	/** How often (seconds) the field damages everyone currently inside it. */
+	/** false: the field never damages on its own (a subclass deals the damage some other way). */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Field")
+	bool bDamageOnTick = true;
+
+	/** How often (seconds) the field damages everyone currently inside it. */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Field", meta = (EditCondition = "bDamageOnTick"))
 	float TickInterval = 1.0f;
 
 	/** How long the field stays active (after ActivationDelay) before disappearing. */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Field")
 	float FieldDuration = 5.0f;
+
+	/** Grows the hit sphere and both VFX together (1 = as authored in the BP). */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Field", meta = (ClampMin = "0.1"))
+	float FieldScale = 1.0f;
+
+	/** Extra lifetime after the field ends, long enough for the main VFX's dissolve (NS_FireStorm ~1 s). */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Field", meta = (ClampMin = "0.0", Units = "s"))
+	float VFXFadeOutTime = 1.2f;
 
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 	FGameplayTagContainer SourceAbilityTags;

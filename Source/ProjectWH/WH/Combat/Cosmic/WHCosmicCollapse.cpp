@@ -6,6 +6,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "WH/Combat/WHCombatStatics.h"
+#include "WH/Combat/WHCombatSettings.h"
 
 AWHCosmicCollapse::AWHCosmicCollapse()
 {
@@ -30,6 +31,9 @@ void AWHCosmicCollapse::BeginPlay()
 {
 	Super::BeginPlay();
 	SetLifeSpan(Duration + VFXLingerSeconds);
+
+	// 복제되는 액터라 각 머신이 스스로 흔든다 (데디 서버는 PlayCameraShake가 무시)
+	FWHCombatStatics::PlayCameraShake(this, StartShakeLevel, GetActorLocation());
 
 	if (!HasAuthority())
 	{
@@ -117,6 +121,7 @@ void AWHCosmicCollapse::Multicast_Pulse_Implementation()
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, PulseVFX, GetActorLocation(), FRotator::ZeroRotator, FVector(RadiusScale));
 	}
+	FWHCombatStatics::PlayCameraShake(this, PulseShakeLevel, GetActorLocation());
 }
 
 void AWHCosmicCollapse::Absorb()
@@ -136,7 +141,8 @@ void AWHCosmicCollapse::EndCollapse()
 	if (FWHCosmicStatics::GetResonance(GetInstigator()) == EWHCosmicFateType::Supernova)
 	{
 		TArray<AActor*> Nearby;
-		FWHCosmicStatics::GatherEnemiesInRadius(GetInstigator(), GetWorld(), GetActorLocation(), ExplosionRadius * RadiusScale, Nearby);
+		FWHCosmicStatics::GatherEnemiesInRadius(GetInstigator(), GetWorld(), GetActorLocation(),
+			(ExplosionLevel > 0 ? GetDefault<UWHCombatSettings>()->GetExplosionRadius(ExplosionLevel) : ExplosionRadius) * RadiusScale, Nearby);
 		for (AActor* Actor : Nearby)
 		{
 			FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,

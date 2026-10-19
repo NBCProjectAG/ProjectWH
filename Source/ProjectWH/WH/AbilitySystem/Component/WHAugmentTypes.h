@@ -6,6 +6,7 @@
 #include "WHAugmentTypes.generated.h"
 
 class UGameplayEffect;
+class UWHGameplayAbility;
 
 /** Stage1 starting element choice. Drives which per-element T1 rows get auto-applied to Skill1/Skill2. */
 UENUM(BlueprintType)
@@ -14,6 +15,40 @@ enum class EWHElementType : uint8
 	Fire,
 	Ice,
 	Cosmic
+};
+
+/**
+ * 강화 증강: 고르면 TargetClass 투사체가 생길 때마다 아래만큼 바뀐다 (같은 대상이 여러 개면 합친다).
+ * 크기·폭발 단계는 프로젝트 설정 WH Combat의 표를 따른다.
+ */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHProjectileModifierStruct
+{
+	GENERATED_BODY()
+
+	/** 이 클래스(와 그 자식 BP)의 투사체에만 적용 */
+	UPROPERTY(EditAnywhere, Category = "Augment|Projectile")
+	TSoftClassPtr<AActor> TargetClass;
+
+	/** 크기 단계 + (보이는 크기·맞는 크기 같이) */
+	UPROPERTY(EditAnywhere, Category = "Augment|Projectile")
+	int32 SizeLevelDelta = 0;
+
+	/** 폭발 범위 단계 + */
+	UPROPERTY(EditAnywhere, Category = "Augment|Projectile")
+	int32 ExplosionLevelDelta = 0;
+
+	/** 갈라진 탄이 다시 갈라지는 횟수 + (갈라지는 투사체만) */
+	UPROPERTY(EditAnywhere, Category = "Augment|Projectile")
+	int32 SplitGenerationsDelta = 0;
+
+	FWHProjectileModifierStruct& operator+=(const FWHProjectileModifierStruct& Other)
+	{
+		SizeLevelDelta += Other.SizeLevelDelta;
+		ExplosionLevelDelta += Other.ExplosionLevelDelta;
+		SplitGenerationsDelta += Other.SplitGenerationsDelta;
+		return *this;
+	}
 };
 
 /**
@@ -69,6 +104,17 @@ struct PROJECTWH_API FWHAugmentNodeRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, Category = "Augment|Combo", meta = (ClampMin = "0"))
 	int32 RequiredSkill2Tier = 0;
+
+	/**
+	 * 조합 증강: 고르면 SkillTag 칸의 어빌리티가 통째로 이걸로 바뀐다. 비우면 칸은 그대로.
+	 * 이 어빌리티도 SkillTag(Ability.Skill1/2)를 에셋 태그로 가져야 한다 (칸 찾기, 회피·피격 끊기, 계수).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Augment|Combo")
+	TSoftClassPtr<UWHGameplayAbility> ReplacementAbilityClass;
+
+	/** 강화 증강: 고른 뒤 생기는 투사체를 바꾼다 (예: 성단탄 강화 = 본체 크기 +1, 작은 별 크기 +2, 한 번 더 갈라짐) */
+	UPROPERTY(EditAnywhere, Category = "Augment|Upgrade")
+	TArray<FWHProjectileModifierStruct> ProjectileModifiers;
 
 	bool IsComboNode() const { return RequiredSkill1Tier > 0 || RequiredSkill2Tier > 0; }
 
