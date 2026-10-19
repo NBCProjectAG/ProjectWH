@@ -6,6 +6,7 @@
 #include "Rooms/DungeonRoomBase.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "TimerManager.h"
+#include "Components/CapsuleComponent.h"
 
 UWHRoomMonsterSpawnerComponent::UWHRoomMonsterSpawnerComponent()
 {
@@ -69,22 +70,42 @@ bool UWHRoomMonsterSpawnerComponent::CanSpawn() const
 		&& Room->GetRoomState() == EWHRoomStateType::Active;
 }
 
-TArray<UDungeonContentZoneComponent*> UWHRoomMonsterSpawnerComponent::GetEligibleZones() const
+TArray<UDungeonContentZoneComponent*>
+UWHRoomMonsterSpawnerComponent::GetEligibleZones() const
 {
 	TArray<UDungeonContentZoneComponent*> Zones;
-	const ADungeonRoomBase* Room = Cast<ADungeonRoomBase>(GetOwner());
+
+	const ADungeonRoomBase* Room =
+		Cast<ADungeonRoomBase>(GetOwner());
+
 	if (!Room)
 	{
 		return Zones;
 	}
 
-	for (UDungeonContentZoneComponent* Zone : Room->GetContentZones(EDungeonContentCategoryType::Monster))
+	for (UDungeonContentZoneComponent* Zone :
+		 Room->GetContentZones(EDungeonContentCategoryType::Monster))
 	{
-		if (IsValid(Zone) && (ZoneTag.IsNone() || Zone->ComponentTags.Contains(ZoneTag)))
+		if (!IsValid(Zone))
 		{
-			Zones.Add(Zone);
+			continue;
 		}
+
+		if (!ZoneTag.IsNone()
+			&& !Zone->ComponentHasTag(ZoneTag))
+		{
+			continue;
+		}
+
+		if (!ZoneComponentName.IsNone()
+			&& Zone->GetFName() != ZoneComponentName)
+		{
+			continue;
+		}
+
+		Zones.Add(Zone);
 	}
+
 	return Zones;
 }
 
@@ -209,8 +230,20 @@ int32 UWHRoomMonsterSpawnerComponent::SpawnWave()
 				break;
 			}
 
-			AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(
-				GetWorld()->SpawnActor<AActor>(MonsterClass, FTransform(FRotator(0.f, Yaw, 0.f), SpawnPoint)));
+			FVector SpawnLocation = SpawnPoint;
+
+			const AWHMonsterCharacterBase* Defaults = Cast<AWHMonsterCharacterBase>(MonsterClass->GetDefaultObject());
+
+			if (Defaults)
+			{
+				if (const UCapsuleComponent* Capsule = Defaults->GetCapsuleComponent())
+				{
+					SpawnLocation.Z += Capsule->GetScaledCapsuleHalfHeight() + 2.f;
+				}
+			}
+
+			AWHMonsterCharacterBase* Monster =
+				Cast<AWHMonsterCharacterBase>(GetWorld()->SpawnActor<AActor>(MonsterClass,FTransform(FRotator(0.f, Yaw, 0.f),SpawnLocation)));
 			if (Monster)
 			{
 				SpawnedMonsters.Add(Monster);

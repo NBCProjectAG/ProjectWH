@@ -1,0 +1,472 @@
+#include "WHFallingRock.h"
+
+#include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/GameStateBase.h"
+#include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
+#include "WH/PCG/WHRoomComponent.h"
+
+AWHFallingRock::AWHFallingRock()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+	SetReplicateMovement(true);
+	bNetUseOwnerRelevancy = true;
+	bStartOnRoomStart = false;
+	SpawnerGroupNumber = 0;
+	TargetPolicy = EWHTrapTargetPolicy::PlayersOnly;
+	EffectBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	EffectBounds->SetCanEverAffectNavigation(false);
+
+	RockMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RockMesh"));
+	RockMesh->SetupAttachment(EffectBounds);
+	RockMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RockMesh->SetCanEverAffectNavigation(false);
+	WarningMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WarningMesh"));
+	WarningMesh->SetupAttachment(EffectBounds);
+	WarningMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	WarningMesh->SetCanEverAffectNavigation(false);
+	WarningMesh->SetCastShadow(false);
+	TerrainBounds = CreateDefaultSubobject<UBoxComponent>(TEXT("TerrainBounds"));
+	TerrainBounds->SetupAttachment(EffectBounds);
+	TerrainBounds->SetCollisionProfileName(TEXT("BlockAll"));
+	TerrainBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	TerrainBounds->SetGenerateOverlapEvents(false);
+	TerrainBounds->SetCanEverAffectNavigation(false);
+	TerrainBounds->SetUseSystemDefaultObstacleAreaClass();
+	GroundMarkMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("GroundMarkMesh"));
+	GroundMarkMesh->SetupAttachment(EffectBounds);
+	GroundMarkMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GroundMarkMesh->SetCanEverAffectNavigation(false);
+	GroundMarkMesh->SetCastShadow(false);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (Cube.Succeeded())
+	{
+		RockMesh->SetStaticMesh(Cube.Object);
+		WarningMesh->SetStaticMesh(Cube.Object);
+		GroundMarkMesh->SetStaticMesh(Cube.Object);
+	}
+}
+
+void AWHFallingRock::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AWHFallingRock, RockState);
+}
+
+void AWHFallingRock::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	RefreshGeometry();
+	UpdateRockVisual();
+}
+
+void AWHFallingRock::BeginPlay()
+{
+	Super::BeginPlay();
+	RefreshGeometry();
+	ApplyState();
+}
+
+void AWHFallingRock::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	bEndingPlay = true;
+	GetWorldTimerManager().ClearTimer(WarningTimerHandle);
+	GetWorldTimerManager().ClearTimer(TerrainTimerHandle);
+	GetWorldTimerManager().ClearTimer(RespawnTimerHandle);
+	GetWorldTimerManager().ClearTimer(DormancyTimerHandle);
+	ClearBreakDebris();
+	Super::EndPlay(EndPlayReason);
+}
+
+double AWHFallingRock::GetServerTime() const
+{
+	if (const AGameStateBase* GameState = GetWorld()->GetGameState<AGameStateBase>())
+	{
+		return GameState->GetServerWorldTimeSeconds();
+	}
+	return GetWorld()->GetTimeSeconds();
+}
+
+void AWHFallingRock::RefreshGeometry()
+{
+	const FVector Extent = GetRockHalfExtent();
+	TerrainBounds->SetBoxExtent(Extent);
+	TerrainBounds->SetRelativeLocation(FVector(0.0, 0.0, Extent.Z));
+	WarningMesh->SetRelativeLocation(FVector(0.0, 0.0, 2.0));
+	WarningMesh->SetRelativeScale3D(FVector(Extent.X / 50.0, Extent.Y / 50.0, 0.02));
+	GroundMarkMesh->SetRelativeLocation(FVector(0.0, 0.0, 1.0));
+	GroundMarkMesh->SetRelativeScale3D(FVector(Extent.X / 50.0, Extent.Y / 50.0, 0.005));
+	if (const UStaticMesh* Mesh = RockMesh->GetStaticMesh())
+	{
+		const FBoxSphereBounds Bounds = Mesh->GetBounds();
+		MeshOrigin = Bounds.Origin;
+		const FVector SourceExtent = Bounds.BoxExtent.ComponentMax(FVector(0.01));
+		VisualScale = FVector(Extent.X / SourceExtent.X, Extent.Y / SourceExtent.Y, Extent.Z / SourceExtent.Z);
+		RockMesh->SetRelativeScale3D(VisualScale);
+	}
+}
+
+void AWHFallingRock::StartBehavior()
+{
+	if (!HasAuthority() || bEndingPlay)
+	{
+		return;
+	}
+	bCyclesEnabled = IsReusableTerrain();
+	if (bCyclesEnabled) SetLifeSpan(0.f);
+	BeginCycle();
+}
+
+bool AWHFallingRock::IsOwningRoomActive() const
+{
+	AActor* RoomActor = RoomActorOverride ? RoomActorOverride.Get() : GetParentActor();
+	if (!RoomActor) RoomActor = GetOwner();
+	const UWHRoomComponent* Room = RoomActor ? RoomActor->FindComponentByClass<UWHRoomComponent>() : nullptr;
+	return Room && Room->GetRoomState() == EWHRoomStateType::Active;
+}
+
+void AWHFallingRock::BeginCycle()
+{
+	if (!HasAuthority() || bEndingPlay || IsActorBeingDestroyed() || !IsOwningRoomActive()
+		|| (IsReusableTerrain() && !bCyclesEnabled)
+		|| (RockState.State != EWHRockfallStateType::Inactive && RockState.State != EWHRockfallStateType::Broken))
+	{
+		return;
+	}
+	GetWorldTimerManager().ClearTimer(RespawnTimerHandle);
+	bAllowImpactDamage = true;
+	FWHRockfallStateStruct Next = RockState;
+	Next.State = EWHRockfallStateType::Warning;
+	++Next.Generation;
+	Next.VisualYaw = IsReusableTerrain() ? FMath::FRandRange(-180.f, 180.f) : 0.f;
+	CommitRockState(Next);
+	SetTrapPhase(EWHTrapPhase::Warning);
+	if (!bAllowImpactDamage || bEndingPlay || IsActorBeingDestroyed() || RockState.State != EWHRockfallStateType::Warning)
+	{
+		return;
+	}
+	GetWorldTimerManager().SetTimer(WarningTimerHandle, this, &ThisClass::BeginFalling,
+		FMath::Max(0.1f, WarningDuration), false);
+}
+
+void AWHFallingRock::StopBehavior()
+{
+	bAllowImpactDamage = false;
+	bCyclesEnabled = false;
+	GetWorldTimerManager().ClearTimer(RespawnTimerHandle);
+	if (!bEndingPlay && HasAuthority()) SetNetDormancy(DORM_Awake);
+	// 경고 중에는 취소하고, 이미 낙하 중이면 피해 없이 착지한다.
+	if (RockState.State == EWHRockfallStateType::Warning)
+	{
+		GetWorldTimerManager().ClearTimer(WarningTimerHandle);
+		if (!bEndingPlay && !IsActorBeingDestroyed() && IsReusableTerrain())
+		{
+			ChangeRockState(RockState.bHasGroundMark ? EWHRockfallStateType::Broken : EWHRockfallStateType::Inactive);
+		}
+		else if (!bEndingPlay && !IsActorBeingDestroyed())
+		{
+			Destroy();
+		}
+	}
+}
+
+void AWHFallingRock::BeginFalling()
+{
+	if (HasAuthority() && !bEndingPlay && RockState.State == EWHRockfallStateType::Warning)
+	{
+		ChangeRockState(EWHRockfallStateType::Falling);
+	}
+}
+
+void AWHFallingRock::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		UpdateRockVisual();
+		UpdateBreakDebris();
+	}
+	if (HasAuthority() && RockState.State == EWHRockfallStateType::Falling
+		&& GetServerTime() - RockState.StartedAt >= FMath::Max(0.1f, FallDuration))
+	{
+		LandRock();
+	}
+}
+
+void AWHFallingRock::UpdateRockVisual()
+{
+	FVector Center(0.0, 0.0, GetRockHalfExtent().Z);
+	FRotator Rotation(0.0, RockState.VisualYaw, 0.0);
+	if (RockState.State == EWHRockfallStateType::Falling)
+	{
+		const double Alpha = FMath::Clamp((GetServerTime() - RockState.StartedAt)
+			/ FMath::Max(0.1f, FallDuration), 0.0, 1.0);
+		Center.Z += FallHeight * (1.0 - Alpha * Alpha);
+		const double Remaining = 1.0 - Alpha;
+		Rotation = FRotator(25.0 * Remaining, RockState.VisualYaw + 90.0 * Remaining, 10.0 * Remaining);
+	}
+	RockMesh->SetRelativeRotation(Rotation);
+	RockMesh->SetRelativeLocation(Center - Rotation.RotateVector(MeshOrigin * VisualScale));
+}
+
+void AWHFallingRock::ChangeRockState(EWHRockfallStateType NewState)
+{
+	FWHRockfallStateStruct Next = RockState;
+	Next.State = NewState;
+	CommitRockState(Next);
+}
+
+void AWHFallingRock::CommitRockState(FWHRockfallStateStruct NewState)
+{
+	if (!HasAuthority() || bEndingPlay)
+	{
+		return;
+	}
+	// 휴면을 해제한 다음 복제 상태를 변경한다.
+	GetWorldTimerManager().ClearTimer(DormancyTimerHandle);
+	SetNetDormancy(DORM_Awake);
+	NewState.StartedAt = GetServerTime();
+	RockState = NewState;
+	ApplyState();
+	ForceNetUpdate();
+	if (IsReusableTerrain() && !bEndingPlay)
+	{
+		// 공통 함정의 상태 변경까지 끝난 뒤 안정 상태를 휴면시킨다.
+		GetWorldTimerManager().SetTimer(DormancyTimerHandle, this, &ThisClass::SleepIfStable, 0.25f, false);
+	}
+}
+
+void AWHFallingRock::SleepIfStable()
+{
+	if (HasAuthority() && !bEndingPlay && IsReusableTerrain()
+		&& (RockState.State == EWHRockfallStateType::Inactive || RockState.State == EWHRockfallStateType::Solid
+			|| RockState.State == EWHRockfallStateType::Broken))
+	{
+		SetNetDormancy(DORM_DormantAll);
+	}
+}
+
+bool AWHFallingRock::BreakRock(FVector Direction)
+{
+	if (!HasAuthority() || bEndingPlay || IsActorBeingDestroyed() || !IsReusableTerrain()
+		|| !bCyclesEnabled || !IsOwningRoomActive() || RockState.State != EWHRockfallStateType::Solid)
+	{
+		return false;
+	}
+	FWHRockfallStateStruct Next = RockState;
+	Next.State = EWHRockfallStateType::Broken;
+	Next.bHasGroundMark = true;
+	Next.BreakGeneration = Next.Generation;
+	Next.BrokenAt = GetServerTime();
+	Next.BreakDirection = Direction.IsNearlyZero() ? FVector::UpVector : Direction.GetSafeNormal();
+	CommitRockState(Next);
+	if (bCyclesEnabled && !bEndingPlay && !IsActorBeingDestroyed() && IsOwningRoomActive()
+		&& RockState.State == EWHRockfallStateType::Broken)
+	{
+		GetWorldTimerManager().SetTimer(RespawnTimerHandle, this, &ThisClass::BeginCycle,
+			FMath::Max(0.1f, RespawnDelay), false);
+	}
+	return true;
+}
+
+bool AWHFallingRock::NotifyAttackHit(AActor* Attacker, const FVector& HitLocation, const FVector& AttackDirection)
+{
+	(void)HitLocation;
+	return IsValid(Attacker) && AllowedBreakerClass && Attacker->IsA(AllowedBreakerClass)
+		&& BreakRock(AttackDirection);
+}
+
+void AWHFallingRock::OnRep_RockState()
+{
+	ApplyState();
+}
+
+void AWHFallingRock::ApplyState()
+{
+	const EWHRockfallStateType State = RockState.State;
+	const bool bFalling = State == EWHRockfallStateType::Falling;
+	const bool bLanded = State == EWHRockfallStateType::Landed || State == EWHRockfallStateType::Solid;
+	WarningMesh->SetVisibility(State == EWHRockfallStateType::Warning || bFalling);
+	RockMesh->SetVisibility(bFalling || bLanded);
+	GroundMarkMesh->SetVisibility(RockState.bHasGroundMark);
+	const bool bSolid = LandingMode == EWHRockfallLandingModeType::Terrain && State == EWHRockfallStateType::Solid;
+	TerrainBounds->SetCanEverAffectNavigation(false);
+	TerrainBounds->bDynamicObstacle = bNavigationObstacleOnly;
+	TerrainBounds->SetRelativeRotation(FRotator(0.0, RockState.VisualYaw, 0.0));
+	TerrainBounds->SetCollisionEnabled(bSolid ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+	TerrainBounds->SetCanEverAffectNavigation(bSolid && HasAuthority());
+	UpdateRockVisual();
+	SetActorTickEnabled(bFalling);
+	if (!bReceivedInitialState)
+	{
+		LastVisualizedBreakGeneration = RockState.BreakGeneration;
+		bReceivedInitialState = true;
+	}
+	else if (RockState.BreakGeneration > LastVisualizedBreakGeneration)
+	{
+		LastVisualizedBreakGeneration = RockState.BreakGeneration;
+		// 서버 시각 추정의 작은 오차 때문에 막 발생한 연출을 누락하지 않는다.
+		const double Age = FMath::Max(0.0, GetServerTime() - RockState.BrokenAt);
+		if (GetNetMode() != NM_DedicatedServer && RockState.bHasGroundMark && Age <= 1.0)
+		{
+			SpawnBreakDebris();
+			ReceiveRockBroken(RockState.BreakDirection);
+		}
+	}
+}
+
+void AWHFallingRock::SpawnBreakDebris()
+{
+	ClearBreakDebris();
+	if (GetNetMode() == NM_DedicatedServer || !RockMesh->GetStaticMesh()) return;
+	DebrisStartedAt = RockState.BrokenAt;
+	const FVector Extent = GetRockHalfExtent();
+	for (int32 Index = 0; Index < 8; ++Index)
+	{
+		UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
+		Piece->SetMobility(EComponentMobility::Movable);
+		Piece->SetStaticMesh(RockMesh->GetStaticMesh());
+		for (int32 MaterialIndex = 0; MaterialIndex < RockMesh->GetNumMaterials(); ++MaterialIndex)
+		{
+			Piece->SetMaterial(MaterialIndex, RockMesh->GetMaterial(MaterialIndex));
+		}
+		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Piece->SetCanEverAffectNavigation(false);
+		Piece->SetCastShadow(false);
+		Piece->SetupAttachment(EffectBounds);
+		Piece->RegisterComponent();
+		const FVector LocalOffset((Index & 1) ? Extent.X * 0.35 : -Extent.X * 0.35,
+			(Index & 2) ? Extent.Y * 0.35 : -Extent.Y * 0.35,
+			Extent.Z + ((Index & 4) ? Extent.Z * 0.35 : -Extent.Z * 0.35));
+		BreakDebris.Add(Piece);
+		DebrisStartPositions.Add(GetActorTransform().TransformPosition(LocalOffset));
+		DebrisVelocities.Add(RockState.BreakDirection * 300.0
+			+ FVector(FMath::FRandRange(-180.f, 180.f), FMath::FRandRange(-180.f, 180.f), FMath::FRandRange(180.f, 350.f)));
+	}
+	UpdateBreakDebris();
+	SetActorTickEnabled(!BreakDebris.IsEmpty() || RockState.State == EWHRockfallStateType::Falling);
+}
+
+void AWHFallingRock::UpdateBreakDebris()
+{
+	if (BreakDebris.IsEmpty()) return;
+	const double Age = FMath::Max(0.0, GetServerTime() - DebrisStartedAt);
+	constexpr double Lifetime = 1.2;
+	if (Age >= Lifetime)
+	{
+		ClearBreakDebris();
+		if (RockState.State != EWHRockfallStateType::Falling) SetActorTickEnabled(false);
+		return;
+	}
+	const double Size = 0.25 * (1.0 - Age / Lifetime);
+	for (int32 Index = 0; Index < BreakDebris.Num(); ++Index)
+	{
+		BreakDebris[Index]->SetWorldLocation(DebrisStartPositions[Index] + DebrisVelocities[Index] * Age
+			+ FVector(0.0, 0.0, -490.0 * Age * Age));
+		BreakDebris[Index]->SetWorldRotation(FRotator(Age * 140.0, Index * 45.0 + Age * 190.0, Age * 80.0));
+		BreakDebris[Index]->SetWorldScale3D(VisualScale * Size);
+	}
+}
+
+void AWHFallingRock::ClearBreakDebris()
+{
+	for (UStaticMeshComponent* Piece : BreakDebris)
+	{
+		if (IsValid(Piece)) Piece->DestroyComponent();
+	}
+	BreakDebris.Reset();
+	DebrisStartPositions.Reset();
+	DebrisVelocities.Reset();
+}
+
+void AWHFallingRock::ApplyImpactDamage()
+{
+	const FVector Extent = GetRockHalfExtent();
+	const FVector Center = TerrainBounds->GetComponentLocation();
+	FCollisionObjectQueryParams ObjectQuery;
+	ObjectQuery.AddObjectTypesToQuery(ECC_Pawn);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(WHRockfallImpact), false, this);
+	TArray<FOverlapResult> DetectedTargets;
+	GetWorld()->OverlapMultiByObjectType(DetectedTargets, Center, TerrainBounds->GetComponentQuat(), ObjectQuery,
+		FCollisionShape::MakeBox(Extent), Query);
+	TSet<AActor*> ProcessedTargets;
+	for (const FOverlapResult& Result : DetectedTargets)
+	{
+		if (bEndingPlay || IsActorBeingDestroyed() || !bAllowImpactDamage)
+		{
+			break;
+		}
+		AActor* Target = Result.GetActor();
+		if (IsValid(Target) && !ProcessedTargets.Contains(Target))
+		{
+			ProcessedTargets.Add(Target);
+			ApplyTrapEffect(Target);
+		}
+	}
+}
+
+void AWHFallingRock::LandRock()
+{
+	if (bEndingPlay || RockState.State != EWHRockfallStateType::Falling)
+	{
+		return;
+	}
+	FWHRockfallStateStruct Next = RockState;
+	Next.State = EWHRockfallStateType::Landed;
+	Next.bHasGroundMark = false;
+	CommitRockState(Next);
+	if (bAllowImpactDamage)
+	{
+		SetTrapPhase(EWHTrapPhase::Active);
+		if (bAllowImpactDamage)
+		{
+			ApplyImpactDamage();
+		}
+	}
+	if (bEndingPlay || IsActorBeingDestroyed())
+	{
+		return;
+	}
+	SetTrapPhase(EWHTrapPhase::Cooldown);
+	if (bEndingPlay || IsActorBeingDestroyed())
+	{
+		return;
+	}
+	if (LandingMode == EWHRockfallLandingModeType::DamageOnly)
+	{
+		SetLifeSpan(FMath::Max(0.1f, DamageOnlyLifetime));
+		return;
+	}
+	GetWorldTimerManager().SetTimer(TerrainTimerHandle, this, &ThisClass::TryEnableTerrainCollision, 0.1f, true);
+	TryEnableTerrainCollision();
+}
+
+void AWHFallingRock::TryEnableTerrainCollision()
+{
+	if (bEndingPlay || RockState.State != EWHRockfallStateType::Landed)
+	{
+		GetWorldTimerManager().ClearTimer(TerrainTimerHandle);
+		return;
+	}
+	const FVector Extent = GetRockHalfExtent();
+	const FVector Center = TerrainBounds->GetComponentLocation();
+	FCollisionObjectQueryParams ObjectQuery;
+	ObjectQuery.AddObjectTypesToQuery(ECC_Pawn);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(WHRockfallTerrain), false, this);
+	TArray<FOverlapResult> DetectedPawns;
+	GetWorld()->OverlapMultiByObjectType(DetectedPawns, Center, TerrainBounds->GetComponentQuat(), ObjectQuery,
+		FCollisionShape::MakeBox(Extent), Query);
+	if (!DetectedPawns.IsEmpty())
+	{
+		return;
+	}
+	GetWorldTimerManager().ClearTimer(TerrainTimerHandle);
+	ChangeRockState(EWHRockfallStateType::Solid);
+}
