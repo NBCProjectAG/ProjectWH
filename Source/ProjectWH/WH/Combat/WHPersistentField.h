@@ -40,6 +40,9 @@ protected:
 
 	void TickDamage();
 
+	/** Server: every damage tick, before the targets inside are damaged (even when nobody is inside). */
+	virtual void OnServerDamageTick() {}
+
 	/** Server: called for each hostile target inside the field on every damage tick, after its damage. */
 	virtual void OnServerTickTarget(AActor* Target) {}
 

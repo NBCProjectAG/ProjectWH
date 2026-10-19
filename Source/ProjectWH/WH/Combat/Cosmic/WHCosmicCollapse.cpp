@@ -6,6 +6,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "WH/Combat/WHCombatStatics.h"
+#include "WH/Combat/WHCombatSettings.h"
 
 AWHCosmicCollapse::AWHCosmicCollapse()
 {
@@ -140,7 +141,8 @@ void AWHCosmicCollapse::EndCollapse()
 	if (FWHCosmicStatics::GetResonance(GetInstigator()) == EWHCosmicFateType::Supernova)
 	{
 		TArray<AActor*> Nearby;
-		FWHCosmicStatics::GatherEnemiesInRadius(GetInstigator(), GetWorld(), GetActorLocation(), ExplosionRadius * RadiusScale, Nearby);
+		FWHCosmicStatics::GatherEnemiesInRadius(GetInstigator(), GetWorld(), GetActorLocation(),
+			(ExplosionLevel > 0 ? GetDefault<UWHCombatSettings>()->GetExplosionRadius(ExplosionLevel) : ExplosionRadius) * RadiusScale, Nearby);
 		for (AActor* Actor : Nearby)
 		{
 			FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,

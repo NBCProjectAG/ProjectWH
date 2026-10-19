@@ -134,6 +134,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (EditCondition = "bBurstOnEnd"))
 	float BurstRadius = 300.0f;
 
+	/** 폭발 범위 단계 1~10 (프로젝트 설정 WH Combat → Size Levels). 0 = BurstRadius 그대로 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (EditCondition = "bBurstOnEnd", ClampMin = "0", ClampMax = "10"))
+	int32 BurstExplosionLevel = 0;
+
 	/** Enemies inside the burst holding at least this much mass collapse on the spot. */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (EditCondition = "bBurstOnEnd"))
 	int32 BurstCollapseMinMass = 3;

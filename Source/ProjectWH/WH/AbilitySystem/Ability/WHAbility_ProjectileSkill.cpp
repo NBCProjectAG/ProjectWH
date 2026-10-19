@@ -86,13 +86,40 @@ void UWHAbility_ProjectileSkill::OnLaunchProjectileEvent(FGameplayEventData Payl
 void UWHAbility_ProjectileSkill::OnNoMontageWindupFinished()
 {
 	SpawnSkillProjectiles();
+	if (HoldAfterLaunchSeconds > 0.0f)
+	{
+		UAbilityTask_WaitDelay* HoldTask = UAbilityTask_WaitDelay::WaitDelay(this, HoldAfterLaunchSeconds);
+		HoldTask->OnFinish.AddDynamic(this, &UWHAbility_ProjectileSkill::EndAfterHold);
+		HoldTask->ReadyForActivation();
+		return;
+	}
+	EndAfterHold();
+}
+
+void UWHAbility_ProjectileSkill::EndAfterHold()
+{
 	// Not replicated: the server starts a little later, and a replicated end from the client would
 	// cut the server's own windup short before it spawns the projectile. Each side ends itself.
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, false, false);
 }
 
+void UWHAbility_ProjectileSkill::OnMontageCompleted()
+{
+	const float Remaining = LaunchTime + HoldAfterLaunchSeconds - GetWorld()->GetTimeSeconds();
+	if (HoldAfterLaunchSeconds > 0.0f && Remaining > 0.0f)
+	{
+		UAbilityTask_WaitDelay* HoldTask = UAbilityTask_WaitDelay::WaitDelay(this, Remaining);
+		HoldTask->OnFinish.AddDynamic(this, &UWHAbility_ProjectileSkill::EndAfterHold);
+		HoldTask->ReadyForActivation();
+		return;
+	}
+	Super::OnMontageCompleted();
+}
+
 void UWHAbility_ProjectileSkill::SpawnSkillProjectiles()
 {
+	LaunchTime = GetWorld()->GetTimeSeconds();
+
 	if (!ProjectileClass)
 	{
 		return;

@@ -77,7 +77,7 @@ void AWHCosmicPulsarBolt::Multicast_ShowBeam_Implementation(FVector Start, FRota
 	}
 
 	// Spawned inactive so the length is in place before the first frame
-	if (UNiagaraComponent* Beam = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, BeamVFX, Start, Direction, FVector(1.0f), true, false))
+	if (UNiagaraComponent* Beam = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, BeamVFX, Start, Direction, FVector(1.0f, BeamVFXWidthScale, BeamVFXWidthScale), true, false))
 	{
 		Beam->SetVariableFloat(BeamLengthParameter, Length);
 		Beam->Activate();

@@ -122,6 +122,8 @@ void AWHPersistentField::TickDamage()
 		return;
 	}
 
+	OnServerDamageTick();
+
 	TArray<AActor*> OverlappingActors;
 	CollisionComponent->GetOverlappingActors(OverlappingActors, APawn::StaticClass());
 

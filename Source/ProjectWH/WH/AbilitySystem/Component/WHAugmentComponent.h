@@ -107,6 +107,9 @@ public:
 	/** 조합 증강으로 SkillTag 칸에 들어간 어빌리티. 바뀐 적 없으면 nullptr (캐릭터 기본 스킬 그대로) */
 	TSubclassOf<UWHGameplayAbility> GetSlotAbility(FGameplayTag SkillTag) const;
 
+	/** 서버: 고른 강화 증강들이 이 투사체 클래스에 주는 변화의 합 */
+	FWHProjectileModifierStruct GetProjectileModifier(const UClass* ProjectileClass) const;
+
 	/** Server: whether NodeID has been applied this run. */
 	bool HasAppliedNode(FName NodeID) const { return AppliedNodeIDs.Contains(NodeID); }
 

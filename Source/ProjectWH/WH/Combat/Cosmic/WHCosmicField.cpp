@@ -9,6 +9,7 @@
 #include "NiagaraSystem.h"
 #include "Net/UnrealNetwork.h"
 #include "WH/Combat/WHCombatStatics.h"
+#include "WH/Combat/WHCombatSettings.h"
 
 AWHCosmicField::AWHCosmicField()
 {
@@ -337,7 +338,8 @@ void AWHCosmicField::OnFieldEnded()
 	}
 
 	TArray<AActor*> Inside;
-	FWHCosmicStatics::GatherEnemiesInRadius(GetInstigator(), GetWorld(), GetActorLocation(), BurstRadius, Inside);
+	FWHCosmicStatics::GatherEnemiesInRadius(GetInstigator(), GetWorld(), GetActorLocation(),
+		BurstExplosionLevel > 0 ? GetDefault<UWHCombatSettings>()->GetExplosionRadius(BurstExplosionLevel) : BurstRadius, Inside);
 	for (AActor* Actor : Inside)
 	{
 		FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,

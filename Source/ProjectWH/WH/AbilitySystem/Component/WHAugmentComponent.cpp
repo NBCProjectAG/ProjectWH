@@ -453,6 +453,34 @@ TSubclassOf<UWHGameplayAbility> UWHAugmentComponent::GetSlotAbility(FGameplayTag
 	return Entry ? Entry->AbilityClass : nullptr;
 }
 
+FWHProjectileModifierStruct UWHAugmentComponent::GetProjectileModifier(const UClass* ProjectileClass) const
+{
+	FWHProjectileModifierStruct Total;
+	if (!ProjectileClass)
+	{
+		return Total;
+	}
+
+	for (const FName& NodeID : AppliedNodeIDs)
+	{
+		const FWHAugmentNodeRow* Row = FindRow(NodeID);
+		if (!Row)
+		{
+			continue;
+		}
+		for (const FWHProjectileModifierStruct& Modifier : Row->ProjectileModifiers)
+		{
+			// 생긴 투사체의 클래스는 이미 로드돼 있으니 Get()으로 충분하다 (아직 안 생긴 클래스면 해당 없음)
+			const UClass* Target = Modifier.TargetClass.Get();
+			if (Target && ProjectileClass->IsChildOf(Target))
+			{
+				Total += Modifier;
+			}
+		}
+	}
+	return Total;
+}
+
 void UWHAugmentComponent::SwapSlotAbility(FGameplayTag SkillTag, TSubclassOf<UWHGameplayAbility> NewClass)
 {
 	if (!CachedASC || !SkillTag.IsValid() || !NewClass)

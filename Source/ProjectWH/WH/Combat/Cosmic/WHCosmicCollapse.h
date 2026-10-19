@@ -62,6 +62,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
 	float ExplosionRadius = 450.0f;
 
+	/** 폭발 범위 단계 1~10 (프로젝트 설정 WH Combat → Size Levels). 0 = ExplosionRadius 그대로 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0", ClampMax = "10"))
+	int32 ExplosionLevel = 0;
+
 	/** BlackHole resonance: collapses closer than this merge into one. */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
 	float MergeRadius = 500.0f;

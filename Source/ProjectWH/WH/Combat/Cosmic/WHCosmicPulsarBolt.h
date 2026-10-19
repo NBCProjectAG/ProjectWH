@@ -35,6 +35,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
 	FName BeamLengthParameter = TEXT("Beam End");
 
+	/** Beam VFX thickness (local Y/Z scale; length stays BeamRange). */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0.01"))
+	float BeamVFXWidthScale = 1.0f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
 	int32 NumShots = 3;
 

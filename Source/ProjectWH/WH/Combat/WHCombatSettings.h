@@ -37,4 +37,27 @@ public:
 	/** ShakeClass를 처음 쓸 때 로드해 붙들어 둔다 (GC가 내리지 않게) */
 	UPROPERTY(Transient)
 	TSubclassOf<UCameraShakeBase> LoadedShakeClass;
+
+	/**
+	 * 투사체 크기 1~10단계: 보이는 지름 (cm). [0] = 1단계. 투사체 BP는 "몇 단계"만 고르고,
+	 * 이펙트가 원래 몇 cm로 보이는지(VFXNativeDiameter)만 적어 두면 이 크기에 맞게 키우거나 줄인다. 강화는 단계를 올린다
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Size Levels", EditFixedSize)
+	TArray<float> ProjectileDiameters = { 30.f, 40.f, 60.f, 80.f, 110.f, 160.f, 220.f, 320.f, 450.f, 620.f };
+
+	/** 폭발 범위 1~10단계: 반지름 (cm). [0] = 1단계 */
+	UPROPERTY(Config, EditAnywhere, Category = "Size Levels", EditFixedSize)
+	TArray<float> ExplosionRadii = { 100.f, 150.f, 200.f, 250.f, 300.f, 400.f, 500.f, 650.f, 800.f, 1000.f };
+
+	/** 단계(1~10, 넘으면 끝 값)의 지름. 0 이하면 0 */
+	float GetProjectileDiameter(int32 Level) const { return GetLevelValue(ProjectileDiameters, Level); }
+
+	/** 단계(1~10, 넘으면 끝 값)의 반지름. 0 이하면 0 */
+	float GetExplosionRadius(int32 Level) const { return GetLevelValue(ExplosionRadii, Level); }
+
+private:
+	static float GetLevelValue(const TArray<float>& Values, int32 Level)
+	{
+		return Level > 0 && Values.Num() > 0 ? Values[FMath::Min(Level, Values.Num()) - 1] : 0.f;
+	}
 };

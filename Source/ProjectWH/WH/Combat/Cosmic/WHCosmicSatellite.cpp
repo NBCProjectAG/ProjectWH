@@ -121,6 +121,6 @@ void AWHCosmicSatellite::Multicast_Impact_Implementation(FVector Location)
 {
 	if (GetNetMode() != NM_DedicatedServer && ImpactVFX)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactVFX, Location);
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactVFX, Location, FRotator::ZeroRotator, FVector(ImpactVFXScale));
 	}
 }
