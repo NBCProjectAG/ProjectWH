@@ -115,3 +115,33 @@ void FWHCombatStatics::PlayCameraShake(const UObject* WorldContext, int32 Level,
 		}
 	}
 }
+
+bool FWHCombatStatics::ApplyStagger(AActor* Instigator, UAbilitySystemComponent* TargetASC, float Duration, int32 ImpulseLevel)
+{
+	UWHCombatSettings* Settings = GetMutableDefault<UWHCombatSettings>();
+	if (!TargetASC || Duration <= 0.0f || !Settings->StaggerDurationTag.IsValid())
+	{
+		return false;
+	}
+	if (!Settings->LoadedStaggerEffect)
+	{
+		Settings->LoadedStaggerEffect = Settings->StaggerEffect.LoadSynchronous();
+	}
+	if (!Settings->LoadedStaggerEffect)
+	{
+		return false;
+	}
+
+	FGameplayEffectContextHandle Context = TargetASC->MakeEffectContext();
+	Context.AddInstigator(Instigator, Instigator);
+	// GE 레벨 = 휘청임 세기 단계 (경직 GA가 읽는다)
+	const FGameplayEffectSpecHandle Spec = TargetASC->MakeOutgoingSpec(Settings->LoadedStaggerEffect, FMath::Max(0, ImpulseLevel), Context);
+	if (!Spec.IsValid())
+	{
+		return false;
+	}
+
+	Spec.Data->SetSetByCallerMagnitude(Settings->StaggerDurationTag, Duration);
+	TargetASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+	return true;
+}

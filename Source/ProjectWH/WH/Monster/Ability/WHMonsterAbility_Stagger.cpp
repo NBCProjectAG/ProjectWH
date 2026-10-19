@@ -1,0 +1,127 @@
+#include "WHMonsterAbility_Stagger.h"
+#include "AbilitySystemComponent.h"
+#include "AIController.h"
+#include "BrainComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "WH/Combat/WHCombatSettings.h"
+#include "WH/Monster/WHMonsterCharacterBase.h"
+#include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
+
+UWHMonsterAbility_Stagger::UWHMonsterAbility_Stagger()
+{
+	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
+	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
+
+	// 태그가 붙으면 발동, 빠지면 취소
+	FAbilityTriggerData Trigger;
+	Trigger.TriggerTag = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Staggered"));
+	Trigger.TriggerSource = EGameplayAbilityTriggerSource::OwnedTagPresent;
+	AbilityTriggers.Add(Trigger);
+}
+
+void UWHMonsterAbility_Stagger::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
+
+	AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+
+	// 사망·넉백 등 다른 반응 중이면 반응 없이 태그만 남긴다 (태그가 새 공격은 막는다)
+	if (!Monster || !ASC || Monster->IsDead()
+		|| ASC->HasAnyMatchingGameplayTags(Monster->GetHealthStaggerBlockedTags())
+		|| !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, false, true);
+		return;
+	}
+
+	Monster->StopBlocking();
+
+	if (AAIController* AI = Cast<AAIController>(Monster->GetController()))
+	{
+		UBrainComponent* Brain = AI->GetBrainComponent();
+
+		// 실행 중이던 AI만 나중에 재시작
+		if (Brain && Brain->IsRunning())
+		{
+			StoppedBrain = Brain;
+			Brain->StopLogic(TEXT("Stagger"));
+		}
+
+		AI->StopMovement();
+	}
+
+	// BT 밖에서 실행된 근접 공격도 취소
+	if (const FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecFromClass(Monster->GetMeleeAbilityClass()))
+	{
+		if (Spec->IsActive())
+		{
+			ASC->CancelAbilityHandle(Spec->Handle);
+		}
+	}
+
+	if (UCharacterMovementComponent* Movement = Monster->GetCharacterMovement())
+	{
+		Movement->StopMovementImmediately();
+	}
+
+	// 반응 길이·세기 = 남은 시간이 가장 긴 경직 GE의 시간과 레벨(세기 단계, 0 = 몬스터 기본값)
+	float Duration = 0.0f;
+	int32 ImpulseLevel = 0;
+	const FGameplayEffectQuery Query = FGameplayEffectQuery::MakeQuery_MatchAnyOwningTags(
+		FGameplayTagContainer(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Staggered"))));
+	const float WorldTime = Monster->GetWorld()->GetTimeSeconds();
+	for (const FActiveGameplayEffectHandle& EffectHandle : ASC->GetActiveEffects(Query))
+	{
+		const FActiveGameplayEffect* Effect = ASC->GetActiveGameplayEffect(EffectHandle);
+		if (Effect && Effect->GetTimeRemaining(WorldTime) > Duration)
+		{
+			Duration = Effect->GetTimeRemaining(WorldTime);
+			ImpulseLevel = FMath::RoundToInt(Effect->Spec.GetLevel());
+		}
+	}
+
+	const float ImpulseStrength = ImpulseLevel > 0
+		? GetDefault<UWHCombatSettings>()->GetStaggerImpulse(ImpulseLevel)
+		: -1.0f;
+	Monster->SetStaggerVisual(true, Duration, ImpulseStrength);
+	bReacting = true;
+
+	UE_LOG(LogTemp, Log, TEXT("[MonsterStagger] %s started: %.2f seconds, level %d"), *GetNameSafe(Monster), Duration, ImpulseLevel);
+}
+
+void UWHMonsterAbility_Stagger::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	UBrainComponent* Brain = StoppedBrain.Get();
+	StoppedBrain.Reset();
+	const bool bWasReacting = bReacting;
+	bReacting = false;
+
+	if (bWasReacting && Monster && !Monster->IsActorBeingDestroyed())
+	{
+		Monster->SetStaggerVisual(false, 0.0f);
+
+		// 같은 AI를 계속 쓰고, 죽지 않았고, 다른 반응(넉백 등)이 AI를 잡고 있지 않을 때만 복귀
+		const UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+		const AAIController* AI = Cast<AAIController>(Monster->GetController());
+		if (!Monster->IsDead() && IsValid(Brain) && AI && AI->GetBrainComponent() == Brain
+			&& !(ASC && ASC->HasAnyMatchingGameplayTags(Monster->GetHealthStaggerBlockedTags())))
+		{
+			Brain->RestartLogic();
+		}
+
+		UE_LOG(LogTemp, Log, TEXT("[MonsterStagger] %s ended"), *GetNameSafe(Monster));
+	}
+
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}

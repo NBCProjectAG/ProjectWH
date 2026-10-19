@@ -2,6 +2,7 @@
 #include "WHCosmicCollapse.h"
 #include "WHCosmicSettings.h"
 #include "WHCosmicStatics.h"
+#include "AbilitySystemGlobals.h"
 #include "AIController.h"
 #include "Components/SphereComponent.h"
 #include "GameFramework/Character.h"
@@ -64,17 +65,16 @@ void AWHCosmicComboField::OnServerTickTarget(AActor* Target)
 {
 	FWHCosmicStatics::AddMass(GetInstigator(), Target, MassPerTick, CollapseClass, DamageEffectClass, SourceAbilityTags, false);
 
+	if (StaggerSeconds > 0.0f)
+	{
+		FWHCombatStatics::ApplyStagger(GetInstigator(), UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target), StaggerSeconds, StaggerImpulseLevel);
+	}
+
 	ACharacter* Character = Cast<ACharacter>(Target);
 	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
 	if (!Movement || !FWHCosmicStatics::CanBePulled(Target))
 	{
 		return;
-	}
-
-	if (PushSpeed > 0.0f)
-	{
-		const FVector Out = (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-		Character->LaunchCharacter(Out * PushSpeed + FVector(0.0f, 0.0f, PushSpeed * 0.3f), true, true);
 	}
 
 	// 처음 닿은 적만 묶는다 (AI 이동을 멈추고 이동 모드를 꺼 둔다)

@@ -10,7 +10,7 @@ class UNiagaraSystem;
 /**
  * AWHCosmicComboField — 코스믹 조합 스킬2 칸 장판. 조합마다 이 클래스의 BP 하나 (옵션 조합):
  * - b 수정 감옥: TickVFXRingCount(테두리에 솟는 수정) + RootSeconds(처음 닿을 때 묶음), 3틱
- * - f 은하 맥동: TickVFX(중심 고리 충격파) + PushSpeed(밖으로 밀기), 5틱
+ * - f 은하 맥동: TickVFX(중심 고리 충격파) + StaggerSeconds(맥동마다 짧은 경직), 5틱
  * - d 사건의 지평선: VFXComponent(블랙홀) + PullSpeed + 끝날 때 EndVFX·EndCollapseMinMass 붕괴
  * 틱마다 안의 적에게 피해(기본 장판) + MassPerTick 별가루. 별가루로는 붕괴시키지 않는다 (붕괴는 끝 붕괴만).
  */
@@ -35,9 +35,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0.0", Units = "s"))
 	float RootSeconds = 0.0f;
 
-	/** > 0: 틱마다 안의 적을 중심 반대쪽으로 이 속도(cm/s)로 튕긴다 */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0.0"))
-	float PushSpeed = 0.0f;
+	/** > 0: 틱마다 안의 적을 이 시간(초) 동안 경직시킨다 (하던 행동을 끊고 그 자리에 멈춤) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0.0", Units = "s"))
+	float StaggerSeconds = 0.0f;
+
+	/** 경직 휘청임 세기 단계 (1~4, WH Combat 설정의 표). 0 = 몬스터 기본값 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0", ClampMax = "4"))
+	int32 StaggerImpulseLevel = 0;
 
 	/** > 0: 장판이 살아 있는 동안 안의 적을 중심으로 이 속도(cm/s)로 끌어당긴다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0.0"))

@@ -46,4 +46,10 @@ public:
 	 * 0 이하 = 안 흔듦. 데디 서버는 아무것도 안 한다.
 	 */
 	static void PlayCameraShake(const UObject* WorldContext, int32 Level, const FVector& Epicenter);
+
+	/**
+	 * 서버에서 호출: TargetASC에 Duration초 경직 GE(UWHCombatSettings)를 붙인다. 반응은 맞는 쪽 경직 GA가 맡는다.
+	 * ImpulseLevel = 휘청임 세기 단계 (1~4, 0 = 몬스터 기본값). 설정이 비었거나 Duration <= 0이면 false.
+	 */
+	static bool ApplyStagger(AActor* Instigator, UAbilitySystemComponent* TargetASC, float Duration, int32 ImpulseLevel = 0);
 };

@@ -8,6 +8,8 @@
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/AbilitySystem/Ability/WHAbility_BasicAttack.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
+#include "WH/Monster/Ability/WHMonsterAbility_Stagger.h"
+#include "WH/Combat/WHCombatStatics.h"
 #include "WH/Monster/AI/WHMonsterAIController.h"
 #include "WH/Interaction/WHLootComponent.h"
 #include "WH/Core/Message/WHMessageTags.h"
@@ -42,6 +44,8 @@ AWHMonsterCharacterBase::AWHMonsterCharacterBase()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	bReplicates = true;
+
+	StaggerAbilityClass = UWHMonsterAbility_Stagger::StaticClass();
 	
 	// 컨트롤러 회전을 몸에 즉시 적용하지 않음
 	bUseControllerRotationPitch = false;
@@ -275,8 +279,13 @@ void AWHMonsterCharacterBase::HandleDeath()
 	bIsDead = true;
 	StopBlocking();
 	
-	// 사망 시 AI를 재시작하지 않고 경직 정리
-	CancelHealthStagger(false);
+	// 사망 시 경직 정리 (경직 GA는 죽은 몬스터의 AI를 다시 켜지 않음)
+	if (AbilitySystemComponent)
+	{
+		AbilitySystemComponent->RemoveActiveEffectsWithGrantedTags(
+			FGameplayTagContainer(FGameplayTag::RequestGameplayTag(
+				TEXT("State.Debuff.Staggered"))));
+	}
 	
 	// 사망 시 AI 판단과 이동 요청 중단
 	if (AAIController* AIController =
@@ -390,8 +399,6 @@ void AWHMonsterCharacterBase::OnRep_IsDead()
 void AWHMonsterCharacterBase::EndPlay(
 	const EEndPlayReason::Type EndPlayReason)
 {
-	CancelHealthStagger(false);
-	
 	// 부분 피격 반응을 정리하고 사망 래그돌로 전환
 	bStaggerVisualActive = false;
 	
@@ -667,30 +674,37 @@ void AWHMonsterCharacterBase::StopPhysicalHitReaction()
 void AWHMonsterCharacterBase::GiveMonsterAbilities()
 {
 	// 능력 부여는 서버에서만 처리
-	if (!HasAuthority() || !AbilitySystemComponent || !MeleeAbilityClass)
+	if (!HasAuthority() || !AbilitySystemComponent)
 	{
 		return;
 	}
 
-	// 같은 능력의 중복 부여 방지
-	if (AbilitySystemComponent->FindAbilitySpecFromClass(MeleeAbilityClass))
+	const TSubclassOf<UGameplayAbility> AbilityClasses[] =
+		{ MeleeAbilityClass, StaggerAbilityClass };
+
+	for (const TSubclassOf<UGameplayAbility>& AbilityClass : AbilityClasses)
 	{
-		return;
+		// 같은 능력의 중복 부여 방지
+		if (!AbilityClass
+			|| AbilitySystemComponent->FindAbilitySpecFromClass(AbilityClass))
+		{
+			continue;
+		}
+
+		const FGameplayAbilitySpecHandle AbilityHandle =
+			AbilitySystemComponent->GiveAbility(
+				FGameplayAbilitySpec(
+					AbilityClass,
+					1,
+					INDEX_NONE,
+					this));
+
+		UE_LOG(LogTemp, Log,
+			TEXT("[MonsterAbility] %s granted %s: %s"),
+			*GetName(),
+			*GetNameSafe(AbilityClass.Get()),
+			AbilityHandle.IsValid() ? TEXT("true") : TEXT("false"));
 	}
-
-	const FGameplayAbilitySpecHandle AbilityHandle =
-		AbilitySystemComponent->GiveAbility(
-			FGameplayAbilitySpec(
-				MeleeAbilityClass,
-				1,
-				INDEX_NONE,
-				this));
-
-	UE_LOG(LogTemp, Log,
-		TEXT("[MonsterAbility] %s granted %s: %s"),
-		*GetName(),
-		*GetNameSafe(MeleeAbilityClass.Get()),
-		AbilityHandle.IsValid() ? TEXT("true") : TEXT("false"));
 }
 
 void AWHMonsterCharacterBase::HandleAllLooted(
@@ -754,7 +768,7 @@ bool AWHMonsterCharacterBase::CanStartHealthStagger() const
 {
 	// 서버에서 살아 있는 몬스터만 판정
 	if (!HasAuthority() || bIsDead
-		|| !bEnableHealthStagger || bIsStaggered
+		|| !bEnableHealthStagger
 		|| !AbilitySystemComponent)
 	{
 		return false;
@@ -815,169 +829,32 @@ bool AWHMonsterCharacterBase::TryHealthStagger(float NewHealth)
 		return false;
 	}
 
-	StartHealthStagger();
-	return true;
+	return FWHCombatStatics::ApplyStagger(
+		this, AbilitySystemComponent, StaggerDuration);
 }
 
-void AWHMonsterCharacterBase::StartHealthStagger()
+void AWHMonsterCharacterBase::SetStaggerVisual(bool bActive, float Duration, float ImpulseStrength)
 {
-	UWorld* World = GetWorld();
-
-	if (!World || !CanStartHealthStagger())
+	if (!bActive)
 	{
+		Multicast_SetHealthStaggerVisual(
+			false, NAME_None, FVector::ZeroVector, 0.f, 0.f);
 		return;
 	}
-	
-	StopBlocking();
-	bIsStaggered = true;
 
-	const FGameplayTag StaggerTag =
-		FGameplayTag::RequestGameplayTag(
-			TEXT("State.Debuff.Staggered"));
-
-	// 새 공격 실행 차단
-	AbilitySystemComponent->AddLooseGameplayTag(
-		StaggerTag, 1,
-		EGameplayTagReplicationState::TagAndCountToAll);
-
-	StaggerStoppedBrain.Reset();
-
-	if (AAIController* AI = Cast<AAIController>(GetController()))
-	{
-		if (UBrainComponent* Brain = AI->GetBrainComponent())
-		{
-			// 실행 중이던 AI만 나중에 재시작
-			if (Brain->IsRunning())
-			{
-				StaggerStoppedBrain = Brain;
-				Brain->StopLogic(TEXT("Health stagger"));
-			}
-		}
-
-		AI->StopMovement();
-	}
-
-	// BT 밖에서 실행된 근접 공격도 취소
-	if (MeleeAbilityClass)
-	{
-		if (FGameplayAbilitySpec* Spec =
-			AbilitySystemComponent->FindAbilitySpecFromClass(
-				MeleeAbilityClass))
-		{
-			const FGameplayAbilitySpecHandle Handle = Spec->Handle;
-
-			if (Spec->IsActive())
-			{
-				AbilitySystemComponent->CancelAbilityHandle(Handle);
-			}
-		}
-	}
-
-	if (UCharacterMovementComponent* Movement =
-		GetCharacterMovement())
-	{
-		Movement->StopMovementImmediately();
-	}
-
-	const float Duration = FMath::IsFinite(StaggerDuration)
-		? FMath::Max(0.1f, StaggerDuration)
-		: 0.7f;
-	
 	// 각 화면에서 강한 상체 반응 재생
 	Multicast_SetHealthStaggerVisual(
 		true,
 		BodyHitBoneName,
 		-GetActorForwardVector(),
-		StaggerImpulseStrength,
-		Duration);
-
-
-	World->GetTimerManager().SetTimer(
-		StaggerTimerHandle,
-		this,
-		&AWHMonsterCharacterBase::EndHealthStagger,
-		Duration,
-		false);
-
-	UE_LOG(LogTemp, Log,
-		TEXT("[MonsterStagger] %s started: %.2f seconds"),
-		*GetNameSafe(this),
-		Duration);
-}
-
-void AWHMonsterCharacterBase::EndHealthStagger()
-{
-	// 정상 종료 후 AI 복귀
-	CancelHealthStagger(true);
-}
-
-void AWHMonsterCharacterBase::CancelHealthStagger(bool bResumeAI)
-{
-	if (!HasAuthority())
-	{
-		return;
-	}
-
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(StaggerTimerHandle);
-	}
-
-	if (!bIsStaggered)
-	{
-		return;
-	}
-
-	bIsStaggered = false;
-	
-	// 다른 반응으로 넘어가기 전에 정리
-	Multicast_SetHealthStaggerVisual(
-		false,
-		NAME_None,
-		FVector::ZeroVector,
-		0.f,
-		0.f);
-
-	const FGameplayTag StaggerTag =
-		FGameplayTag::RequestGameplayTag(
-			TEXT("State.Debuff.Staggered"));
-
-	if (AbilitySystemComponent)
-	{
-		// 이 대경직에서 추가한 태그 수량만 제거
-		AbilitySystemComponent->RemoveLooseGameplayTag(
-			StaggerTag, 1,
-			EGameplayTagReplicationState::TagAndCountToAll);
-	}
-
-	UBrainComponent* Brain = StaggerStoppedBrain.Get();
-	StaggerStoppedBrain.Reset();
-
-	const bool bBlockedByOtherReaction =
-		AbilitySystemComponent
-		&& AbilitySystemComponent->HasAnyMatchingGameplayTags(
-			HealthStaggerBlockedTags);
-
-	AAIController* AI = Cast<AAIController>(GetController());
-
-	// 같은 AI를 계속 사용하는 경우에만 복귀
-	if (bResumeAI && !bIsDead && !bBlockedByOtherReaction
-		&& IsValid(Brain) && AI
-		&& AI->GetBrainComponent() == Brain)
-	{
-		Brain->RestartLogic();
-	}
-
-	UE_LOG(LogTemp, Log,
-		TEXT("[MonsterStagger] %s ended: ResumeRequested=%d"),
-		*GetNameSafe(this),
-		bResumeAI);
+		ImpulseStrength >= 0.f ? ImpulseStrength : StaggerImpulseStrength,
+		FMath::Max(0.1f, Duration));
 }
 
 bool AWHMonsterCharacterBase::CanPlaySmallHitReaction() const
 {
 	// 대경직 중에는 소경직 생략
-	if (bIsDead || bIsStaggered
+	if (bIsDead
 		|| bStaggerVisualActive || !AbilitySystemComponent)
 	{
 		return false;
@@ -1045,7 +922,7 @@ void AWHMonsterCharacterBase::Multicast_SetHealthStaggerVisual_Implementation(
 bool AWHMonsterCharacterBase::CanStartBlocking() const
 {
 	if (!HasAuthority() || !bCanBlock
-		|| bIsDead || bIsStaggered || !AbilitySystemComponent)
+		|| bIsDead || !AbilitySystemComponent)
 	{
 		return false;
 	}
