@@ -4,12 +4,13 @@
 #include "WH/Combat/WHPersistentField.h"
 #include "WHCosmicComboField.generated.h"
 
+class ACharacter;
 class AWHCosmicCollapse;
 class UNiagaraSystem;
 
 /**
  * AWHCosmicComboField — 코스믹 조합 스킬2 칸 장판. 조합마다 이 클래스의 BP 하나 (옵션 조합):
- * - b 수정 감옥: TickVFXRingCount(테두리에 솟는 수정) + RootSeconds(처음 닿을 때 묶음), 3틱
+ * - b 수정 감옥: bContainEnemies(안의 적은 못 나가고 밖의 적은 못 들어옴) + CollapseSpreadMass(안에서 붕괴 → 안의 적에게 별가루), 3틱
  * - f 은하 맥동: TickVFX(중심 고리 충격파) + StaggerSeconds(맥동마다 짧은 경직), 5틱
  * - d 사건의 지평선: VFXComponent(블랙홀) + PullSpeed + 끝날 때 EndVFX·EndCollapseMinMass 붕괴
  * 틱마다 안의 적에게 피해(기본 장판) + MassPerTick 별가루. 별가루로는 붕괴시키지 않는다 (붕괴는 끝 붕괴만).
@@ -18,6 +19,10 @@ UCLASS()
 class PROJECTWH_API AWHCosmicComboField : public AWHPersistentField
 {
 	GENERATED_BODY()
+
+public:
+	/** 서버: 붕괴가 Location에서 터졌다. 이 장판 안이면 CollapseSpreadMass를 안의 다른 적에게 퍼뜨린다 */
+	void OnCollapseInside(const AActor* CollapseInstigator, const FVector& Location, AActor* CollapsedTarget);
 
 protected:
 	virtual void BeginPlay() override;
@@ -38,9 +43,29 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0.0", Units = "s"))
 	float StaggerSeconds = 0.0f;
 
-	/** 경직 휘청임 세기 단계 (1~4, WH Combat 설정의 표). 0 = 몬스터 기본값 */
+	/** 경직 휘청임 세기 단계 (1~4, WH Combat 설정의 표). 0 = 몬스터 기본값. StaggerSeconds·bStunContained 경직에 쓴다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0", ClampMax = "4"))
 	int32 StaggerImpulseLevel = 0;
+
+	/** true: 장판이 켜진 순간 안에 있던 적은 못 나가고, 밖의 적은 못 들어온다 (테두리 = 보이지 않는 벽) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
+	bool bContainEnemies = false;
+
+	/** true: 갇힌 적은 장판이 끝날 때까지 경직 + 제자리 묶임 (공격·방어·이동 전부 못 함). 휘청임 세기는 StaggerImpulseLevel */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (EditCondition = "bContainEnemies"))
+	bool bStunContained = false;
+
+	/** 가두기 벽 두께(cm). 몸(캡슐) 반지름에 더해 벽에서 이만큼 떨어뜨린다 — 캡슐 밖으로 나온 얼굴·팔이 벽을 뚫고 보이지 않게 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0.0", Units = "cm", EditCondition = "bContainEnemies"))
+	float ContainWallPadding = 0.0f;
+
+	/** 벽 쪽 적을 제자리로 밀어내는 속도(cm/s). 한 번에 옮기면 툭 튀어서 이 속도로 나눠 민다. 적 이동 속도보다 커야 벽을 못 뚫는다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "1.0", Units = "CentimetersPerSecond", EditCondition = "bContainEnemies"))
+	float ContainPushSpeed = 800.0f;
+
+	/** > 0: 이 장판 안에서 붕괴가 터지면 안의 다른 적에게 별가루를 이만큼 준다 (다 찬 적은 연달아 붕괴) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0"))
+	int32 CollapseSpreadMass = 0;
 
 	/** > 0: 장판이 살아 있는 동안 안의 적을 중심으로 이 속도(cm/s)로 끌어당긴다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0.0"))
@@ -89,8 +114,16 @@ private:
 	FTimerHandle TickVFXTimerHandle;
 
 	void TickPull();
+	void TickContain();
+	static void RootInPlace(ACharacter* Character);
 	float GetFieldRadius() const;
 
 	TSet<TWeakObjectPtr<AActor>> RootedActors;
 	FTimerHandle PullTimerHandle;
+
+	/** 장판이 켜진 순간 안에 있던 적 (갇힌 적) */
+	TSet<TWeakObjectPtr<AActor>> ContainedActors;
+	bool bContainStarted = false;
+	bool bFieldEnded = false;
+	FTimerHandle ContainTimerHandle;
 };
