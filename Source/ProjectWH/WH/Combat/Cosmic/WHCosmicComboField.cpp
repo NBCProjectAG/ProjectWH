@@ -7,12 +7,31 @@
 #include "Components/SphereComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "WH/Combat/WHCombatStatics.h"
 
 void AWHCosmicComboField::BeginPlay()
 {
+	// 대기 VFX가 켜지기 전에 방향을 잡는다. 장판이 시전자 발밑이면 시전자가 보는 방향
+	if (bFaceWindupVFXFromInstigator && WindupVFXComponent)
+	{
+		if (const APawn* Caster = GetInstigator())
+		{
+			const FVector ToField = (GetActorLocation() - Caster->GetActorLocation()).GetSafeNormal2D();
+			const float Yaw = ToField.IsNearlyZero() ? Caster->GetActorRotation().Yaw : ToField.Rotation().Yaw;
+			WindupVFXComponent->SetWorldRotation(FRotator(0.0f, Yaw, 0.0f));
+		}
+	}
+
 	Super::BeginPlay();
+
+	if (GetNetMode() != NM_DedicatedServer && (TickVFX || TickShakeLevel > 0))
+	{
+		// 서버 피해 틱과 같은 일정: 대기가 있으면 대기 끝에 첫 틱, 없으면 TickInterval 뒤
+		GetWorldTimerManager().SetTimer(TickVFXTimerHandle, this, &AWHCosmicComboField::PlayTickVFX, TickInterval, true,
+			ActivationDelay > 0.0f ? ActivationDelay : TickInterval);
+	}
 
 	if (HasAuthority() && PullSpeed > 0.0f)
 	{
@@ -25,18 +44,8 @@ float AWHCosmicComboField::GetFieldRadius() const
 	return CollisionComponent->GetScaledSphereRadius();
 }
 
-void AWHCosmicComboField::OnServerDamageTick()
+void AWHCosmicComboField::PlayTickVFX()
 {
-	Multicast_TickVFX();
-}
-
-void AWHCosmicComboField::Multicast_TickVFX_Implementation()
-{
-	if (GetNetMode() == NM_DedicatedServer)
-	{
-		return;
-	}
-
 	FWHCombatStatics::PlayCameraShake(this, TickShakeLevel, GetActorLocation());
 	if (!TickVFX)
 	{
@@ -114,6 +123,7 @@ void AWHCosmicComboField::TickPull()
 void AWHCosmicComboField::OnFieldEnded()
 {
 	GetWorldTimerManager().ClearTimer(PullTimerHandle);
+	GetWorldTimerManager().ClearTimer(TickVFXTimerHandle);
 
 	if (GetNetMode() != NM_DedicatedServer)
 	{

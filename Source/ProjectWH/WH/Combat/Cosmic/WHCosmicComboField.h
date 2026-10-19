@@ -21,7 +21,6 @@ class PROJECTWH_API AWHCosmicComboField : public AWHPersistentField
 
 protected:
 	virtual void BeginPlay() override;
-	virtual void OnServerDamageTick() override;
 	virtual void OnServerTickTarget(AActor* Target) override;
 	virtual void OnFieldEnded() override;
 
@@ -61,6 +60,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|VFX", meta = (ClampMin = "0.0"))
 	float TickVFXRingRadiusScale = 1.0f;
 
+	/** true: 대기 VFX(구)를 시전자 → 장판 방향으로 돌려 놓는다. 기울인 메시(띠)가 시전자 쪽으로 기울어 보이게 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|VFX")
+	bool bFaceWindupVFXFromInstigator = false;
+
 	/** 틱마다 화면 흔들림 단계 (0~5) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|VFX", meta = (ClampMin = "0", ClampMax = "5"))
 	int32 TickShakeLevel = 0;
@@ -80,8 +83,10 @@ protected:
 	int32 EndCollapseMinMass = 0;
 
 private:
-	UFUNCTION(NetMulticast, Unreliable)
-	void Multicast_TickVFX();
+	// 틱 연출은 서버 신호가 아니라 각 머신이 자기 타이머로 튼다. 클라이언트에서 장판(=WindupVFX 구)이 늦게 도착해도
+	// 구의 맥동 커브와 같은 시계로 돌아서 어긋나지 않는다. 피해는 그대로 서버 틱.
+	void PlayTickVFX();
+	FTimerHandle TickVFXTimerHandle;
 
 	void TickPull();
 	float GetFieldRadius() const;
