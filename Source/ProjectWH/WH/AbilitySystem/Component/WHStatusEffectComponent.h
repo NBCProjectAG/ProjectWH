@@ -7,12 +7,42 @@
 #include "WHStatusEffectComponent.generated.h"
 
 class UAbilitySystemComponent;
+class UGameplayEffect;
 class UTexture2D;
 class UWHRelicComponent;
 struct FActiveGameplayEffect;
 struct FGameplayEffectSpec;
 
-/** 체력바 위 아이콘 한 칸 */
+/** 서버가 복제하는 걸린 효과 하나: GE면 Effect, 착용 유물이면 RelicId. 아이콘은 안 담는다 (클라가 찾는다) */
+USTRUCT()
+struct FWHStatusEffectSourceStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TSubclassOf<UGameplayEffect> Effect;
+
+	UPROPERTY()
+	FName RelicId;
+
+	/** GE: 스택형이면 스택 수 (아니면 0). 유물: 남은 횟수 (무제한이면 0) */
+	UPROPERTY()
+	int32 StackCount = 0;
+
+	UPROPERTY()
+	float StartServerTime = 0.f;
+
+	UPROPERTY()
+	float Duration = 0.f;
+
+	bool operator==(const FWHStatusEffectSourceStruct& Other) const
+	{
+		return Effect == Other.Effect && RelicId == Other.RelicId && StackCount == Other.StackCount
+			&& StartServerTime == Other.StartServerTime && Duration == Other.Duration;
+	}
+};
+
+/** 체력바 위 아이콘 한 칸 (클라가 만든 표시용) */
 USTRUCT(BlueprintType)
 struct FWHStatusEffectStruct
 {
@@ -44,9 +74,10 @@ struct FWHStatusEffectStruct
 };
 
 /**
- * 몬스터·캐릭터에 붙어서 체력바 위 아이콘 목록을 모두에게 복제한다.
+ * 몬스터·캐릭터에 붙어서 체력바 위 아이콘 목록을 만든다.
  * 몬스터 ASC는 Minimal, 캐릭터는 Mixed라 GE 자체는 다른 클라이언트에 안 간다. 그래서 서버가
- * UWHStatusEffectUIData가 붙은 GE와 착용 유물만 골라 (아이콘, 스택, 시작 시각, 길이)로 줄여서 보낸다.
+ * 걸린 GE와 착용 유물을 (GE 클래스 또는 유물 ID, 스택, 시작 시각, 길이)로 줄여 모두에게 복제하고,
+ * 아이콘은 클라가 GE의 UWHStatusEffectUIData / 아이템 정의에서 찾는다 (UI 데이터는 서버에 안 불린다).
  * 스킬·아이템 코드는 이 컴포넌트를 몰라도 된다.
  */
 UCLASS(ClassGroup = (WH), meta = (BlueprintSpawnableComponent))
@@ -61,6 +92,9 @@ public:
 
 	/** 서버: 착용 유물도 아이콘으로 띄운다 (플레이어 캐릭터가 빙의될 때) */
 	void SetRelicSource(UWHRelicComponent* InRelics);
+
+	/** 클라: 아이콘을 다시 찾는다 (유물 아이콘에 필요한 PlayerState가 늦게 도착했을 때) */
+	void RefreshDisplay();
 
 	const TArray<FWHStatusEffectStruct>& GetStatusEffects() const { return StatusEffects; }
 
@@ -84,12 +118,13 @@ private:
 
 	void TrackEffect(FActiveGameplayEffectHandle Handle);
 	void Rebuild();
-	void BroadcastChanged();
 
 	UFUNCTION()
-	void OnRep_StatusEffects();
+	void OnRep_Sources();
 
-	UPROPERTY(ReplicatedUsing = OnRep_StatusEffects)
+	UPROPERTY(ReplicatedUsing = OnRep_Sources)
+	TArray<FWHStatusEffectSourceStruct> Sources;
+
 	TArray<FWHStatusEffectStruct> StatusEffects;
 
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
