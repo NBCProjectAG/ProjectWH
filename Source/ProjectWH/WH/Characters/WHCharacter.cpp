@@ -24,7 +24,10 @@
 #include "../AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "../AbilitySystem/Component/WHAugmentComponent.h"
 #include "../Combat/WHLockOnComponent.h"
+#include "../Combat/WHCombatSettings.h"
 #include "../Interaction/WHInteractionComponent.h"
+#include "../AbilitySystem/Component/WHStatusEffectComponent.h"
+#include "../Item/Components/WHRelicComponent.h"
 #include "../AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "../AbilitySystem/Ability/WHGameplayAbility.h"
 #include "../AbilitySystem/Ability/WHAbility_BasicAttack.h"
@@ -93,6 +96,7 @@ AWHCharacter::AWHCharacter(const FObjectInitializer& ObjectInitializer)
 	AugmentComponent = CreateDefaultSubobject<UWHAugmentComponent>(TEXT("AugmentComponent"));
 	LockOnComponent = CreateDefaultSubobject<UWHLockOnComponent>(TEXT("LockOnComponent"));
 	InteractionComponent = CreateDefaultSubobject<UWHInteractionComponent>(TEXT("InteractionComponent"));
+	StatusEffectComponent = CreateDefaultSubobject<UWHStatusEffectComponent>(TEXT("StatusEffectComponent"));
 
 	// Default team tag for hero characters
 	TeamTag = FGameplayTag::RequestGameplayTag(TEXT("Team.Player"), false);
@@ -108,6 +112,10 @@ void AWHCharacter::PossessedBy(AController* NewController)
 	Super::PossessedBy(NewController);
 	InitAbilityActorInfo();
 	GiveStartupAbilities();
+	if (const APlayerState* PS = GetPlayerState())
+	{
+		StatusEffectComponent->SetRelicSource(PS->FindComponentByClass<UWHRelicComponent>());
+	}
 
 	// 임시(스킬 작업 전까지): 원소 선택 없이 스킬을 쓰도록 화염으로 시작한다. 증강 컴포넌트 BeginPlay 뒤에 고른다
 	if (bAutoSelectFireElement && HasAuthority())
@@ -1744,6 +1752,16 @@ void AWHCharacter::OnDamageDodged()
 		return;
 	}
 	bDodgeRewarded = true;
+
+	// 퍼펙트 회피: 회피 GA가 이 이벤트를 받아 버프를 준다
+	const FGameplayTag DodgedEventTag = GetDefault<UWHCombatSettings>()->AttackDodgedEventTag;
+	if (AbilitySystemComponent && DodgedEventTag.IsValid())
+	{
+		FGameplayEventData Payload;
+		Payload.EventTag = DodgedEventTag;
+		Payload.Target = this;
+		AbilitySystemComponent->HandleGameplayEvent(DodgedEventTag, &Payload);
+	}
 
 	// 화면 전체 슬로우: 월드 시간 배율은 서버가 바꾸면 모든 클라이언트로 복제되어 이동 예측과 어긋나지 않는다
 	// (같은 방의 다른 플레이어 화면도 함께 느려진다)

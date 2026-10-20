@@ -65,6 +65,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Stagger", EditFixedSize)
 	TArray<float> StaggerImpulseLevels = { 600.f, 1000.f, 1500.f, 2000.f };
 
+	/** 회피 중에 피해를 막았을 때 캐릭터가 자기 ASC에 보내는 이벤트 (AWHCharacter::OnDamageDodged). 회피 GA가 받으면 퍼펙트 회피 */
+	UPROPERTY(Config, EditAnywhere, Category = "Dodge", meta = (Categories = "Event"))
+	FGameplayTag AttackDodgedEventTag;
+
 	/** StaggerEffect를 처음 쓸 때 로드해 붙들어 둔다 (GC가 내리지 않게) */
 	UPROPERTY(Transient)
 	TSubclassOf<UGameplayEffect> LoadedStaggerEffect;

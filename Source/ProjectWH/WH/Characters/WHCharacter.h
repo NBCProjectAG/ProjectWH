@@ -20,6 +20,7 @@ class UWHAugmentComponent;
 class UWHLockOnComponent;
 struct FGameplayEffectContextHandle;
 class UWHInteractionComponent;
+class UWHStatusEffectComponent;
 class AWHTargetActor_FieldGrid;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -494,6 +495,10 @@ protected:
 	/** F 상호작용 (시체 루팅 등). 주변 대상 탐색 + 서버 요청 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Interaction")
 	TObjectPtr<UWHInteractionComponent> InteractionComponent;
+
+	/** 체력바 위 버프·디버프 아이콘 목록 (모두에게 복제) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|AbilitySystem")
+	TObjectPtr<UWHStatusEffectComponent> StatusEffectComponent;
 
 	/** Startup abilities granted to this character on spawn */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Abilities")

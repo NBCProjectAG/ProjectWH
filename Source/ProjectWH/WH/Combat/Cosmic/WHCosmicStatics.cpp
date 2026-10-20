@@ -32,18 +32,6 @@ namespace
 		const double* LastTime = LastCollapseTimes.Find(Target);
 		return LastTime && Target->GetWorld()->GetTimeSeconds() - *LastTime < Settings()->CollapseImmunitySeconds;
 	}
-
-	/**
-	 * Mass GE stacks don't reach clients (monster ASC = Minimal replication), so mirror the
-	 * stack count into a replicated loose tag count for the enemy bar UI.
-	 */
-	void SetMassTagCount(UAbilitySystemComponent* ASC, int32 Count)
-	{
-		if (Settings()->MassStackTag.IsValid())
-		{
-			ASC->SetLooseGameplayTagCount(Settings()->MassStackTag, Count, EGameplayTagReplicationState::TagAndCountToAll);
-		}
-	}
 }
 
 bool FWHCosmicStatics::IsEnemy(const AActor* Instigator, AActor* Target)
@@ -127,30 +115,12 @@ bool FWHCosmicStatics::AddMass(
 	{
 		return false;
 	}
-	const bool bFirstStack = GetMass(Target) == 0;
-	FActiveGameplayEffectHandle Handle;
 	for (int32 i = 0; i < Amount; ++i)
 	{
-		Handle = TargetASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+		TargetASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
 	}
 
 	const int32 Mass = GetMass(Target);
-	SetMassTagCount(TargetASC, Mass);
-	// Stacks expire all at once (ClearEntireStack) or get consumed by a collapse → clear the tag
-	if (bFirstStack)
-	{
-		if (FOnActiveGameplayEffectRemoved_Info* OnRemoved = TargetASC->OnGameplayEffectRemoved_InfoDelegate(Handle))
-		{
-			OnRemoved->AddLambda([WeakASC = TWeakObjectPtr<UAbilitySystemComponent>(TargetASC)](const FGameplayEffectRemovalInfo&)
-			{
-				if (UAbilitySystemComponent* ASC = WeakASC.Get())
-				{
-					SetMassTagCount(ASC, 0);
-				}
-			});
-		}
-	}
-
 	const int32 Threshold = GetResonance(Instigator) == EWHCosmicFateType::Pulsar ? Settings()->PulsarResonanceCollapseThreshold : Settings()->CollapseThreshold;
 	UE_LOG(LogProjectWHGAS, Verbose, TEXT("Cosmic AddMass: %s +%d -> %d/%d (CanCollapse=%d)"), *GetNameSafe(Target), Amount, Mass, Threshold, bCanCollapse);
 	if (!bCanCollapse || Mass < Threshold)
