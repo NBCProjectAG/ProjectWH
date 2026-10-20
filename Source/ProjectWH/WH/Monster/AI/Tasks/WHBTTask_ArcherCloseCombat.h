@@ -8,7 +8,7 @@ class AWHMonsterCharacterBase;
 class UAnimMontage;
 class UCurveFloat;
 
-// Uses the existing melee ability when retreat is not selected or is obstructed.
+// 후퇴가 선택되지 않거나 뒤가 막히면 기존 근접 공격 사용
 UCLASS()
 class PROJECTWH_API UWHBTTask_ArcherCloseCombat : public UWHBTTask_MeleeAttack
 {

@@ -1,8 +1,9 @@
-﻿
+
 
 
 #include "WHMonsterCharacterBase.h"
 #include "WHMonsterEquipmentDissolveComponent.h"
+#include "Boss/WHChampionCombatComponent.h"
 
 #include "WH/AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
@@ -247,9 +248,13 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
 
         if (!bHandledAsBlockHit)
         {
-            Multicast_PlayPhysicalHitReaction(
-                BodyHitBoneName,
-                -GetActorForwardVector());
+            // 방패로 받아낸 공격은 기존 방어 반응 유지
+            if (!TryDamageStagger(Attacker))
+            {
+                Multicast_PlayPhysicalHitReaction(
+                    BodyHitBoneName,
+                    -GetActorForwardVector());
+            }
         }
     }
 
@@ -771,6 +776,10 @@ void AWHMonsterCharacterBase::Multicast_PlayPhysicalHitReaction_Implementation(
 
 bool AWHMonsterCharacterBase::CanStartHealthStagger() const
 {
+	if (const auto* Boss = FindComponentByClass<UWHChampionCombatComponent>())
+	{
+		if (Boss->bIgnoreHealthStagger) return false;
+	}
 	// 서버에서 살아 있는 몬스터만 판정
 	if (!HasAuthority() || bIsDead
 		|| !bEnableHealthStagger
@@ -836,6 +845,42 @@ bool AWHMonsterCharacterBase::TryHealthStagger(float NewHealth)
 
 	return FWHCombatStatics::ApplyStagger(
 		this, AbilitySystemComponent, StaggerDuration);
+}
+
+bool AWHMonsterCharacterBase::TryDamageStagger(AActor* Attacker)
+{
+	const FGameplayTag GoblinTag = FGameplayTag::RequestGameplayTag(
+		TEXT("Monster.Species.Goblin"), false);
+	const auto* Boss = FindComponentByClass<UWHChampionCombatComponent>();
+	if (!HasAuthority() || bIsDead || !AbilitySystemComponent
+		|| !bEnableDamageStagger || !GoblinTag.IsValid()
+		|| !SpeciesTag.MatchesTag(GoblinTag)
+		|| (Boss && Boss->bIgnoreDamageStagger)
+		|| AbilitySystemComponent->HasAnyMatchingGameplayTags(HealthStaggerBlockedTags))
+	{
+		return false;
+	}
+	// 체력 구간 대경직과 같은 GE/GA 경로를 사용한다. 전투 코드는 변경하지 않음
+	return FWHCombatStatics::ApplyStagger(
+		IsValid(Attacker) ? Attacker : this,
+		AbilitySystemComponent, FMath::Max(0.1f, DamageStaggerDuration));
+}
+
+void AWHMonsterCharacterBase::InterruptAttackMontages()
+{
+	// 공격 모션 중단을 각 화면에 전달. 이미 생성된 투사체는 유지
+    if (HasAuthority() && !bIsDead) Multicast_InterruptAttackMontages();
+}
+
+void AWHMonsterCharacterBase::Multicast_InterruptAttackMontages_Implementation()
+{
+	// BT Abort와 GA 취소 이후 남은 BP 몽타주 정리. 노티파이의 후속 발사를 막는다
+	DistanceAimMontage.Reset();
+	bDistanceAimEnded = true;
+	if (UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		Anim->Montage_Stop(0.1f);
+	}
 }
 
 void AWHMonsterCharacterBase::SetStaggerVisual(bool bActive, float Duration, float ImpulseStrength)
@@ -1057,8 +1102,7 @@ bool AWHMonsterCharacterBase::TryPlayBlockHitReaction(
 	return true;
 }
 
-void AWHMonsterCharacterBase::
-Multicast_PlayBlockHitReaction_Implementation()
+void AWHMonsterCharacterBase::Multicast_PlayBlockHitReaction_Implementation()
 {
 	if (GetNetMode() == NM_DedicatedServer
 		|| !BlockHitMontage || !CanPlaySmallHitReaction())
@@ -1122,16 +1166,16 @@ void AWHMonsterCharacterBase::ApplyReplicatedDistanceAim(UAnimMontage* Montage)
     UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
     if (!Anim || !Anim->Montage_IsActive(Montage) || Anim->Montage_GetIsStopped(Montage)) return;
     const float Position = Anim->Montage_GetPosition(Montage);
-    // A packet can arrive while Load is still playing. NotifyBegin will apply it on Aim entry.
+    // 장전 중 조준 정보가 먼저 도착하면 조준 구간 시작 알림에서 적용
     if (Position < DistanceAimStart - KINDA_SMALL_NUMBER || Position >= DistanceAimEnd) return;
 
     const AGameStateBase* GS = GetWorld()->GetGameState();
-    // Without a synchronized clock, match the rate without guessing the server's timeline.
+    // 서버 시간과 맞출 수 없으면 재생 위치는 유지하고 속도만 적용
     const double Elapsed = GS ? FMath::Max(0.0,
         GS->GetServerWorldTimeSeconds() - DistanceAimServerStartTime) : 0.0;
     const float Expected = bDistanceAimEnded ? DistanceAimEnd :
         DistanceAimStart + static_cast<float>(Elapsed) * DistanceAimRate * Montage->RateScale;
-    // Stay just inside Aim so the next animation tick runs boundary notifies, including Fire.
+    // 조준 구간 끝 직전에 맞춰 다음 갱신에서 발사 알림까지 정상 실행
     const float LastAimPosition = FMath::Max(DistanceAimStart, DistanceAimEnd - 0.001f);
     const float Corrected = FMath::Clamp(FMath::Max(Position, Expected), DistanceAimStart, LastAimPosition);
     Anim->Montage_SetPosition(Montage, Corrected);
@@ -1161,7 +1205,7 @@ void AWHMonsterCharacterBase::Multicast_EndDistanceAim_Implementation(
     UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
     if (bInterrupted)
     {
-        // Reset before stopping: Montage_Stop can synchronously invoke NotifyEnd again.
+        // 몽타주를 멈추면 종료 알림이 바로 다시 호출될 수 있어 상태부터 초기화
         DistanceAimMontage.Reset();
         if (Anim && Anim->Montage_IsActive(Montage)) Anim->Montage_Stop(0.1f, Montage);
         return;

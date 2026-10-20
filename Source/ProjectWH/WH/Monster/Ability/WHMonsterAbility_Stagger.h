@@ -11,6 +11,9 @@ class UBrainComponent;
  * 몬스터 경직 반응. State.Debuff.Staggered가 붙으면 발동하고 빠지면 끝난다 (서버 전용).
  * 경직을 거는 쪽은 경직 GE만 붙인다 (FWHCombatStatics::ApplyStagger). 시간은 그 GE의 지속시간.
  * 하던 공격·방어를 끊고 AI와 이동을 멈춘 뒤 상체 반응을 틀고, 끝나면 AI를 다시 켠다.
+ * 일반 피해 경직 시간은 몬스터 본체의 피해 경직 지속시간에서 설정. 체력 구간 경직과는 별도.
+ * 조준과 시전 몽타주도 중단하지만 이미 발사된 투사체나 생성된 독구름은 제거하지 않음.
+ * 샤먼 시전이 멈춰 둔 AI도 인계받아 경직이 끝난 뒤 복귀. 사망하거나 다른 반응 중이면 복귀하지 않음.
  */
 UCLASS()
 class PROJECTWH_API UWHMonsterAbility_Stagger : public UGameplayAbility
@@ -39,4 +42,7 @@ private:
 
 	// 반응을 실제로 시작했는지 (사망 등으로 건너뛴 경우 끝낼 것도 없음)
 	bool bReacting = false;
+	// 샤먼 시전의 일시정지를 넘겨받았는지 기록
+	// 재시작만으로 일시정지가 풀리지 않아 경직 종료 때 먼저 해제
+	bool bOwnsCastPause = false;
 };

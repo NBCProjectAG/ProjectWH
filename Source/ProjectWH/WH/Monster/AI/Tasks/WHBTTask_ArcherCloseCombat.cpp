@@ -21,7 +21,7 @@ UWHBTTask_ArcherCloseCombat::UWHBTTask_ArcherCloseCombat()
 
 EBTNodeResult::Type UWHBTTask_ArcherCloseCombat::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
 {
-    // One roll per execution, never per tick. The node is instanced per monster.
+    // 실행할 때 한 번만 확률 계산. 몬스터마다 별도 상태로 관리
     bRetreating = false;
     if (OwnerComp.GetWorld()->GetTimeSeconds() >= NextRetreatTime
         && FMath::FRand() < FMath::Clamp(RetreatChance, 0.f, 1.f)
@@ -71,7 +71,7 @@ bool UWHBTTask_ArcherCloseCombat::TryRetreat(UBehaviorTreeComponent& OwnerComp)
     if (FVector::DistSquared2D(Start, Goal) < FMath::Square(TravelDistance * 0.95f)
         || UNavigationSystemV1::NavigationRaycast(Monster, Start, Goal, NavHit, nullptr, AI)) { return false; }
 
-    // Also reject physical obstacles that have not yet changed the navmesh.
+    // 이동 가능 영역에 아직 반영되지 않은 실제 장애물도 확인
     FCollisionQueryParams Params(SCENE_QUERY_STAT(ArcherRetreat), false, Monster);
     const UCapsuleComponent* Capsule = Monster->GetCapsuleComponent();
     const FVector SweepEnd(Goal.X, Goal.Y, Start.Z);
@@ -80,8 +80,8 @@ bool UWHBTTask_ArcherCloseCombat::TryRetreat(UBehaviorTreeComponent& OwnerComp)
             Capsule->GetScaledCapsuleRadius(), FMath::Max(Capsule->GetScaledCapsuleRadius(),
                 Capsule->GetScaledCapsuleHalfHeight() - 3.f)), Params)) { return false; }
 
-    // The clip's pelvis is also its skeleton root. Extract only authored horizontal
-    // travel; retain pelvis tilt, height and head/neck correction in the pose.
+    // 골반이 최상위 본인 모션이므로 수평 이동량만 분리
+    // 골반 기울기와 높이, 머리와 목 보정은 자세에 유지
     RetreatTimeCurve = NewObject<UCurveFloat>(this);
     constexpr int32 Samples = 120;
     for (int32 Index = 0; Index <= Samples; ++Index)
@@ -146,7 +146,7 @@ void UWHBTTask_ArcherCloseCombat::TickTask(UBehaviorTreeComponent& OwnerComp, ui
         FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
         return;
     }
-    // No path-following rotation: face the player even though travel is backward.
+    // 뒤로 이동해도 이동 방향으로 회전하지 않고 플레이어를 바라봄
     FVector ToTarget = RetreatTarget->GetActorLocation() - Monster->GetActorLocation();
     ToTarget.Z = 0.f;
     if (!ToTarget.IsNearlyZero())

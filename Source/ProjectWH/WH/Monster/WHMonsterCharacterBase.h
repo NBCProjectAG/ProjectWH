@@ -37,6 +37,7 @@ class PROJECTWH_API AWHMonsterCharacterBase
 	, public IAbilitySystemInterface
 {
 	GENERATED_BODY()
+	friend class FWHMonsterCombatInterruptionTest;
 
 public:
 	AWHMonsterCharacterBase();
@@ -90,6 +91,9 @@ public:
 	// 경직 GA가 호출: 각 화면에 경직 상체 반응 시작·종료. ImpulseStrength < 0이면 StaggerImpulseStrength
 	void SetStaggerVisual(bool bActive, float Duration, float ImpulseStrength = -1.f);
 
+	// 경직이 확정된 뒤 BP에서 재생한 조준·시전 몽타주도 중단
+	void InterruptAttackMontages();
+
 	// 이 태그가 있으면 경직 반응 생략 (넉백·공중 등)
 	const FGameplayTagContainer& GetHealthStaggerBlockedTags() const
 	{
@@ -113,7 +117,7 @@ public:
 	// true면 일반 피격 생략. 피해량은 변경하지 않음
 	bool TryPlayBlockHitReaction(AActor* Attacker);
 
-// Called by the distance-aim notify; the existing BP still starts the montage.
+// 거리별 조준 알림에서 호출. 몽타주 시작은 기존 블루프린트에서 처리
     void BeginReplicatedDistanceAim(UAnimMontage* Montage, float Start, float End, float PlayRate);
     void ApplyReplicatedDistanceAim(UAnimMontage* Montage);
     void EndReplicatedDistanceAim(UAnimMontage* Montage);
@@ -342,6 +346,19 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
 		Category = "Monster|Stagger")
 	bool bEnableHealthStagger = true;
+
+	// 일반 고블린은 피해를 받을 때 짧게 경직. 보스 설정 컴포넌트가 있으면 제외
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Stagger")
+	bool bEnableDamageStagger = true;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Stagger",
+		meta = (ClampMin = "0.1", Units = "s"))
+	float DamageStaggerDuration = 0.25f;
+
+	bool TryDamageStagger(AActor* Attacker);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_InterruptAttackMontages();
 
 	// 최대 체력 대비 발동 간격
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,

@@ -195,7 +195,7 @@ bool FWHMonsterPoisonKindsTest::RunTest(const FString& Parameters)
 	World->TimeSeconds += 10.f;
 	System->Tick(10.f);
 
-	// A shaman burst removes only its own kind, leaving the other poison active.
+	// 샤먼 독 폭발 시 같은 종류만 제거하고 다른 독은 유지되는지 확인
 	const auto Shaman = UWHGoblinShamanPoisonComponent::MakeSettings();
 	System->ApplyPoison(Source, Target, Strong);
 	for (int32 Hit = 0; Hit < 10; ++Hit) System->ApplyPoison(Source, Target, Shaman);
@@ -229,7 +229,7 @@ bool FWHMonsterPoisonKindsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Burst discards overflow"), System->GetPoisonStacks(Target, Shaman.PoisonId), 0);
 	TestEqual(TEXT("Empowered burst clears slow"), ASC->GetNumericAttribute(Speed), 600.f);
 
-	// Check the existing saved Blueprint still resolves its native component hierarchy.
+	// 저장된 블루프린트의 기존 컴포넌트 상속 관계가 유지되는지 확인
 	UClass* ProjectileClass = LoadClass<AActor>(nullptr,
 		TEXT("/Game/WH/Monster/Weapons/Projectile/BP_ShamanMagicProjectile.BP_ShamanMagicProjectile_C"));
 	if (TestNotNull(TEXT("Existing projectile Blueprint loads"), ProjectileClass))

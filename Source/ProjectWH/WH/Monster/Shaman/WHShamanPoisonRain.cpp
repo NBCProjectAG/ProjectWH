@@ -397,6 +397,16 @@ void UWHShamanPoisonRainComponent::CancelPoisonRain()
     if (GetOwner()->HasAuthority() && IsCasting()) FinishCast();
 }
 
+UBrainComponent* UWHShamanPoisonRainComponent::CancelForStagger()
+{
+    if (!GetOwner()->HasAuthority() || !IsCasting()) return nullptr;
+    // 시전이 멈춘 AI는 경직이 끝날 때 다시 켜도록 경직 쪽에 넘김
+    UBrainComponent* Brain = PausedBrain.Get();
+    PausedBrain.Reset();
+    FinishCast();
+    return Brain;
+}
+
 void UWHShamanPoisonRainComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
