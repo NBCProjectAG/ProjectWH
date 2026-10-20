@@ -206,7 +206,7 @@ void UWHStatusEffectComponent::RefreshDisplay()
 			Entry.Icon = UIData->Icon;
 			Entry.Type = UIData->Type;
 			// 1스택은 아이콘만 (숫자는 2부터)
-			Entry.StackCount = Source.StackCount > 1 ? Source.StackCount : 0;
+			Entry.StackCount = UIData->bShowStackCount && Source.StackCount > 1 ? Source.StackCount : 0;
 			Entry.StartServerTime = Source.StartServerTime;
 			Entry.Duration = Source.Duration;
 		}
