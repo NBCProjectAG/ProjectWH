@@ -186,6 +186,7 @@ void AWHCharacter::OnRep_PlayerState()
 	Super::OnRep_PlayerState();
 	InitAbilityActorInfo();
 	RefreshElementVisuals();
+	StatusEffectComponent->RefreshDisplay();
 }
 
 void AWHCharacter::RefreshElementVisuals()
