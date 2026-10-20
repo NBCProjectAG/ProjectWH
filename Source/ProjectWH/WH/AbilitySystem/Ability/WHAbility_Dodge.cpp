@@ -1,21 +1,18 @@
 #include "WHAbility_Dodge.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
-#include "AbilitySystemGlobals.h"
+#include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Core/WHPlayerState.h"
-#include "WH/Combat/WHCombatStatics.h"
+#include "WH/Combat/WHCombatSettings.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
-#include "Engine/OverlapResult.h"
-#include "CollisionQueryParams.h"
 
 UWHAbility_Dodge::UWHAbility_Dodge()
 {
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalPredicted;
 
-	DodgeableTelegraphTag = FGameplayTag::RequestGameplayTag(TEXT("State.Monster.Telegraph.Dodgeable"), false);
 
 	// Mutual exclusion with BasicAttack/Dash: can't dodge while attacking, dashing, or already mid-dodge
 	FGameplayTagContainer Tags = GetAssetTags();
@@ -47,10 +44,13 @@ void UWHAbility_Dodge::ActivateAbility(
 
 	AWHCharacter* Character = GetWHCharacterFromActorInfo();
 
-	// Check if this dodge was timed with a dodgeable enemy telegraph (Perfect Dodge)
-	if (CheckPerfectDodgeWindow())
+	// Perfect Dodge: the character tells us when damage is blocked during this dodge (once per dodge)
+	const FGameplayTag AttackDodgedTag = GetDefault<UWHCombatSettings>()->AttackDodgedEventTag;
+	if (HasAuthority(&ActivationInfo) && AttackDodgedTag.IsValid())
 	{
-		ApplyPerfectDodgeReward();
+		UAbilityTask_WaitGameplayEvent* DodgedTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, AttackDodgedTag, nullptr, true);
+		DodgedTask->EventReceived.AddDynamic(this, &UWHAbility_Dodge::OnAttackDodged);
+		DodgedTask->ReadyForActivation();
 	}
 
 	// Standing still: play the idle dodge montage (root motion moves the character)
@@ -129,55 +129,9 @@ void UWHAbility_Dodge::CheckRunExit()
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }
 
-bool UWHAbility_Dodge::CheckPerfectDodgeWindow() const
+void UWHAbility_Dodge::OnAttackDodged(FGameplayEventData Payload)
 {
-	AWHCharacter* Character = GetWHCharacterFromActorInfo();
-	const FGameplayTag CheckTag = FWHCombatStatics::ResolveTag(DodgeableTelegraphTag, TEXT("State.Monster.Telegraph.Dodgeable"));
-
-	if (!Character || !CheckTag.IsValid())
-	{
-		return false;
-	}
-
-	UWorld* World = Character->GetWorld();
-	if (!World)
-	{
-		return false;
-	}
-
-	TArray<FOverlapResult> OverlapResults;
-	FCollisionQueryParams QueryParams;
-	QueryParams.AddIgnoredActor(Character);
-
-	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(DetectionRadius);
-
-	const bool bHasOverlaps = World->OverlapMultiByChannel(
-		OverlapResults,
-		Character->GetActorLocation(),
-		FQuat::Identity,
-		ECC_Pawn,
-		SphereShape,
-		QueryParams
-	);
-
-	if (bHasOverlaps)
-	{
-		for (const FOverlapResult& Overlap : OverlapResults)
-		{
-			if (AActor* Enemy = Overlap.GetActor())
-			{
-				if (UAbilitySystemComponent* EnemyASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Enemy))
-				{
-					if (EnemyASC->HasMatchingGameplayTag(CheckTag))
-					{
-						return true;
-					}
-				}
-			}
-		}
-	}
-
-	return false;
+	ApplyPerfectDodgeReward();
 }
 
 void UWHAbility_Dodge::ApplyPerfectDodgeReward()

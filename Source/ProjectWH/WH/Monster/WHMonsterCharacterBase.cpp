@@ -6,6 +6,7 @@
 
 #include "WH/AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "WH/AbilitySystem/Component/WHStatusEffectComponent.h"
 #include "WH/AbilitySystem/Ability/WHAbility_BasicAttack.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
 #include "WH/Monster/Ability/WHMonsterAbility_Stagger.h"
@@ -68,6 +69,10 @@ AWHMonsterCharacterBase::AWHMonsterCharacterBase()
 	AttributeSet =
 		CreateDefaultSubobject<UWHCharacterAttributeSet>(
 			TEXT("AttributeSet"));
+
+	StatusEffectComponent =
+		CreateDefaultSubobject<UWHStatusEffectComponent>(
+			TEXT("StatusEffectComponent"));
 	
 	// 피격 부위를 기존 자세로 복원하는 역할
 	PhysicalAnimationComponent =

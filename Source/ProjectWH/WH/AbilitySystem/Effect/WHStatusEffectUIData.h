@@ -1,0 +1,31 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameplayEffectUIData.h"
+#include "WHStatusEffectUIData.generated.h"
+
+class UTexture2D;
+
+UENUM(BlueprintType)
+enum class EWHStatusEffectType : uint8
+{
+	Buff,
+	Debuff,
+};
+
+/**
+ * GE 에셋 → Components에 넣으면 그 GE가 체력바 위에 아이콘으로 뜬다. 안 넣은 GE는 안 뜬다.
+ * 스택형 GE는 스택 수, 지속시간형 GE는 남은 시간 게이지가 같이 나온다 (UWHStatusEffectComponent가 모아 복제).
+ */
+UCLASS(DisplayName = "WH Status Icon")
+class PROJECTWH_API UWHStatusEffectUIData : public UGameplayEffectUIData
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditDefaultsOnly, Category = "Status")
+	TSoftObjectPtr<UTexture2D> Icon;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Status")
+	EWHStatusEffectType Type = EWHStatusEffectType::Buff;
+};

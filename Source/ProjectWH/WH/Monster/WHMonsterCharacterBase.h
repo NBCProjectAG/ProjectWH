@@ -22,6 +22,7 @@ namespace WHMonsterTags
 
 class UWHAbilitySystemComponent;
 class UWHCharacterAttributeSet;
+class UWHStatusEffectComponent;
 class UWHMonsterMeleeAbility;
 class UGameplayAbility;
 class UPhysicalAnimationComponent;
@@ -141,6 +142,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Monster|GAS")
 	TObjectPtr<UWHCharacterAttributeSet> AttributeSet;
+
+	/** 체력바 위 버프·디버프 아이콘 목록 (모두에게 복제) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Monster|GAS")
+	TObjectPtr<UWHStatusEffectComponent> StatusEffectComponent;
 	
 	// 서버에서 초기 스탯 적용
 	void InitializeMonsterStats();

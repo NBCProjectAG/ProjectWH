@@ -57,7 +57,21 @@ void UWHCharacterStatusViewModel::SetPawn(APawn* InPawn)
 				.AddUObject(this, &ThisClass::HandleDeadTagChanged);
 		}
 	}
+
+	UWHStatusEffectComponent* StatusComponent = InPawn ? InPawn->FindComponentByClass<UWHStatusEffectComponent>() : nullptr;
+	StatusEffectSource = StatusComponent;
+	if (StatusComponent)
+	{
+		StatusEffectsHandle = StatusComponent->OnStatusEffectsChanged.AddUObject(this, &ThisClass::HandleStatusEffectsChanged);
+	}
+	HandleStatusEffectsChanged();
 	Refresh();
+}
+
+void UWHCharacterStatusViewModel::HandleStatusEffectsChanged()
+{
+	const UWHStatusEffectComponent* StatusComponent = StatusEffectSource.Get();
+	UE_MVVM_SET_PROPERTY_VALUE(StatusEffects, StatusComponent ? StatusComponent->GetStatusEffects() : TArray<FWHStatusEffectStruct>());
 }
 
 void UWHCharacterStatusViewModel::UnbindAbilitySystem()
@@ -73,10 +87,16 @@ void UWHCharacterStatusViewModel::UnbindAbilitySystem()
 			ASC->RegisterGameplayTagEvent(DeadTag, EGameplayTagEventType::NewOrRemoved).Remove(DeadTagHandle);
 		}
 	}
+	if (UWHStatusEffectComponent* StatusComponent = StatusEffectSource.Get())
+	{
+		StatusComponent->OnStatusEffectsChanged.Remove(StatusEffectsHandle);
+	}
 	HealthChangedHandle.Reset();
 	MaxHealthChangedHandle.Reset();
 	DeadTagHandle.Reset();
+	StatusEffectsHandle.Reset();
 	AbilitySystem.Reset();
+	StatusEffectSource.Reset();
 }
 
 void UWHCharacterStatusViewModel::HandleAttributeChanged(const FOnAttributeChangeData& Data)

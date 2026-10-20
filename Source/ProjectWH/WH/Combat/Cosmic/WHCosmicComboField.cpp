@@ -37,6 +37,105 @@ void AWHCosmicComboField::BeginPlay()
 	{
 		GetWorldTimerManager().SetTimer(PullTimerHandle, this, &AWHCosmicComboField::TickPull, GetDefault<UWHCosmicSettings>()->PullTickSeconds, true);
 	}
+
+	if (HasAuthority() && bContainEnemies)
+	{
+		// 장판이 켜지는 순간(대기 끝)부터 가둔다
+		const float ContainTick = GetDefault<UWHCosmicSettings>()->PullTickSeconds;
+		GetWorldTimerManager().SetTimer(ContainTimerHandle, this, &AWHCosmicComboField::TickContain, ContainTick, true,
+			ActivationDelay > 0.0f ? ActivationDelay : ContainTick);
+	}
+}
+
+void AWHCosmicComboField::TickContain()
+{
+	const FVector Center = GetActorLocation();
+	const float Radius = GetFieldRadius();
+
+	TArray<AActor*> Nearby;
+	FWHCosmicStatics::GatherEnemiesInRadius(GetInstigator(), GetWorld(), Center, Radius * 2.0f, Nearby);
+
+	if (!bContainStarted)
+	{
+		bContainStarted = true;
+		for (AActor* Actor : Nearby)
+		{
+			if (FVector::Dist2D(Actor->GetActorLocation(), Center) <= Radius)
+			{
+				ContainedActors.Add(Actor);
+				if (bStunContained)
+				{
+					// 가두기는 장판이 켜질 때 시작하므로 남은 시간 = FieldDuration
+					FWHCombatStatics::ApplyStagger(GetInstigator(), UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), FieldDuration, StaggerImpulseLevel);
+					RootInPlace(Cast<ACharacter>(Actor));
+				}
+			}
+		}
+	}
+
+	for (AActor* Actor : Nearby)
+	{
+		if (!FWHCosmicStatics::CanBePulled(Actor))
+		{
+			continue;
+		}
+
+		// 몸 둘레까지 벽 안쪽(갇힌 적) / 바깥쪽(나머지)에 있게 되돌린다
+		FVector FromCenter = Actor->GetActorLocation() - Center;
+		FromCenter.Z = 0.0f;
+		const float Distance = FromCenter.Size();
+		const float BodyRadius = Actor->GetSimpleCollisionRadius() + ContainWallPadding;
+		const bool bContained = ContainedActors.Contains(Actor);
+		const float Limit = bContained ? Radius - BodyRadius : Radius + BodyRadius;
+		if (bContained ? Distance <= Limit : Distance >= Limit)
+		{
+			continue;
+		}
+
+		// 쓸어 옮기면 벽에 몰린 적끼리 막혀 못 돌아온다 → 바로 옮기고 겹침은 이동 컴포넌트가 풀게 둔다.
+		// 한 번에 다 옮기면 툭 튀므로 ContainPushSpeed로 나눠 민다
+		const FVector Dir = Distance > KINDA_SMALL_NUMBER ? FromCenter / Distance : FVector::ForwardVector;
+		const float Needed = FMath::Max(Limit, 0.0f) - Distance;
+		const float MaxStep = ContainPushSpeed * GetWorldTimerManager().GetTimerRate(ContainTimerHandle);
+		Actor->AddActorWorldOffset(Dir * FMath::Clamp(Needed, -MaxStep, MaxStep), false);
+	}
+}
+
+void AWHCosmicComboField::OnCollapseInside(const AActor* CollapseInstigator, const FVector& Location, AActor* CollapsedTarget)
+{
+	if (!HasAuthority() || CollapseSpreadMass <= 0 || !bContainStarted || bFieldEnded || CollapseInstigator != GetInstigator()
+		|| FVector::Dist2D(Location, GetActorLocation()) > GetFieldRadius())
+	{
+		return;
+	}
+
+	// 반경으로 다시 모으면 벽 바깥에 붙은 적도 몸 둘레가 걸려 들어온다 → 갇힌 적에게만.
+	// 퍼진 별가루로 새 붕괴가 생기면 이 함수가 다시 불리므로 복사본을 돈다
+	const TArray<TWeakObjectPtr<AActor>> Prisoners = ContainedActors.Array();
+	for (const TWeakObjectPtr<AActor>& Prisoner : Prisoners)
+	{
+		if (AActor* Actor = Prisoner.Get(); Actor && Actor != CollapsedTarget && FWHCosmicStatics::IsEnemy(GetInstigator(), Actor))
+		{
+			FWHCosmicStatics::AddMass(GetInstigator(), Actor, CollapseSpreadMass, CollapseClass, DamageEffectClass, SourceAbilityTags);
+		}
+	}
+}
+
+void AWHCosmicComboField::RootInPlace(ACharacter* Character)
+{
+	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	if (!Movement || !FWHCosmicStatics::CanBePulled(Character))
+	{
+		return;
+	}
+
+	// AI 이동을 멈추고 이동 모드를 꺼 둔다 (MOVE_None → 풀 때 MOVE_Walking)
+	if (AAIController* AI = Cast<AAIController>(Character->GetController()))
+	{
+		AI->StopMovement();
+	}
+	Movement->StopMovementImmediately();
+	Movement->DisableMovement();
 }
 
 float AWHCosmicComboField::GetFieldRadius() const
@@ -91,12 +190,7 @@ void AWHCosmicComboField::OnServerTickTarget(AActor* Target)
 	RootedActors.Add(Target, &bAlreadyRooted);
 	if (RootSeconds > 0.0f && !bAlreadyRooted)
 	{
-		if (AAIController* AI = Cast<AAIController>(Character->GetController()))
-		{
-			AI->StopMovement();
-		}
-		Movement->StopMovementImmediately();
-		Movement->DisableMovement();
+		RootInPlace(Character);
 
 		// 장판이 먼저 사라져도 풀리도록 적 쪽에 묶어 둔다
 		FTimerHandle UnrootTimerHandle;
@@ -124,6 +218,21 @@ void AWHCosmicComboField::OnFieldEnded()
 {
 	GetWorldTimerManager().ClearTimer(PullTimerHandle);
 	GetWorldTimerManager().ClearTimer(TickVFXTimerHandle);
+	GetWorldTimerManager().ClearTimer(ContainTimerHandle);
+	bFieldEnded = true;
+
+	if (HasAuthority() && bStunContained)
+	{
+		for (const TWeakObjectPtr<AActor>& Prisoner : ContainedActors)
+		{
+			const ACharacter* Character = Cast<ACharacter>(Prisoner.Get());
+			UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+			if (Movement && Movement->MovementMode == MOVE_None)
+			{
+				Movement->SetMovementMode(MOVE_Walking);
+			}
+		}
+	}
 
 	if (GetNetMode() != NM_DedicatedServer)
 	{

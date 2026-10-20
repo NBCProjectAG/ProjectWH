@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
-#include "GameplayTagContainer.h"
 #include "WHCosmicStatics.h"
 #include "WHCosmicSettings.generated.h"
 
@@ -36,10 +35,6 @@ public:
 	/** 붕괴한 적은 이 시간 동안 별가루가 안 쌓인다 (이웃끼리 서로 붕괴시키는 무한 연쇄 방지) */
 	UPROPERTY(Config, EditAnywhere, Category = "Mass", meta = (ClampMin = "0.0", Units = "s"))
 	float CollapseImmunitySeconds = 3.0f;
-
-	/** 서버가 별가루 개수를 이 태그 개수로 복제한다 (적 체력바 표시용) */
-	UPROPERTY(Config, EditAnywhere, Category = "Mass", meta = (Categories = "State.Debuff"))
-	FGameplayTag MassStackTag;
 
 	/** 끌어당길 때 중심에서 이 거리 안으로는 더 당기지 않는다 */
 	UPROPERTY(Config, EditAnywhere, Category = "Pull", meta = (ClampMin = "0.0", Units = "cm"))

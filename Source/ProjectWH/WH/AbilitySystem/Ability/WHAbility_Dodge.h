@@ -12,8 +12,8 @@ class UGameplayEffect;
  * UWHAbility_Dodge
  * Dodge roll & Perfect Dodge (RMB):
  * - Grants temporary invulnerability during roll (State.Buff.Invulnerable)
- * - Checks for enemy telegraph (State.Monster.Telegraph.Dodgeable) within radius
- * - On Perfect Dodge: applies random stat boost buff GE
+ * - Perfect Dodge: damage blocked while dodging (AWHCharacter::OnDamageDodged sends AttackDodgedEventTag, WH Combat settings)
+ *   applies PerfectDodgeBuffClass once per dodge
  */
 UCLASS()
 class PROJECTWH_API UWHAbility_Dodge : public UWHGameplayAbility
@@ -61,20 +61,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
 	float DodgeImpulse = 1200.0f;
 
-	/** Radius to detect incoming dodgeable boss attacks (in cm) */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	float DetectionRadius = 500.0f;
-
-	/** Tag identifying an enemy attack that can trigger Perfect Dodge */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	FGameplayTag DodgeableTelegraphTag;
-
 	/** Buff effect applied to player upon successful Perfect Dodge */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
 	TSubclassOf<UGameplayEffect> PerfectDodgeBuffClass;
 
-	/** Checks if any enemy within detection radius has active Dodgeable telegraph */
-	virtual bool CheckPerfectDodgeWindow() const;
+	/** Server: damage was blocked during this dodge */
+	UFUNCTION()
+	void OnAttackDodged(FGameplayEventData Payload);
 
 	/** Triggered when perfect dodge conditions are met */
 	virtual void ApplyPerfectDodgeReward();

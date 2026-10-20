@@ -6,22 +6,19 @@
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
-#include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ProgressBar.h"
 #include "Components/SizeBox.h"
-#include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
-#include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
+#include "WH/AbilitySystem/Component/WHStatusEffectComponent.h"
 #include "WH/UI/Core/WHUISettings.h"
+#include "WH/UI/Widgets/WHStatusEffectRowWidget.h"
 
 namespace
 {
@@ -47,12 +44,6 @@ void UWHEnemyBarsWidget::NativeOnInitialized()
 	Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("EnemyBarsCanvas"));
 	WidgetTree->RootWidget = Canvas;
 	SetVisibility(ESlateVisibility::HitTestInvisible);
-
-	for (const TPair<FGameplayTag, TSoftObjectPtr<UTexture2D>>& Pair : GetDefault<UWHUISettings>()->EnemyDebuffIcons)
-	{
-		DebuffTags.Add(Pair.Key);
-		DebuffIcons.Add(Pair.Value.LoadSynchronous());
-	}
 }
 
 FWHEnemyBarStruct UWHEnemyBarsWidget::MakeBar()
@@ -62,31 +53,9 @@ FWHEnemyBarStruct UWHEnemyBarsWidget::MakeBar()
 
 	UVerticalBox* Root = WidgetTree->ConstructWidget<UVerticalBox>();
 
-	// 디버프 줄: [아이콘 개수] [아이콘 개수] ...
-	Bar.DebuffBox = WidgetTree->ConstructWidget<UHorizontalBox>();
-	for (int32 i = 0; i < DebuffTags.Num(); ++i)
-	{
-		UHorizontalBox* DebuffSlot = WidgetTree->ConstructWidget<UHorizontalBox>();
-
-		UImage* Icon = WidgetTree->ConstructWidget<UImage>();
-		Icon->SetBrushFromTexture(DebuffIcons[i]);
-		Icon->SetDesiredSizeOverride(FVector2D(Style.DebuffIconSize, Style.DebuffIconSize));
-		DebuffSlot->AddChildToHorizontalBox(Icon)->SetVerticalAlignment(VAlign_Center);
-
-		UTextBlock* Count = WidgetTree->ConstructWidget<UTextBlock>();
-		FSlateFontInfo Font = Count->GetFont();
-		Font.Size = Style.DebuffCountFontSize;
-		Font.TypefaceFontName = TEXT("Bold");
-		Font.OutlineSettings.OutlineSize = Style.DebuffCountOutlineSize;
-		Count->SetFont(Font);
-		DebuffSlot->AddChildToHorizontalBox(Count)->SetVerticalAlignment(VAlign_Center);
-
-		UHorizontalBoxSlot* BoxSlot = Bar.DebuffBox->AddChildToHorizontalBox(DebuffSlot);
-		BoxSlot->SetPadding(FMargin(0.0f, 0.0f, Style.DebuffSpacing, 0.0f));
-		Bar.DebuffSlots.Add(DebuffSlot);
-		Bar.DebuffCounts.Add(Count);
-	}
-	Root->AddChildToVerticalBox(Bar.DebuffBox)->SetHorizontalAlignment(HAlign_Center);
+	// 버프·디버프 아이콘 줄
+	Bar.StatusRow = WidgetTree->ConstructWidget<UWHStatusEffectRowWidget>(UWHStatusEffectRowWidget::StaticClass());
+	Root->AddChildToVerticalBox(Bar.StatusRow)->SetHorizontalAlignment(HAlign_Center);
 
 	// 체력바: 금테 안에 [어두운 배경 + 흰 잔상] 위에 빨간 바
 	UBorder* Frame = WidgetTree->ConstructWidget<UBorder>();
@@ -132,7 +101,8 @@ FWHEnemyBarStruct& UWHEnemyBarsWidget::FindOrAddBar(AWHMonsterCharacterBase* Mon
 
 	FWHEnemyBarStruct Bar = FreeBars.Num() > 0 ? FreeBars.Pop() : MakeBar();
 	Bar.LastHealth = -1.0f;
-	Bar.LastDebuffTotal = 0;
+	Bar.LastStatusVersion = -1;
+	Bar.DebuffTotal = 0;
 	Bar.TrailPercent = 1.0f;
 	Bar.LastChangeTime = -1000.0;
 	return Bars.Add(Monster, Bar);
@@ -179,20 +149,27 @@ void UWHEnemyBarsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		const float MaxHealth = ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
 		const float HealthPercent = MaxHealth > 0.0f ? FMath::Clamp(Health / MaxHealth, 0.0f, 1.0f) : 0.0f;
 
-		int32 DebuffTotal = 0;
-		for (int32 i = 0; i < DebuffTags.Num(); ++i)
+		// 아이콘은 목록이 바뀐 몬스터만 다시 채운다
+		bool bDebuffIncreased = false;
+		const UWHStatusEffectComponent* Status = Monster->FindComponentByClass<UWHStatusEffectComponent>();
+		if (Status && Status->GetChangeVersion() != Bar.LastStatusVersion)
 		{
-			const int32 Count = ASC->GetTagCount(DebuffTags[i]);
-			DebuffTotal += Count;
-			Bar.DebuffSlots[i]->SetVisibility(Count > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-			if (Count > 0)
+			int32 DebuffTotal = 0;
+			for (const FWHStatusEffectStruct& Effect : Status->GetStatusEffects())
 			{
-				Bar.DebuffCounts[i]->SetText(FText::AsNumber(Count));
+				if (Effect.Type == EWHStatusEffectType::Debuff)
+				{
+					DebuffTotal += FMath::Max(Effect.StackCount, 1);
+				}
 			}
+			bDebuffIncreased = Bar.LastStatusVersion >= 0 && DebuffTotal > Bar.DebuffTotal;
+			Bar.DebuffTotal = DebuffTotal;
+			Bar.LastStatusVersion = Status->GetChangeVersion();
+			Bar.StatusRow->SetEffects(Status->GetStatusEffects());
 		}
 
 		// 처음 본 몬스터는 기준값만 잡는다 (스폰되자마자 바가 뜨지 않게)
-		if (Bar.LastHealth >= 0.0f && (Health < Bar.LastHealth || DebuffTotal > Bar.LastDebuffTotal))
+		if (Bar.LastHealth >= 0.0f && (Health < Bar.LastHealth || bDebuffIncreased))
 		{
 			Bar.LastChangeTime = Now;
 		}
@@ -201,7 +178,6 @@ void UWHEnemyBarsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 			Bar.TrailPercent = HealthPercent;
 		}
 		Bar.LastHealth = Health;
-		Bar.LastDebuffTotal = DebuffTotal;
 		Bar.TrailPercent = FMath::FInterpTo(Bar.TrailPercent, HealthPercent, InDeltaTime, Style.TrailInterpSpeed);
 
 		const bool bRecentlyChanged = Now - Bar.LastChangeTime < Style.ShowSecondsAfterHit;
@@ -210,7 +186,7 @@ void UWHEnemyBarsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 
 		FVector2D ScreenPosition = FVector2D::ZeroVector;
 		const bool bShow = !Monster->IsDead()
-			&& (bRecentlyChanged || DebuffTotal > 0)
+			&& (bRecentlyChanged || Bar.DebuffTotal > 0)
 			&& FVector::DistSquared(CameraLocation, HeadLocation) < FMath::Square(Style.MaxDrawDistance)
 			&& UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, HeadLocation, ScreenPosition, false);
 

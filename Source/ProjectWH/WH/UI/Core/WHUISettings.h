@@ -2,10 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
-#include "GameplayTagContainer.h"
 #include "WHUISettings.generated.h"
 
 class UInputAction;
+class UMaterialInterface;
 class UTexture2D;
 class UUserWidget;
 
@@ -21,19 +21,6 @@ struct FWHEnemyBarSettingsStruct
 	/** 금테 두께 */
 	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "0.0"))
 	float FrameThickness = 1.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "1.0"))
-	float DebuffIconSize = 22.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "1"))
-	int32 DebuffCountFontSize = 15;
-
-	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "0"))
-	int32 DebuffCountOutlineSize = 2;
-
-	/** 디버프 아이콘끼리 간격 */
-	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "0.0"))
-	float DebuffSpacing = 6.0f;
 
 	/** 캡슐 꼭대기에서 바 아래쪽까지 높이 */
 	UPROPERTY(EditAnywhere, Category = "Layout", meta = (Units = "cm"))
@@ -52,7 +39,7 @@ struct FWHEnemyBarSettingsStruct
 	UPROPERTY(EditAnywhere, Category = "Color")
 	FLinearColor TrailColor = FLinearColor(1.0f, 1.0f, 1.0f, 0.85f);
 
-	/** 마지막으로 맞은 뒤 이만큼 보인다 (디버프가 남아 있으면 계속 보임) */
+	/** 마지막으로 맞거나 디버프가 늘어난 뒤 이만큼 보인다 (디버프가 남아 있으면 계속 보임) */
 	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (ClampMin = "0.0", Units = "s"))
 	float ShowSecondsAfterHit = 5.0f;
 
@@ -63,6 +50,48 @@ struct FWHEnemyBarSettingsStruct
 	/** 피해 잔상이 따라 내려오는 속도 (클수록 빠름) */
 	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (ClampMin = "0.0"))
 	float TrailInterpSpeed = 3.0f;
+};
+
+/** 체력바 위 버프·디버프 아이콘 줄 (적 체력바, 내 HUD, 파티원 공통) */
+USTRUCT()
+struct FWHStatusIconSettingsStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "1.0"))
+	float IconSize = 30.0f;
+
+	/** 아이콘끼리 간격 */
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "0.0"))
+	float Spacing = 8.0f;
+
+	/** 버프/디버프 구분 테두리 두께 */
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "0.0"))
+	float FrameThickness = 1.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "1"))
+	int32 CountFontSize = 10;
+
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "0"))
+	int32 CountOutlineSize = 2;
+
+	/** 스택 숫자 위치 (아이콘 오른쪽 아래 모서리에서 안쪽으로) */
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	FMargin CountOffset = FMargin(0.0f, 0.0f, 2.0f, 0.0f);
+
+	/** 아이콘 뒤 바탕 (테두리 안쪽) */
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor BackgroundColor = FLinearColor(0.02f, 0.02f, 0.03f, 0.85f);
+
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor BuffFrameColor = FLinearColor(0.85f, 0.68f, 0.30f, 1.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor DebuffFrameColor = FLinearColor(0.75f, 0.10f, 0.10f, 1.0f);
+
+	/** 남은 시간 게이지 (UI 머티리얼, StartTime·Duration 파라미터). 시간이 지난 만큼 덮는다 */
+	UPROPERTY(EditAnywhere, Category = "Timer")
+	TSoftObjectPtr<UMaterialInterface> TimerMaterial;
 };
 
 /**
@@ -99,10 +128,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Icons")
 	TSoftObjectPtr<UTexture2D> Skill2Icon;
 
-	/** 적 체력바 위에 띄울 디버프 (태그 개수 = 스택 수). 여기 있는 태그만 표시 */
-	UPROPERTY(Config, EditAnywhere, Category = "Icons", meta = (Categories = "State.Debuff"))
-	TMap<FGameplayTag, TSoftObjectPtr<UTexture2D>> EnemyDebuffIcons;
-
 	UPROPERTY(Config, EditAnywhere, Category = "Enemy Bars")
 	FWHEnemyBarSettingsStruct EnemyBars;
+
+	/** 어떤 GE를 띄울지·아이콘은 GE 에셋의 WH Status Icon 컴포넌트에서 정한다 */
+	UPROPERTY(Config, EditAnywhere, Category = "Status Icons")
+	FWHStatusIconSettingsStruct StatusIcons;
 };
