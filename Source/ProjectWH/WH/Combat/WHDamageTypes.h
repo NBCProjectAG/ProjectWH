@@ -61,3 +61,30 @@ struct PROJECTWH_API FWHDamageRowStruct : public FTableRowBase
 	UPROPERTY(EditAnywhere, Category = "WH|Damage")
 	FString Notes;
 };
+
+/** 머리 위에 뜨는 전투 숫자 종류. 색은 WH UI 설정에서 정한다 */
+UENUM(BlueprintType)
+enum class EWHCombatTextType : uint8
+{
+	DamageDealt,	// 내가 입힌 피해
+	CriticalDealt,	// 내가 입힌 치명타 피해
+	DamageTaken,	// 내가 받은 피해
+	Heal			// 내 체력 회복 (+n)
+};
+
+/** GMR payload: Message.Combat.TextShown (서버 Client RPC를 받은 로컬 클라이언트에서만 발행) */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHCombatTextMessageStruct
+{
+	GENERATED_BODY()
+
+	/** 맞은 쪽 캡슐 꼭대기 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Damage")
+	FVector Location = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Damage")
+	int32 Amount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Damage")
+	EWHCombatTextType Type = EWHCombatTextType::DamageDealt;
+};

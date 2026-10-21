@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "WH/Combat/WHDamageTypes.h"
 #include "WH/Interaction/WHBonfire.h"
 #include "WH/Record/WHRecordTypes.h"
 #include "WHPlayerController.generated.h"
@@ -94,6 +95,10 @@ public:
 	/** 층 전환 포탈 컷신 (UWHRunState_Floor가 호출). Origin 위치/회전을 원점으로 재생. */
 	UFUNCTION(Client, Reliable)
 	void Client_PlayCutscene(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin);
+
+	/** 머리 위 전투 숫자 (UWHCharacterAttributeSet). 연출이라 Unreliable. 받으면 Message.Combat.TextShown으로 UI에 넘긴다 */
+	UFUNCTION(Client, Unreliable)
+	void Client_ShowCombatText(FVector_NetQuantize Location, int32 Amount, EWHCombatTextType Type);
 
 	/**
 	 * 서버: 새 층의 시작 방을 이 클라에 알린다 (UWHRunState_Floor). 그 방 액터가 이 클라에 실제로 복제되면

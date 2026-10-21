@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
+#include "Fonts/SlateFontInfo.h"
 #include "WHUISettings.generated.h"
 
 class UInputAction;
@@ -50,6 +51,98 @@ struct FWHEnemyBarSettingsStruct
 	/** 피해 잔상이 따라 내려오는 속도 (클수록 빠름) */
 	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (ClampMin = "0.0"))
 	float TrailInterpSpeed = 3.0f;
+};
+
+/** 머리 위 전투 숫자 (입힌 피해 / 치명타 / 받은 피해 / 회복) */
+USTRUCT()
+struct FWHCombatTextSettingsStruct
+{
+	GENERATED_BODY()
+
+	/** 비워 두면 엔진 기본 굵은 글꼴. 크기는 아래 FontSize가 정한다 */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo Font;
+
+	UPROPERTY(EditAnywhere, Category = "Font", meta = (ClampMin = "1"))
+	int32 FontSize = 22;
+
+	UPROPERTY(EditAnywhere, Category = "Font", meta = (ClampMin = "1"))
+	int32 CriticalFontSize = 30;
+
+	UPROPERTY(EditAnywhere, Category = "Font", meta = (ClampMin = "0"))
+	int32 OutlineSize = 2;
+
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor OutlineColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.9f);
+
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor DamageDealtColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor CriticalDealtColor = FLinearColor(1.0f, 0.82f, 0.10f, 1.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor DamageTakenColor = FLinearColor(0.95f, 0.12f, 0.12f, 1.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor HealColor = FLinearColor(0.25f, 0.95f, 0.35f, 1.0f);
+
+	/** 회복 숫자 앞에 붙는 글자 ("+120") */
+	UPROPERTY(EditAnywhere, Category = "Text")
+	FString HealPrefix = TEXT("+");
+
+	/** 캡슐 꼭대기에서 숫자가 처음 뜨는 높이 */
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (Units = "cm"))
+	float HeadOffset = 20.0f;
+
+	/** 같은 자리에 겹치지 않게 처음 위치를 흩는 범위 (화면 픽셀, ±) */
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	FVector2D RandomOffset = FVector2D(30.0f, 10.0f);
+
+	/** 사라질 때까지 위로 떠오르는 거리 (화면 픽셀) */
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "0.0"))
+	float RiseDistance = 60.0f;
+
+	/** 클수록 처음에 빨리 떠오르고 끝에서 느려진다 (1 = 일정한 속도) */
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "1.0"))
+	float RiseEaseExponent = 2.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (ClampMin = "0.05", Units = "s"))
+	float Lifetime = 0.9f;
+
+	/** 전체 시간 중 이 비율이 지나면 흐려지기 시작한다 */
+	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float FadeStartFraction = 0.6f;
+
+	/** 치명타 숫자가 처음에 이만큼 커졌다가 PopTime 동안 원래 크기로 줄어든다 */
+	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (ClampMin = "1.0"))
+	float CriticalPopScale = 1.6f;
+
+	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (ClampMin = "0.0", Units = "s"))
+	float PopTime = 0.12f;
+
+	/** 카메라에서 이보다 먼 숫자는 안 그린다 */
+	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (ClampMin = "0.0", Units = "cm"))
+	float MaxDrawDistance = 4000.0f;
+
+	/** 한 화면에 동시에 뜨는 최대 개수. 넘치면 가장 오래된 숫자부터 지운다 */
+	UPROPERTY(EditAnywhere, Category = "Behavior", meta = (ClampMin = "1"))
+	int32 MaxCount = 40;
+};
+
+/** 상호작용 대상 위에 뜨는 안내 */
+USTRUCT()
+struct FWHInteractionPromptSettingsStruct
+{
+	GENERATED_BODY()
+
+	/** 안내 모양 (Interaction 뷰모델에 바인딩된 WBP). 아래쪽 가운데가 대상 머리 위에 붙는다 */
+	UPROPERTY(EditAnywhere, Category = "Widget")
+	TSoftClassPtr<UUserWidget> WidgetClass;
+
+	/** 대상 몸 꼭대기에서 안내 아래쪽까지 높이 */
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (Units = "cm"))
+	float HeightOffset = 30.0f;
 };
 
 /** 체력바 위 버프·디버프 아이콘 줄 (적 체력바, 내 HUD, 파티원 공통) */
@@ -130,6 +223,12 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Enemy Bars")
 	FWHEnemyBarSettingsStruct EnemyBars;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Combat Text")
+	FWHCombatTextSettingsStruct CombatText;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction Prompt")
+	FWHInteractionPromptSettingsStruct InteractionPrompt;
 
 	/** 어떤 GE를 띄울지·아이콘은 GE 에셋의 WH Status Icon 컴포넌트에서 정한다 */
 	UPROPERTY(Config, EditAnywhere, Category = "Status Icons")

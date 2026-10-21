@@ -62,9 +62,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Targeting")
 	float CursorMoveSpeed = 400.0f;
 
+	/** How far above the current ground the cursor may step up in one move (curbs, stairs). Anything taller is a wall. */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Targeting", meta = (ClampMin = "0.0", Units = "cm"))
+	float MaxStepUpHeight = 50.0f;
+
+	/** How far below the current ground the cursor may drop in one move (ledges, pits). */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Targeting", meta = (ClampMin = "0.0", Units = "cm"))
+	float MaxStepDownHeight = 500.0f;
+
 private:
 	void GetAimBasis(FVector& OutForward, FVector& OutRight) const;
-	FVector SnapToGround(const FVector& Location) const;
+	/** Walkable floor under Location within the step range, or false (wall, ceiling, steep slope, nothing below) */
+	bool SnapToGround(const FVector& Location, FVector& OutGround) const;
+	/** Moves CenterLocation by Delta along walkable ground; blocked by walls, slides along them on the free axis */
+	void TryMoveCenter(const FVector& Delta);
+	bool TryMoveCenterOnce(const FVector& Delta);
 	void UpdateReticlePositions() const;
 	void DestroyReticles();
 

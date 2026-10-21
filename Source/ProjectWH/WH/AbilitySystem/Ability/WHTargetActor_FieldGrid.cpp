@@ -3,6 +3,7 @@
 #include "WH/Characters/WHCharacter.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
@@ -10,8 +11,6 @@
 
 namespace
 {
-	constexpr float GroundTraceDistance = 1000.0f;
-
 	/** Reticles are flat ground decals: lift them off the floor or they z-fight with it and flicker */
 	const FVector ReticleGroundOffset(0.0f, 0.0f, 2.0f);
 }
@@ -67,30 +66,68 @@ void AWHTargetActor_FieldGrid::GetAimBasis(FVector& OutForward, FVector& OutRigh
 	OutRight = FRotationMatrix(FlatRotation).GetUnitAxis(EAxis::Y);
 }
 
-FVector AWHTargetActor_FieldGrid::SnapToGround(const FVector& Location) const
+bool AWHTargetActor_FieldGrid::SnapToGround(const FVector& Location, FVector& OutGround) const
 {
 	UWorld* World = GetWorld();
 	if (!World)
 	{
-		return Location;
+		return false;
 	}
 
+	FCollisionQueryParams QueryParams;
+	float WalkableFloorZ = 0.7f;
+	if (const ACharacter* Character = PrimaryPC ? Cast<ACharacter>(PrimaryPC->GetPawn()) : nullptr)
+	{
+		QueryParams.AddIgnoredActor(Character);
+		WalkableFloorZ = Character->GetCharacterMovement()->GetWalkableFloorZ();
+	}
+
+	const FVector TraceStart = Location + FVector(0.f, 0.f, MaxStepUpHeight);
+	const FVector TraceEnd = Location - FVector(0.f, 0.f, MaxStepDownHeight);
+
+	// A trace that starts inside a wall reports a hit at its own start point; taking that as ground
+	// made the cursor climb walls one step per frame. Only real walkable floors count.
+	FHitResult Hit;
+	if (World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_Visibility, QueryParams)
+		&& !Hit.bStartPenetrating && Hit.ImpactNormal.Z >= WalkableFloorZ)
+	{
+		OutGround = Hit.ImpactPoint;
+		return true;
+	}
+	return false;
+}
+
+bool AWHTargetActor_FieldGrid::TryMoveCenterOnce(const FVector& Delta)
+{
+	UWorld* World = GetWorld();
+	FVector Ground;
+	if (!World || Delta.IsNearlyZero() || !SnapToGround(CenterLocation + Delta, Ground))
+	{
+		return false;
+	}
+
+	// Don't pass through a wall to the floor on its other side
 	FCollisionQueryParams QueryParams;
 	if (PrimaryPC && PrimaryPC->GetPawn())
 	{
 		QueryParams.AddIgnoredActor(PrimaryPC->GetPawn());
 	}
-
-	const FVector TraceStart = Location + FVector(0.f, 0.f, GroundTraceDistance * 0.5f);
-	const FVector TraceEnd = Location - FVector(0.f, 0.f, GroundTraceDistance * 0.5f);
-
-	FHitResult Hit;
-	if (World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_Visibility, QueryParams))
+	const FVector StepUp(0.f, 0.f, MaxStepUpHeight);
+	if (World->LineTraceTestByChannel(CenterLocation + StepUp, Ground + StepUp, ECC_Visibility, QueryParams))
 	{
-		return Hit.ImpactPoint;
+		return false;
 	}
 
-	return Location;
+	CenterLocation = Ground;
+	return true;
+}
+
+void AWHTargetActor_FieldGrid::TryMoveCenter(const FVector& Delta)
+{
+	if (!TryMoveCenterOnce(Delta) && !TryMoveCenterOnce(FVector(Delta.X, 0.f, 0.f)))
+	{
+		TryMoveCenterOnce(FVector(0.f, Delta.Y, 0.f));
+	}
 }
 
 void AWHTargetActor_FieldGrid::SetReticleClass(TSubclassOf<AWHTargetReticle> InReticleClass)
@@ -129,7 +166,7 @@ void AWHTargetActor_FieldGrid::MoveCenter(const FVector2D& InputVector, float De
 	GetAimBasis(Forward, Right);
 
 	const FVector Delta = (Forward * InputVector.Y + Right * InputVector.X) * CursorMoveSpeed * DeltaSeconds;
-	CenterLocation = SnapToGround(CenterLocation + Delta);
+	TryMoveCenter(Delta);
 
 	UE_LOG(LogProjectWHGAS, Verbose, TEXT("WHTargetActor_FieldGrid::MoveCenter: Input=%s Delta=%s -> CenterLocation=%s"),
 		*InputVector.ToString(), *Delta.ToString(), *CenterLocation.ToString());
@@ -155,7 +192,13 @@ void AWHTargetActor_FieldGrid::StartTargeting(UGameplayAbility* Ability)
 
 	Character->SetActiveFieldTargetActor(this);
 
-	CenterLocation = SnapToGround(Character->GetActorLocation() + Character->GetActorForwardVector() * InitialForwardDistance);
+	// Start under the caster's feet, then walk the cursor forward like a WASD move so a wall in front stops it
+	const FVector Feet = Character->GetActorLocation() - FVector(0.f, 0.f, Character->GetSimpleCollisionHalfHeight());
+	if (!SnapToGround(Feet, CenterLocation))
+	{
+		CenterLocation = Feet;
+	}
+	TryMoveCenter(Character->GetActorForwardVector() * InitialForwardDistance);
 
 	UE_LOG(LogProjectWHGAS, Log, TEXT("WHTargetActor_FieldGrid::StartTargeting: Character=%s CharacterLoc=%s -> CenterLocation=%s"),
 		*Character->GetName(), *Character->GetActorLocation().ToString(), *CenterLocation.ToString());

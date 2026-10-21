@@ -159,6 +159,15 @@ void AWHPlayerController::Client_PlayBonfireCutscene_Implementation(EWHBonfireCu
 	}
 }
 
+void AWHPlayerController::Client_ShowCombatText_Implementation(FVector_NetQuantize Location, int32 Amount, EWHCombatTextType Type)
+{
+	FWHCombatTextMessageStruct Message;
+	Message.Location = Location;
+	Message.Amount = Amount;
+	Message.Type = Type;
+	WHMessageTags::Broadcast(this, WHMessageTags::Combat_TextShown, Message);
+}
+
 void AWHPlayerController::Client_ReceiveRunResult_Implementation(const FWHRunResultStruct& Result)
 {
 	UE_LOG(LogTemp, Log, TEXT("[WHRecord] Result received (%d players)"), Result.Party.Num());
