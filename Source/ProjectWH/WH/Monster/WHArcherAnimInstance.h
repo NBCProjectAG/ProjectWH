@@ -11,7 +11,7 @@ class PROJECTWH_API UWHArcherAnimInstance : public UAnimInstance
 public:
     virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
-    // Direction relative to the facing actor: forward 0, right 90, back +/-180.
+    // 캐릭터가 바라보는 방향 기준. 앞 0도, 오른쪽 90도, 뒤 ±180도
     UPROPERTY(BlueprintReadOnly, Transient, Category="Movement")
     float MovementDirection = 0.f;
 };

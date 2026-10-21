@@ -226,9 +226,9 @@ void UWHMonsterMeleeAbility::ActivateAbility(
             true);
     }
 
-    // Pelvis-rooted clips keep their body motion in the pose. An opt-in curve
-    // supplies the horizontal travel removed from that pose to CharacterMovement.
-    // Other attacks have no curve and retain their existing behavior.
+    // 골반이 최상위 본인 모션은 몸의 움직임을 자세에 유지
+    // 자세에서 분리한 수평 이동량은 지정한 커브로 캐릭터 이동에 반영
+    // 해당 커브가 없는 공격은 기존 동작 유지
     const UAnimMontage* TravelMontage = ActiveAttackPattern.Montage.Get();
     if (!TravelMontage->SlotAnimTracks.IsEmpty()
         && !TravelMontage->SlotAnimTracks[0].AnimTrack.AnimSegments.IsEmpty())

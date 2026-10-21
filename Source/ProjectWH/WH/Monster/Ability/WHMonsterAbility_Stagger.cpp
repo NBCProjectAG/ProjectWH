@@ -7,6 +7,7 @@
 #include "WH/Combat/WHCombatSettings.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
+#include "WH/Monster/Shaman/WHShamanPoisonRain.h"
 
 UWHMonsterAbility_Stagger::UWHMonsterAbility_Stagger()
 {
@@ -42,13 +43,21 @@ void UWHMonsterAbility_Stagger::ActivateAbility(
 
 	Monster->StopBlocking();
 
+	// 낙하 시전이 멈춰 둔 AI는 시전을 취소한 경직 쪽에서 다시 켠다
+	UBrainComponent* CastBrain = nullptr;
+	if (auto* Rain = Monster->FindComponentByClass<UWHShamanPoisonRainComponent>())
+	{
+		CastBrain = Rain->CancelForStagger();
+	}
+
 	if (AAIController* AI = Cast<AAIController>(Monster->GetController()))
 	{
 		UBrainComponent* Brain = AI->GetBrainComponent();
 
 		// 실행 중이던 AI만 나중에 재시작
-		if (Brain && Brain->IsRunning())
+		if (Brain && (Brain->IsRunning() || Brain == CastBrain))
 		{
+			bOwnsCastPause = Brain == CastBrain && Brain->IsPaused();
 			StoppedBrain = Brain;
 			Brain->StopLogic(TEXT("Stagger"));
 		}
@@ -64,6 +73,9 @@ void UWHMonsterAbility_Stagger::ActivateAbility(
 			ASC->CancelAbilityHandle(Spec->Handle);
 		}
 	}
+// 능력 취소로 끝나지 않은 조준이나 시전 모션까지 정리
+
+	Monster->InterruptAttackMontages();
 
 	if (UCharacterMovementComponent* Movement = Monster->GetCharacterMovement())
 	{
@@ -136,6 +148,8 @@ void UWHMonsterAbility_Stagger::EndAbility(
 	StoppedBrain.Reset();
 	const bool bWasReacting = bReacting;
 	bReacting = false;
+	const bool bResumeCastPause = bOwnsCastPause;
+	bOwnsCastPause = false;
 
 	if (bWasReacting && Monster && !Monster->IsActorBeingDestroyed())
 	{
@@ -147,6 +161,9 @@ void UWHMonsterAbility_Stagger::EndAbility(
 		if (!Monster->IsDead() && IsValid(Brain) && AI && AI->GetBrainComponent() == Brain
 			&& !(ASC && ASC->HasAnyMatchingGameplayTags(Monster->GetHealthStaggerBlockedTags())))
 		{
+			// 시전의 일시정지는 재시작만으로 풀리지 않아 먼저 해제
+			if (bResumeCastPause && Brain->IsPaused())
+				Brain->ResumeLogic(TEXT("Stagger ended after shaman cast"));
 			Brain->RestartLogic();
 		}
 

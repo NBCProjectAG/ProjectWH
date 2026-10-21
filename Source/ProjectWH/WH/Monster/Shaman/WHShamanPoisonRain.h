@@ -99,6 +99,8 @@ public:
     UFUNCTION(BlueprintCallable, Category="Monster|Shaman") bool StartPoisonRain(AActor* Target);
     // 낙하 전에는 경고도 제거하고, 이미 낙하한 구슬/구름은 그대로 유지한다.
     UFUNCTION(BlueprintCallable, Category="Monster|Shaman") void CancelPoisonRain();
+    // 시전 때문에 멈췄던 AI의 재개 책임을 경직 GA로 넘긴다
+    UBrainComponent* CancelForStagger();
     UFUNCTION(BlueprintPure, Category="Monster|Shaman") bool IsCasting() const { return Phase != EWHShamanCastPhaseType::Idle; }
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -106,6 +108,7 @@ protected:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 private:
+    friend class FWHMonsterCombatInterruptionTest;
     UPROPERTY(ReplicatedUsing=OnRep_Phase) EWHShamanCastPhaseType Phase = EWHShamanCastPhaseType::Idle;
     UPROPERTY(Transient) TObjectPtr<UAnimMontage> LoadedMontage;
     UPROPERTY(Transient) TObjectPtr<UDecalComponent> CasterCircle;
