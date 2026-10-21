@@ -2,6 +2,7 @@
 #include "AbilitySystemComponent.h"
 #include "AIController.h"
 #include "BrainComponent.h"
+#include "Abilities/Tasks/AbilityTask_WaitGameplayEffectApplied_Self.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "WH/Combat/WHCombatSettings.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
@@ -69,6 +70,35 @@ void UWHMonsterAbility_Stagger::ActivateAbility(
 		Movement->StopMovementImmediately();
 	}
 
+	PlayReaction(Monster, ASC);
+	bReacting = true;
+
+	// 경직 중에 경직이 또 걸리면(연타) 태그는 그대로라 재발동이 없다 → 새 경직 GE마다 반응을 다시 튼다
+	FGameplayTagRequirements GrantedTagRequirements;
+	GrantedTagRequirements.RequireTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Staggered")));
+	UAbilityTask_WaitGameplayEffectApplied_Self* WaitReapplied = UAbilityTask_WaitGameplayEffectApplied_Self::WaitGameplayEffectAppliedToSelf(
+		this, FGameplayTargetDataFilterHandle(), FGameplayTagRequirements(), FGameplayTagRequirements(), FGameplayTagRequirements(), GrantedTagRequirements);
+	WaitReapplied->OnApplied.AddDynamic(this, &UWHMonsterAbility_Stagger::OnStaggerReapplied);
+	WaitReapplied->ReadyForActivation();
+}
+
+void UWHMonsterAbility_Stagger::OnStaggerReapplied(AActor* Source, FGameplayEffectSpecHandle SpecHandle, FActiveGameplayEffectHandle ActiveHandle)
+{
+	AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+
+	// 한 프레임에 반응은 한 번: 발동시킨 GE의 적용 알림도 발동 직후 같은 프레임에 오고, 경직 여러 개가 한 번에 붙기도 한다.
+	// 그 밖엔 발동 때와 같은 조건: 사망·넉백 등 다른 반응 중이면 건너뛴다
+	if (GFrameCounter == LastReactionFrame || !Monster || !ASC || Monster->IsDead() || ASC->HasAnyMatchingGameplayTags(Monster->GetHealthStaggerBlockedTags()))
+	{
+		return;
+	}
+
+	PlayReaction(Monster, ASC);
+}
+
+void UWHMonsterAbility_Stagger::PlayReaction(AWHMonsterCharacterBase* Monster, UAbilitySystemComponent* ASC)
+{
 	// 반응 길이·세기 = 남은 시간이 가장 긴 경직 GE의 시간과 레벨(세기 단계, 0 = 몬스터 기본값)
 	float Duration = 0.0f;
 	int32 ImpulseLevel = 0;
@@ -89,9 +119,9 @@ void UWHMonsterAbility_Stagger::ActivateAbility(
 		? GetDefault<UWHCombatSettings>()->GetStaggerImpulse(ImpulseLevel)
 		: -1.0f;
 	Monster->SetStaggerVisual(true, Duration, ImpulseStrength);
-	bReacting = true;
+	LastReactionFrame = GFrameCounter;
 
-	UE_LOG(LogTemp, Log, TEXT("[MonsterStagger] %s started: %.2f seconds, level %d"), *GetNameSafe(Monster), Duration, ImpulseLevel);
+	UE_LOG(LogTemp, Log, TEXT("[MonsterStagger] %s reaction: %.2f seconds, level %d"), *GetNameSafe(Monster), Duration, ImpulseLevel);
 }
 
 void UWHMonsterAbility_Stagger::EndAbility(
