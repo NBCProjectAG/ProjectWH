@@ -19,6 +19,9 @@ class PROJECTWH_API UWHCharacterAttributeSet : public UAttributeSet
 public:
 	UWHCharacterAttributeSet();
 
+	/** 서버: 피해 계산이 치명타를 굴린 직후 표시. 바로 이어지는 체력 반영에서 전투 숫자 색을 고르고 지운다 */
+	void MarkPendingCriticalHit(bool bCritical) const { bPendingCriticalHit = bCritical; }
+
 	// 모두에게 복제 — 보스/파티원 체력바(HUD)가 다른 클라이언트에서도 보여야 함
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Health, Category = "Attributes")
 	FGameplayAttributeData Health;
@@ -195,5 +198,11 @@ private:
 	/** 서버: 실제로 바뀐 체력(최대치 초과/0 미만 제외)으로 대미지/회복/처치 통계 (RECORDS.md §3.1) */
 	void RecordHealthChange(const FGameplayEffectModCallbackData& Data, float HealthBefore) const;
 
+	/** 서버: 입힌 피해는 때린 플레이어에게, 받은 피해·회복은 맞은 플레이어에게 머리 위 숫자를 보낸다 */
+	void SendCombatText(const FGameplayEffectModCallbackData& Data, float HealthBefore, bool bCritical) const;
+
 	float HealthBeforeExecute = 0.f;
+
+	/** 피해 계산(Execution) → PostGameplayEffectExecute 사이에만 쓰는 치명타 표시 */
+	mutable bool bPendingCriticalHit = false;
 };

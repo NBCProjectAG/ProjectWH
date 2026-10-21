@@ -40,6 +40,8 @@ namespace WHMessageTags
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Interaction_FocusChanged, "Message.Interaction.FocusChanged", "Local player's interaction target changed; show/hide the prompt (FWHInteractionFocusMessageStruct)");
 
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Combat_TextShown, "Message.Combat.TextShown", "Local player should show a floating damage/heal number (FWHCombatTextMessageStruct)");
+
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Loot_AllLooted, "Message.Loot.AllLooted", "Every connected player took their share of a corpse/chest; the owner decides removal (FWHLootAllLootedMessageStruct)");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Gold_Changed, "Message.Gold.Changed", "Local player's gold changed (FWHGoldChangedMessageStruct)");

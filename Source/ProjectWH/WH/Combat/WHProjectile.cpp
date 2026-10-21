@@ -23,12 +23,8 @@ AWHProjectile::AWHProjectile()
 	// Sphere collision setup
 	CollisionComponent = CreateDefaultSubobject<USphereComponent>(TEXT("SphereComp"));
 	CollisionComponent->InitSphereRadius(15.0f);
+	// 충돌 규칙은 프로젝트 설정의 Projectile 프로필 (벽·물체·폰은 막고, 다른 투사체는 통과)
 	CollisionComponent->SetCollisionProfileName(TEXT("Projectile"));
-	CollisionComponent->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	CollisionComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
-	CollisionComponent->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
-	CollisionComponent->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
-	CollisionComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	CollisionComponent->OnComponentHit.AddDynamic(this, &AWHProjectile::OnHit);
 	RootComponent = CollisionComponent;
 

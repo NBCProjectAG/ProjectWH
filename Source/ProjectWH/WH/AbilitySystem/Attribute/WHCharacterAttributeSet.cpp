@@ -2,6 +2,7 @@
 #include "Net/UnrealNetwork.h"
 #include "GameplayEffectExtension.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Core/WHPlayerController.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/PCG/RoomTraps/WHRoomTrapBase.h"
@@ -245,6 +246,7 @@ bool UWHCharacterAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallba
 			{
 				Character->OnDamageDodged();
 			}
+			bPendingCriticalHit = false;
 			return false;
 		}
 		HealthBeforeExecute = GetHealth();
@@ -312,6 +314,43 @@ void UWHCharacterAttributeSet::RecordHealthChange(const FGameplayEffectModCallba
 	}
 }
 
+void UWHCharacterAttributeSet::SendCombatText(const FGameplayEffectModCallbackData& Data, float HealthBefore, bool bCritical) const
+{
+	const AActor* Target = Data.Target.AbilityActorInfo.IsValid() ? Data.Target.AbilityActorInfo->AvatarActor.Get() : nullptr;
+	if (!Target || !Target->HasAuthority() || HealthBefore <= 0.f)
+	{
+		return;
+	}
+
+	const FVector HeadLocation = Target->GetActorLocation() + FVector(0.f, 0.f, Target->GetSimpleCollisionHalfHeight());
+	// 피해는 깎인 만큼이 아니라 들어온 만큼 (막타 초과분 포함), 회복은 실제로 찬 만큼
+	const int32 Damage = FMath::RoundToInt32(-Data.EvaluatedData.Magnitude);
+	const int32 Healed = FMath::RoundToInt32(GetHealth() - HealthBefore);
+
+	if (const AWHCharacter* Player = Cast<AWHCharacter>(Target))
+	{
+		AWHPlayerController* PC = Cast<AWHPlayerController>(Player->GetController());
+		if (PC && Damage > 0)
+		{
+			PC->Client_ShowCombatText(HeadLocation, Damage, EWHCombatTextType::DamageTaken);
+		}
+		else if (PC && Healed > 0)
+		{
+			PC->Client_ShowCombatText(HeadLocation, Healed, EWHCombatTextType::Heal);
+		}
+		return;
+	}
+
+	const UAbilitySystemComponent* SourceASC = Data.EffectSpec.GetContext().GetOriginalInstigatorAbilitySystemComponent();
+	const AWHCharacter* Attacker = SourceASC ? Cast<AWHCharacter>(SourceASC->GetAvatarActor()) : nullptr;
+	AWHPlayerController* AttackerPC = Attacker ? Cast<AWHPlayerController>(Attacker->GetController()) : nullptr;
+	if (AttackerPC && Damage > 0 && Cast<AWHMonsterCharacterBase>(Target))
+	{
+		AttackerPC->Client_ShowCombatText(HeadLocation, Damage,
+			bCritical ? EWHCombatTextType::CriticalDealt : EWHCombatTextType::DamageDealt);
+	}
+}
+
 void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
 {
 	Super::PostGameplayEffectExecute(Data);
@@ -320,6 +359,8 @@ void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMo
 	{
 		SetHealth(FMath::Clamp(GetHealth(), 0.f, GetMaxHealth()));
 		RecordHealthChange(Data, HealthBeforeExecute);
+		SendCombatText(Data, HealthBeforeExecute, bPendingCriticalHit);
+		bPendingCriticalHit = false;
 
 		AActor* AvatarActor = Data.Target.AbilityActorInfo.IsValid() ? Data.Target.AbilityActorInfo->AvatarActor.Get() : nullptr;
 		AWHCharacter* Character = Cast<AWHCharacter>(AvatarActor);

@@ -64,6 +64,9 @@ namespace WHMessageTags
 	// Interaction (로컬 플레이어 클라이언트)
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Interaction_FocusChanged);
 
+	// Combat (서버 Client RPC를 받은 로컬 플레이어 클라이언트)
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Combat_TextShown);
+
 	// Loot (서버 권위, 클라이언트는 OnRep에서 수신)
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Loot_AllLooted);
 

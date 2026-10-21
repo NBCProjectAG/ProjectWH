@@ -8,7 +8,9 @@
 #include "Types/MVVMViewModelCollection.h"
 #include "WH/Core/Loading/WHLoadingSubsystem.h"
 #include "WH/Core/Message/WHMessageTags.h"
+#include "WH/UI/InGame/WHCombatTextWidget.h"
 #include "WH/UI/InGame/WHEnemyBarsWidget.h"
+#include "WH/UI/InGame/WHInteractionPromptWidget.h"
 #include "WH/UI/ViewModels/WHAugmentSelectViewModel.h"
 #include "WH/UI/ViewModels/WHBossViewModel.h"
 #include "WH/UI/ViewModels/WHCharacterStatusViewModel.h"
@@ -102,15 +104,23 @@ void UWHUIManagerSubsystem::HandleLoadingScreenHidden()
 		HUDWidget->AddToPlayerScreen(GetLayerZOrder(EWHUILayerType::Game));
 	}
 
-	// 적 머리 위 체력바는 HUD 아래에 깐다
-	if (EnemyBarsWidget)
+	// 월드 위치에 붙는 표시(적 체력바, 전투 숫자, 상호작용 안내)는 HUD 아래에 깐다
+	for (UUserWidget* Widget : WorldWidgets)
 	{
-		EnemyBarsWidget->RemoveFromParent();
+		if (Widget)
+		{
+			Widget->RemoveFromParent();
+		}
 	}
-	EnemyBarsWidget = CreateWidget<UWHEnemyBarsWidget>(PC, UWHEnemyBarsWidget::StaticClass());
-	if (EnemyBarsWidget)
+	WorldWidgets.Reset();
+	for (const TSubclassOf<UUserWidget>& WidgetClass : { TSubclassOf<UUserWidget>(UWHEnemyBarsWidget::StaticClass()),
+		TSubclassOf<UUserWidget>(UWHCombatTextWidget::StaticClass()), TSubclassOf<UUserWidget>(UWHInteractionPromptWidget::StaticClass()) })
 	{
-		EnemyBarsWidget->AddToPlayerScreen(GetLayerZOrder(EWHUILayerType::Game) - 1);
+		if (UUserWidget* Widget = CreateWidget<UUserWidget>(PC, WidgetClass))
+		{
+			Widget->AddToPlayerScreen(GetLayerZOrder(EWHUILayerType::Game) - 1);
+			WorldWidgets.Add(Widget);
+		}
 	}
 }
 
@@ -177,11 +187,14 @@ void UWHUIManagerSubsystem::ClearAll()
 		HUDWidget = nullptr;
 	}
 
-	if (EnemyBarsWidget)
+	for (UUserWidget* Widget : WorldWidgets)
 	{
-		EnemyBarsWidget->RemoveFromParent();
-		EnemyBarsWidget = nullptr;
+		if (Widget)
+		{
+			Widget->RemoveFromParent();
+		}
 	}
+	WorldWidgets.Reset();
 
 	ApplyInputMode();
 }

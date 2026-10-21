@@ -186,6 +186,15 @@ void UWHBasicDamageExecution::Execute_Implementation(
         return;
     }
 
+    // 치명타 여부는 바로 이어지는 체력 반영(맞는 쪽 AttributeSet)이 전투 숫자 색으로 쓴다
+    if (const UAbilitySystemComponent* TargetASC = ExecutionParams.GetTargetAbilitySystemComponent())
+    {
+        if (const UWHCharacterAttributeSet* TargetSet = TargetASC->GetSet<UWHCharacterAttributeSet>())
+        {
+            TargetSet->MarkPendingCriticalHit(CritMultiplier > 1.f);
+        }
+    }
+
     OutExecutionOutput.AddOutputModifier(FGameplayModifierEvaluatedData(
         UWHCharacterAttributeSet::GetHealthAttribute(),
         EGameplayModOp::Additive,
