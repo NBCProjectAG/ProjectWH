@@ -105,6 +105,10 @@ protected:
     // 기존 데미지 GE 사용
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Attack")
     TSubclassOf<UGameplayEffect> DamageEffectClass;
+
+    // 타격 표(DT_WHDamage) 줄: 이 공격의 계수·성질
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Attack")
+    FName DamageId;
     
     // 전방 판정 거리
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Attack",

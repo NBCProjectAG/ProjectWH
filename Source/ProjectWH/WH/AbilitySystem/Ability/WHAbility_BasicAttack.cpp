@@ -489,6 +489,7 @@ void UWHAbility_BasicAttack::ApplyDamageToTarget(AActor* TargetActor, const FGam
 			{
 				DamageSpec.Data->AddDynamicAssetTag(DamageTypeTag);
 			}
+			FWHCombatStatics::StampDamageRow(*DamageSpec.Data.Get(), MeleeDamageId, GetAvatarActorFromActorInfo());
 			TargetASC->ApplyGameplayEffectSpecToSelf(*DamageSpec.Data.Get());
 		}
 	}

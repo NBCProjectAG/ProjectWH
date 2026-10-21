@@ -142,6 +142,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (EditCondition = "bBurstOnEnd"))
 	int32 BurstCollapseMinMass = 3;
 
+	/** 타격 표(DT_WHDamage) 줄: 끝날 때 폭발. 비우면 DamageId */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (EditCondition = "bBurstOnEnd"))
+	FName BurstDamageId;
+
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (EditCondition = "bBurstOnEnd"))
 	TObjectPtr<UNiagaraSystem> BurstVFX;
 

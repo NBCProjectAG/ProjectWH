@@ -140,7 +140,7 @@ void AWHPersistentField::TickDamage()
 			continue;
 		}
 
-		if (!FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this, TargetASC, DamageEffectClass, SourceAbilityTags))
+		if (!FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this, TargetASC, DamageEffectClass, SourceAbilityTags, DamageId))
 		{
 			UE_LOG(LogProjectWHGAS, Warning, TEXT("[AWHPersistentField] Damage tick skipped: Instigator ASC is null for %s!"), *GetNameSafe(GetInstigator()));
 		}

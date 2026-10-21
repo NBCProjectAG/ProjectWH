@@ -93,6 +93,10 @@ protected:
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 	FGameplayTagContainer SourceAbilityTags;
 
+	/** 타격 표(DT_WHDamage) 줄. 장판 피해의 계수·성질. 비우면 예전 칸 계수 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Damage")
+	FName DamageId;
+
 private:
 	FTimerHandle TickTimerHandle;
 	FTimerHandle ActivationTimerHandle;

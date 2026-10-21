@@ -67,7 +67,7 @@ void AWHCosmicSatellite::Tick(float DeltaSeconds)
 		if (HasAuthority())
 		{
 			FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(SeekTarget), DamageEffectClass, SourceAbilityTags);
+				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(SeekTarget), DamageEffectClass, SourceAbilityTags, DamageId);
 			FWHCosmicStatics::AddMass(GetInstigator(), SeekTarget, MassPerHit, CollapseClass, DamageEffectClass, SourceAbilityTags);
 			Multicast_Impact(SeekTarget->GetActorLocation());
 			Destroy();

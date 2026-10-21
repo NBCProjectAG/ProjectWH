@@ -226,7 +226,7 @@ void AWHProjectile::OnHit(
 			}
 			else if (DamageEffectClass)
 			{
-				if (!FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this, TargetASC, DamageEffectClass, SourceAbilityTags))
+				if (!FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this, TargetASC, DamageEffectClass, SourceAbilityTags, DamageId))
 				{
 					UE_LOG(LogTemp, Warning, TEXT("[AWHProjectile] Damage skipped: Instigator ASC is null for %s!"), *GetNameSafe(GetInstigator()));
 				}

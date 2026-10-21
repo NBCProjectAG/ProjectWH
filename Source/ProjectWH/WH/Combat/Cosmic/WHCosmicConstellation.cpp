@@ -130,7 +130,7 @@ void AWHCosmicConstellation::ArriveAtEnemy(TWeakObjectPtr<AActor> Enemy)
 	{
 		StarLocation = GetHeadLocation(Actor);
 		FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags);
+			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags, DamageId);
 		Multicast_Hits({ FVector_NetQuantize(StarLocation) });
 
 		// 새로 이어진 적은 앞서 이어진 별 몫까지 받는다 → 끝나면 별자리의 적 전원 별가루 = 별 수
@@ -282,7 +282,7 @@ void AWHCosmicConstellation::ApplyStrike()
 		if (AActor* Actor = Weak.Get(); IsAlive(Actor))
 		{
 			FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags);
+				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags, DamageId);
 			HitLocations.Add(GetHeadLocation(Actor));
 		}
 	}

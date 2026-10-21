@@ -3,6 +3,9 @@
 #include "AbilitySystemGlobals.h"
 #include "GameplayEffect.h"
 #include "WHCombatSettings.h"
+#include "WHDamageTypes.h"
+#include "WH/AbilitySystem/Component/WHAugmentComponent.h"
+#include "WH/Characters/WHCharacter.h"
 #include "Camera/CameraShakeBase.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
@@ -50,7 +53,8 @@ bool FWHCombatStatics::ApplyMagicDamage(
 	AActor* EffectCauser,
 	UAbilitySystemComponent* TargetASC,
 	TSubclassOf<UGameplayEffect> DamageEffectClass,
-	const FGameplayTagContainer& SourceAbilityTags)
+	const FGameplayTagContainer& SourceAbilityTags,
+	FName DamageId)
 {
 	if (!TargetASC || !DamageEffectClass)
 	{
@@ -77,7 +81,65 @@ bool FWHCombatStatics::ApplyMagicDamage(
 		DamageSpec.Data->AddDynamicAssetTag(MagicDamageTag);
 	}
 	DamageSpec.Data->CapturedSourceTags.GetSpecTags().AppendTags(SourceAbilityTags);
+	if (!DamageId.IsNone())
+	{
+		StampDamageRow(*DamageSpec.Data.Get(), DamageId, Instigator);
+	}
 	TargetASC->ApplyGameplayEffectSpecToSelf(*DamageSpec.Data.Get());
+	return true;
+}
+
+bool FWHCombatStatics::StampDamageRow(FGameplayEffectSpec& Spec, FName DamageId, const AActor* Instigator)
+{
+	const UDataTable* Table = GetMutableDefault<UWHCombatSettings>()->GetDamageTable();
+	if (!Table || DamageId.IsNone())
+	{
+		return false;
+	}
+
+	// 스킬 칸 피해면 그 칸 티어 줄이 먼저 (예: Cosmic_S1_Bolt → Cosmic_S1_Bolt_T2)
+	const FWHDamageRowStruct* Row = nullptr;
+	const AWHCharacter* Character = Cast<AWHCharacter>(Instigator);
+	const UWHAugmentComponent* Augments = Character ? Character->GetAugmentComponent() : nullptr;
+	if (Augments)
+	{
+		const FGameplayTagContainer& SpecTags = Spec.CapturedSourceTags.GetSpecTags();
+		for (const TCHAR* SlotTagName : { TEXT("Ability.Skill1"), TEXT("Ability.Skill2") })
+		{
+			const FGameplayTag SlotTag = FGameplayTag::RequestGameplayTag(SlotTagName);
+			const int32 Tier = SpecTags.HasTagExact(SlotTag) ? Augments->GetAppliedSkillTier(SlotTag) : 0;
+			if (Tier > 0)
+			{
+				Row = Table->FindRow<FWHDamageRowStruct>(FName(*FString::Printf(TEXT("%s_T%d"), *DamageId.ToString(), Tier)), TEXT("StampDamageRow"), false);
+				break;
+			}
+		}
+	}
+	if (!Row)
+	{
+		Row = Table->FindRow<FWHDamageRowStruct>(DamageId, TEXT("StampDamageRow"), false);
+	}
+	if (!Row)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHCombat] DamageId %s not found in %s"), *DamageId.ToString(), *GetNameSafe(Table));
+		return false;
+	}
+
+	Spec.SetSetByCallerMagnitude(WHDamageTags::SetByCaller_Coefficient, Row->Coefficient);
+	Spec.SetSetByCallerMagnitude(WHDamageTags::SetByCaller_Flat, Row->FlatDamage);
+	if (Row->bCanCrit)
+	{
+		Spec.AddDynamicAssetTag(WHDamageTags::Property_CanCrit);
+	}
+	if (Row->bIgnoreDefense)
+	{
+		Spec.AddDynamicAssetTag(WHDamageTags::Property_IgnoreDefense);
+	}
+	if (Row->ElementTag.IsValid())
+	{
+		Spec.AddDynamicAssetTag(Row->ElementTag);
+	}
+	Spec.AppendDynamicAssetTags(Row->DamageTypeTags);
 	return true;
 }
 

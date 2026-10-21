@@ -177,7 +177,7 @@ void AWHCosmicProjectile::OnServerImpact(const FHitResult& Hit, AActor* DirectTa
 			continue;
 		}
 		FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags);
+			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags, DamageId);
 		FWHCosmicStatics::AddMass(GetInstigator(), Actor, MassPerHit, CollapseClass, DamageEffectClass, SourceAbilityTags, bCanTriggerCollapse);
 	}
 }
@@ -231,7 +231,7 @@ bool AWHCosmicProjectile::HitPassingEnemy(AActor* Enemy)
 
 	DraggedActors.Add(Enemy);
 	FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-		UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Enemy), DamageEffectClass, SourceAbilityTags);
+		UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Enemy), DamageEffectClass, SourceAbilityTags, DamageId);
 	FWHCosmicStatics::AddMass(GetInstigator(), Enemy, MassPerHit, CollapseClass, DamageEffectClass, SourceAbilityTags, bCanTriggerCollapse);
 	return true;
 }

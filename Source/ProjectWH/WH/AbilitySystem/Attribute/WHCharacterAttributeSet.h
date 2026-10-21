@@ -78,6 +78,47 @@ public:
 	FGameplayAttributeData Skill2Coefficient;
 	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, Skill2Coefficient)
 
+	// 피해 계산 (ProjectWH-Docs/gameplay/COMBAT_DAMAGE_BALANCE_DESIGN.md 2.1)
+	// 치명타 피해 배율 (1.5 = 150%). 확률은 CriticalChance
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_CriticalDamage, Category = "Attributes")
+	FGameplayAttributeData CriticalDamage;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, CriticalDamage)
+
+	// 합 칸: 피해 증가 % (0.2 = +20%). 전부 더한 뒤 1을 더해 곱한다. 칸별·대상 등급별은 해당할 때만 더함
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_DamageIncrease, Category = "Attributes")
+	FGameplayAttributeData DamageIncrease;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, DamageIncrease)
+
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_BasicAttackDamageIncrease, Category = "Attributes")
+	FGameplayAttributeData BasicAttackDamageIncrease;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, BasicAttackDamageIncrease)
+
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Skill1DamageIncrease, Category = "Attributes")
+	FGameplayAttributeData Skill1DamageIncrease;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, Skill1DamageIncrease)
+
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Skill2DamageIncrease, Category = "Attributes")
+	FGameplayAttributeData Skill2DamageIncrease;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, Skill2DamageIncrease)
+
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_EliteDamageIncrease, Category = "Attributes")
+	FGameplayAttributeData EliteDamageIncrease;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, EliteDamageIncrease)
+
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_BossDamageIncrease, Category = "Attributes")
+	FGameplayAttributeData BossDamageIncrease;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, BossDamageIncrease)
+
+	// 맞는 쪽: 받는 피해 감소 (0.2 = 20% 덜 받음). 몬스터는 능력치 표에서, 플레이어는 효과로
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_DamageReduction, Category = "Attributes")
+	FGameplayAttributeData DamageReduction;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, DamageReduction)
+
+	// 맞는 쪽: 받는 피해 배율 (보스 그로기 1.5, 피해 감소 버프 0.7 등). 기본 1
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_DamageTakenMultiplier, Category = "Attributes")
+	FGameplayAttributeData DamageTakenMultiplier;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, DamageTakenMultiplier)
+
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
 	virtual bool PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data) override;
@@ -122,6 +163,33 @@ protected:
 
 	UFUNCTION()
 	virtual void OnRep_Skill2Coefficient(const FGameplayAttributeData& OldSkill2Coefficient);
+
+	UFUNCTION()
+	virtual void OnRep_CriticalDamage(const FGameplayAttributeData& OldCriticalDamage);
+
+	UFUNCTION()
+	virtual void OnRep_DamageIncrease(const FGameplayAttributeData& OldDamageIncrease);
+
+	UFUNCTION()
+	virtual void OnRep_BasicAttackDamageIncrease(const FGameplayAttributeData& OldBasicAttackDamageIncrease);
+
+	UFUNCTION()
+	virtual void OnRep_Skill1DamageIncrease(const FGameplayAttributeData& OldSkill1DamageIncrease);
+
+	UFUNCTION()
+	virtual void OnRep_Skill2DamageIncrease(const FGameplayAttributeData& OldSkill2DamageIncrease);
+
+	UFUNCTION()
+	virtual void OnRep_EliteDamageIncrease(const FGameplayAttributeData& OldEliteDamageIncrease);
+
+	UFUNCTION()
+	virtual void OnRep_BossDamageIncrease(const FGameplayAttributeData& OldBossDamageIncrease);
+
+	UFUNCTION()
+	virtual void OnRep_DamageReduction(const FGameplayAttributeData& OldDamageReduction);
+
+	UFUNCTION()
+	virtual void OnRep_DamageTakenMultiplier(const FGameplayAttributeData& OldDamageTakenMultiplier);
 
 private:
 	/** 서버: 실제로 바뀐 체력(최대치 초과/0 미만 제외)으로 대미지/회복/처치 통계 (RECORDS.md §3.1) */
