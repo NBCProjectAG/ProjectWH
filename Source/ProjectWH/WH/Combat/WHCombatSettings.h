@@ -6,6 +6,8 @@
 #include "WHCombatSettings.generated.h"
 
 class UCameraShakeBase;
+class UCurveTable;
+class UDataTable;
 class UGameplayEffect;
 
 /**
@@ -72,6 +74,58 @@ public:
 	/** StaggerEffect를 처음 쓸 때 로드해 붙들어 둔다 (GC가 내리지 않게) */
 	UPROPERTY(Transient)
 	TSubclassOf<UGameplayEffect> LoadedStaggerEffect;
+
+	/** 타격 표 (FWHDamageRowStruct). 피해 하나 = 한 줄 */
+	UPROPERTY(Config, EditAnywhere, Category = "Damage", meta = (RequiredAssetDataTags = "RowStructure=/Script/ProjectWH.WHDamageRowStruct"))
+	TSoftObjectPtr<UDataTable> DamageTable;
+
+	/** 몬스터 능력치 표 (FWHMonsterStatRowStruct) */
+	UPROPERTY(Config, EditAnywhere, Category = "Damage", meta = (RequiredAssetDataTags = "RowStructure=/Script/ProjectWH.WHMonsterStatRowStruct"))
+	TSoftObjectPtr<UDataTable> MonsterStatTable;
+
+	/** 몬스터 등급 표 (FWHMonsterGradeRowStruct) */
+	UPROPERTY(Config, EditAnywhere, Category = "Damage", meta = (RequiredAssetDataTags = "RowStructure=/Script/ProjectWH.WHMonsterGradeRowStruct"))
+	TSoftObjectPtr<UDataTable> MonsterGradeTable;
+
+	/** 층별 곡선: 등급별 표준 체력·공격력 줄 + 방어 상수 줄. 가로축 = 층 */
+	UPROPERTY(Config, EditAnywhere, Category = "Damage")
+	TSoftObjectPtr<UCurveTable> FloorScalingCurves;
+
+	/** FloorScalingCurves에서 플레이어 방어 상수 K 줄. 받는 피해 = K ÷ (K + 방어) */
+	UPROPERTY(Config, EditAnywhere, Category = "Damage")
+	FName DefenseConstantCurveRow = TEXT("DefenseConstant");
+
+	/** 곡선이 없을 때 쓰는 방어 상수 */
+	UPROPERTY(Config, EditAnywhere, Category = "Damage", meta = (ClampMin = "1.0"))
+	float DefaultDefenseConstant = 100.f;
+
+	/** 피해 흔들림 폭. 0.05 = 맞을 때마다 ±5% 안에서 무작위 (숫자가 매번 똑같이 떨어지지 않게) */
+	UPROPERTY(Config, EditAnywhere, Category = "Damage", meta = (ClampMin = "0.0", ClampMax = "0.5"))
+	float DamageVariance = 0.05f;
+
+	/** 최종 피해 최소값 (때렸는데 0이 나오지 않게) */
+	UPROPERTY(Config, EditAnywhere, Category = "Damage", meta = (ClampMin = "0.0"))
+	float MinimumDamage = 1.f;
+
+	/** 표들을 처음 쓸 때 로드해 붙들어 둔다 */
+	UPROPERTY(Transient)
+	TObjectPtr<UDataTable> LoadedDamageTable;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDataTable> LoadedMonsterStatTable;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDataTable> LoadedMonsterGradeTable;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCurveTable> LoadedFloorScalingCurves;
+
+	UDataTable* GetDamageTable();
+	UDataTable* GetMonsterStatTable();
+	UDataTable* GetMonsterGradeTable();
+
+	/** 층(1부터)의 곡선 값. 곡선이나 줄이 없으면 Fallback */
+	float GetFloorCurveValue(FName RowName, int32 Floor, float Fallback);
 
 	/** 단계(1~10, 넘으면 끝 값)의 지름. 0 이하면 0 */
 	float GetProjectileDiameter(int32 Level) const { return GetLevelValue(ProjectileDiameters, Level); }

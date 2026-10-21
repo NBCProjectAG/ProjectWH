@@ -296,7 +296,7 @@ void AWHCosmicField::DamageAroundStarHit(const FVector& Location)
 	for (AActor* Enemy : Enemies)
 	{
 		FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Enemy), DamageEffectClass, SourceAbilityTags);
+			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Enemy), DamageEffectClass, SourceAbilityTags, DamageId);
 		FWHCosmicStatics::AddMass(GetInstigator(), Enemy, MassPerStarHit, CollapseClass, DamageEffectClass, SourceAbilityTags, bCanTriggerCollapse);
 	}
 }
@@ -343,7 +343,7 @@ void AWHCosmicField::OnFieldEnded()
 	for (AActor* Actor : Inside)
 	{
 		FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags);
+			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags, BurstDamageId.IsNone() ? DamageId : BurstDamageId);
 		if (bCanTriggerCollapse && FWHCosmicStatics::GetMass(Actor) >= BurstCollapseMinMass)
 		{
 			FWHCosmicStatics::ForceCollapse(GetInstigator(), Actor, CollapseClass, DamageEffectClass, SourceAbilityTags);

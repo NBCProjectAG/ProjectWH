@@ -6,6 +6,7 @@
 class AActor;
 class UAbilitySystemComponent;
 class UGameplayEffect;
+struct FGameplayEffectSpec;
 struct FGameplayEffectSpecHandle;
 
 /**
@@ -33,13 +34,22 @@ public:
 	 * Builds and applies a magic-damage GameplayEffectSpec from Instigator to TargetASC, tagging it
 	 * Combat.Damage.Magic and stamping SourceAbilityTags (so Skill1/Skill2 augment coefficients can
 	 * identify which skill dealt the hit). Returns false if Instigator has no ASC or the spec is invalid.
+	 * DamageId = 타격 표(DT_WHDamage) 줄. 비우면 예전처럼 칸 계수 어트리뷰트로 계산된다.
 	 */
 	static bool ApplyMagicDamage(
 		AActor* Instigator,
 		AActor* EffectCauser,
 		UAbilitySystemComponent* TargetASC,
 		TSubclassOf<UGameplayEffect> DamageEffectClass,
-		const FGameplayTagContainer& SourceAbilityTags);
+		const FGameplayTagContainer& SourceAbilityTags,
+		FName DamageId = NAME_None);
+
+	/**
+	 * 서버: 타격 표의 DamageId 줄을 피해 스펙에 싣는다 (계수·고정 피해 SetByCaller, 치명 가능·방어 무시·원소·피해 종류 태그).
+	 * 스펙의 소스 태그가 스킬 칸(Ability.Skill1/2)이면 Instigator의 그 칸 티어 줄 "<DamageId>_T<티어>"를 먼저 찾는다.
+	 * 줄이 없으면 경고를 남기고 false (스펙은 그대로, 예전 칸 계수로 계산됨).
+	 */
+	static bool StampDamageRow(FGameplayEffectSpec& Spec, FName DamageId, const AActor* Instigator);
 
 	/**
 	 * 코스메틱, 각 머신에서 호출: Epicenter 근처의 이 머신 로컬 플레이어 화면을 Level단계(1~5, UWHCombatSettings)로 흔든다.

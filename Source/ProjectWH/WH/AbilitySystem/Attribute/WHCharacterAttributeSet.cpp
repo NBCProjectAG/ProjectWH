@@ -8,20 +8,20 @@
 
 UWHCharacterAttributeSet::UWHCharacterAttributeSet()
 {
-	Health.SetBaseValue(100.f);
-	Health.SetCurrentValue(100.f);
-	MaxHealth.SetBaseValue(100.f);
-	MaxHealth.SetCurrentValue(100.f);
+	Health.SetBaseValue(1000.f);
+	Health.SetCurrentValue(1000.f);
+	MaxHealth.SetBaseValue(1000.f);
+	MaxHealth.SetCurrentValue(1000.f);
 
 	Mana.SetBaseValue(100.f);
 	Mana.SetCurrentValue(100.f);
 	MaxMana.SetBaseValue(100.f);
 	MaxMana.SetCurrentValue(100.f);
 
-	AttackPower.SetBaseValue(10.f);
-	AttackPower.SetCurrentValue(10.f);
-	Defense.SetBaseValue(5.f);
-	Defense.SetCurrentValue(5.f);
+	AttackPower.SetBaseValue(100.f);
+	AttackPower.SetCurrentValue(100.f);
+	Defense.SetBaseValue(0.f);
+	Defense.SetCurrentValue(0.f);
 	AttackSpeed.SetBaseValue(1.f);
 	AttackSpeed.SetCurrentValue(1.f);
 	MoveSpeed.SetBaseValue(600.f);
@@ -38,6 +38,11 @@ UWHCharacterAttributeSet::UWHCharacterAttributeSet()
 	Skill1Coefficient.SetCurrentValue(1.f);
 	Skill2Coefficient.SetBaseValue(1.f);
 	Skill2Coefficient.SetCurrentValue(1.f);
+
+	CriticalDamage.SetBaseValue(1.5f);
+	CriticalDamage.SetCurrentValue(1.5f);
+	DamageTakenMultiplier.SetBaseValue(1.f);
+	DamageTakenMultiplier.SetCurrentValue(1.f);
 }
 
 void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -58,6 +63,15 @@ void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, SkillCooldownReductionPercent, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Skill1Coefficient, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Skill2Coefficient, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, CriticalDamage, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, DamageIncrease, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, BasicAttackDamageIncrease, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Skill1DamageIncrease, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Skill2DamageIncrease, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, EliteDamageIncrease, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, BossDamageIncrease, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, DamageReduction, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, DamageTakenMultiplier, COND_OwnerOnly, REPNOTIFY_Always);
 }
 
 void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
@@ -93,9 +107,18 @@ void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attr
 	{
 		NewValue = FMath::Clamp(NewValue, 0.f, 0.9f);
 	}
-	else if (Attribute == GetSkill1CoefficientAttribute() || Attribute == GetSkill2CoefficientAttribute())
+	else if (Attribute == GetSkill1CoefficientAttribute() || Attribute == GetSkill2CoefficientAttribute()
+		|| Attribute == GetDamageTakenMultiplierAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 0.f);
+	}
+	else if (Attribute == GetCriticalDamageAttribute())
+	{
+		NewValue = FMath::Max(NewValue, 1.f);
+	}
+	else if (Attribute == GetDamageReductionAttribute())
+	{
+		NewValue = FMath::Clamp(NewValue, 0.f, 0.9f);
 	}
 }
 
@@ -162,6 +185,51 @@ void UWHCharacterAttributeSet::OnRep_Skill1Coefficient(const FGameplayAttributeD
 void UWHCharacterAttributeSet::OnRep_Skill2Coefficient(const FGameplayAttributeData& OldSkill2Coefficient)
 {
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, Skill2Coefficient, OldSkill2Coefficient);
+}
+
+void UWHCharacterAttributeSet::OnRep_CriticalDamage(const FGameplayAttributeData& OldCriticalDamage)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, CriticalDamage, OldCriticalDamage);
+}
+
+void UWHCharacterAttributeSet::OnRep_DamageIncrease(const FGameplayAttributeData& OldDamageIncrease)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, DamageIncrease, OldDamageIncrease);
+}
+
+void UWHCharacterAttributeSet::OnRep_BasicAttackDamageIncrease(const FGameplayAttributeData& OldBasicAttackDamageIncrease)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, BasicAttackDamageIncrease, OldBasicAttackDamageIncrease);
+}
+
+void UWHCharacterAttributeSet::OnRep_Skill1DamageIncrease(const FGameplayAttributeData& OldSkill1DamageIncrease)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, Skill1DamageIncrease, OldSkill1DamageIncrease);
+}
+
+void UWHCharacterAttributeSet::OnRep_Skill2DamageIncrease(const FGameplayAttributeData& OldSkill2DamageIncrease)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, Skill2DamageIncrease, OldSkill2DamageIncrease);
+}
+
+void UWHCharacterAttributeSet::OnRep_EliteDamageIncrease(const FGameplayAttributeData& OldEliteDamageIncrease)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, EliteDamageIncrease, OldEliteDamageIncrease);
+}
+
+void UWHCharacterAttributeSet::OnRep_BossDamageIncrease(const FGameplayAttributeData& OldBossDamageIncrease)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, BossDamageIncrease, OldBossDamageIncrease);
+}
+
+void UWHCharacterAttributeSet::OnRep_DamageReduction(const FGameplayAttributeData& OldDamageReduction)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, DamageReduction, OldDamageReduction);
+}
+
+void UWHCharacterAttributeSet::OnRep_DamageTakenMultiplier(const FGameplayAttributeData& OldDamageTakenMultiplier)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, DamageTakenMultiplier, OldDamageTakenMultiplier);
 }
 
 bool UWHCharacterAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data)

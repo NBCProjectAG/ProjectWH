@@ -68,6 +68,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
 	float SeekSpeed = 1800.0f;
 
+	/** 타격 표(DT_WHDamage) 줄 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Damage")
+	FName DamageId;
+
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
 	float Lifetime = 15.0f;
 

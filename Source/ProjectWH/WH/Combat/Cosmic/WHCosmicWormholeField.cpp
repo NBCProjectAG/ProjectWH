@@ -92,7 +92,7 @@ void AWHCosmicWormholeField::ServerStrike()
 			UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
 			if (TargetASC && !FWHCombatStatics::IsInvulnerable(TargetASC))
 			{
-				FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this, TargetASC, DamageEffectClass, SourceAbilityTags);
+				FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this, TargetASC, DamageEffectClass, SourceAbilityTags, DamageId);
 				FWHCosmicStatics::AddMass(GetInstigator(), Target, MassPerStrike, CollapseClass, DamageEffectClass, SourceAbilityTags, false);
 				if (StaggerSeconds > 0.0f)
 				{

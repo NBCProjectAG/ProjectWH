@@ -458,6 +458,9 @@ void UWHMonsterMeleeAbility::OnMeleeHitEvent(
         // 이번 판정의 충돌 정보 전달
         DamageSpec.Data->GetContext().AddHitResult(Hit, true);
 
+        FWHCombatStatics::StampDamageRow(
+            *DamageSpec.Data.Get(), DamageId, Monster);
+
         TargetASC->ApplyGameplayEffectSpecToSelf(
             *DamageSpec.Data.Get());
 

@@ -1,0 +1,4 @@
+---,GradeTag,HealthCurveRow,AttackCurveRow,PartyHealthPerExtraPlayer
+Normal,"(TagName=""Monster.Grade.Normal"")",Health_Normal,Attack_Normal,0.5
+Elite,"(TagName=""Monster.Grade.Elite"")",Health_Elite,Attack_Elite,0.7
+Boss,"(TagName=""Monster.Grade.Boss"")",Health_Boss,Attack_Boss,0.8

@@ -46,7 +46,7 @@ void AWHCosmicCollapse::BeginPlay()
 	{
 		TouchedActors.Add(CollapsedTarget);
 		FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CollapsedTarget), DamageEffectClass, SourceAbilityTags);
+			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CollapsedTarget), DamageEffectClass, SourceAbilityTags, DamageId);
 	}
 
 	// 감옥 장판 안이면 안의 다른 적에게 별가루가 퍼진다. 퍼진 별가루로 새 붕괴가 생길 수 있어 장판을 먼저 모아 둔다
@@ -123,7 +123,7 @@ void AWHCosmicCollapse::TickPulse()
 		for (AActor* Actor : Nearby)
 		{
 			FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), PulseDamageEffectClass, FGameplayTagContainer());
+				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), PulseDamageEffectClass, FGameplayTagContainer(), PulseDamageId);
 		}
 	}
 
@@ -161,7 +161,7 @@ void AWHCosmicCollapse::EndCollapse()
 		for (AActor* Actor : Nearby)
 		{
 			FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags);
+				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags, BurstDamageId);
 		}
 		Multicast_Explode(RadiusScale);
 	}

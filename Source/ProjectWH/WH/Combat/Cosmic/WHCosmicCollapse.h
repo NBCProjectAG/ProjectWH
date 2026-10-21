@@ -101,6 +101,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Pulse", meta = (EditCondition = "PulseInterval > 0"))
 	TSubclassOf<UGameplayEffect> PulseDamageEffectClass;
 
+	/** 타격 표(DT_WHDamage) 줄: 맥동 피해 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Pulse", meta = (EditCondition = "PulseInterval > 0"))
+	FName PulseDamageId;
+
+	/** 타격 표 줄: 붕괴한 적 자신이 받는 한 방 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Damage")
+	FName DamageId;
+
+	/** 타격 표 줄: 끝날 때 폭발 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Damage")
+	FName BurstDamageId;
+
 	/** Spawned at the center on every pulse (clients). */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Pulse", meta = (EditCondition = "PulseInterval > 0"))
 	TObjectPtr<UNiagaraSystem> PulseVFX;

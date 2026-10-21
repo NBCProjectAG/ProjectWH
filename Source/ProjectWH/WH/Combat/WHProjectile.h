@@ -126,6 +126,10 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Damage")
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 
+	/** 타격 표(DT_WHDamage) 줄. 이 투사체가 주는 피해의 계수·성질. 비우면 예전 칸 계수 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Damage")
+	FName DamageId;
+
 	/** Gameplay Effect applying stagger/groggy upon successful parry */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Parry")
 	TSubclassOf<UGameplayEffect> StaggerEffectClass;

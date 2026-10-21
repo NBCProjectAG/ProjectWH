@@ -154,6 +154,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Species", meta = (Categories = "Monster.Species"))
 	FGameplayTag SpeciesTag;
 
+	// 몬스터 능력치 표(DT_WHMonsterStats) 줄. 있으면 체력·공격력·받는 피해 감소를 표·층·인원으로 계산하고,
+	// 비어 있거나 줄이 없으면 아래 Initial* 값을 그대로 쓴다
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Stats")
+	FName StatRowName;
+
 	// 시작 체력은 최대 체력과 동일하게 설정
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Stats",
 		meta = (ClampMin = "1.0"))

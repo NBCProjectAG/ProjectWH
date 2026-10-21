@@ -89,6 +89,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Damage")
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 
+	/** 타격 표(DT_WHDamage) 줄: 근접 기본 공격. 원거리는 투사체 BP의 DamageId */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Damage")
+	FName MeleeDamageId;
+
 	/** Gameplay Effect applying stagger/groggy to boss upon successful parry */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Parry")
 	TSubclassOf<UGameplayEffect> StaggerEffectClass;

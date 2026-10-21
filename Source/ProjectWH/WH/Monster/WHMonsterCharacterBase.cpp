@@ -11,6 +11,9 @@
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
 #include "WH/Monster/Ability/WHMonsterAbility_Stagger.h"
 #include "WH/Combat/WHCombatStatics.h"
+#include "WH/Combat/WHCombatSettings.h"
+#include "WH/Core/WHGameState.h"
+#include "WH/Monster/WHMonsterStatRowStruct.h"
 #include "WH/Monster/AI/WHMonsterAIController.h"
 #include "WH/Interaction/WHLootComponent.h"
 #include "WH/Core/Message/WHMessageTags.h"
@@ -140,10 +143,53 @@ UAbilitySystemComponent* AWHMonsterCharacterBase::GetAbilitySystemComponent() co
 void AWHMonsterCharacterBase::InitializeMonsterStats()
 {
 	// 초기값 범위 보정
-	const float MaxHealth = FMath::Max(1.f, InitialMaxHealth);
-	const float AttackPower = FMath::Max(0.f, InitialAttackPower);
-	const float Defense = FMath::Max(0.f, InitialDefense);
+	float MaxHealth = FMath::Max(1.f, InitialMaxHealth);
+	float AttackPower = FMath::Max(0.f, InitialAttackPower);
+	float Defense = FMath::Max(0.f, InitialDefense);
+	float DamageReduction = 0.f;
 	const float MoveSpeed = FMath::Max(0.f, InitialMoveSpeed);
+
+	// 능력치 표 줄이 있으면: 그 층 같은 등급 표준값 × 배율, 체력은 인원 보정까지 (COMBAT_DAMAGE_BALANCE_DESIGN.md)
+	UWHCombatSettings* Settings = GetMutableDefault<UWHCombatSettings>();
+	const UDataTable* StatTable = Settings->GetMonsterStatTable();
+	const UDataTable* GradeTable = Settings->GetMonsterGradeTable();
+	const FWHMonsterStatRowStruct* StatRow = StatTable && !StatRowName.IsNone()
+		? StatTable->FindRow<FWHMonsterStatRowStruct>(StatRowName, TEXT("InitializeMonsterStats"), false)
+		: nullptr;
+	const FWHMonsterGradeRowStruct* GradeRow = nullptr;
+	if (StatRow && GradeTable)
+	{
+		for (const TPair<FName, uint8*>& Pair : GradeTable->GetRowMap())
+		{
+			const FWHMonsterGradeRowStruct* Candidate = reinterpret_cast<const FWHMonsterGradeRowStruct*>(Pair.Value);
+			if (Candidate->GradeTag == StatRow->GradeTag)
+			{
+				GradeRow = Candidate;
+				break;
+			}
+		}
+	}
+	if (StatRow && GradeRow)
+	{
+		const AWHGameState* GameState = GetWorld()->GetGameState<AWHGameState>();
+		const int32 Floor = GameState ? FMath::Max(1, GameState->GetCurrentFloor()) : 1;
+		const int32 PlayerCount = GameState ? FMath::Max(1, GameState->PlayerArray.Num()) : 1;
+
+		MaxHealth = FMath::Max(1.f, FMath::RoundToFloat(
+			Settings->GetFloorCurveValue(GradeRow->HealthCurveRow, Floor, InitialMaxHealth) * StatRow->HealthScale
+			* (1.f + GradeRow->PartyHealthPerExtraPlayer * (PlayerCount - 1))));
+		AttackPower = FMath::RoundToFloat(Settings->GetFloorCurveValue(GradeRow->AttackCurveRow, Floor, InitialAttackPower) * StatRow->AttackScale);
+		Defense = 0.f;
+		DamageReduction = StatRow->DamageReduction;
+		AbilitySystemComponent->AddLooseGameplayTag(StatRow->GradeTag);
+
+		UE_LOG(LogTemp, Log, TEXT("[Monster] %s stats from %s (floor %d, %d players): HP %.0f ATK %.0f DR %.2f"),
+			*GetName(), *StatRowName.ToString(), Floor, PlayerCount, MaxHealth, AttackPower, DamageReduction);
+	}
+	else if (!StatRowName.IsNone())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Monster] %s: stat row %s or its grade not found, using Initial* values"), *GetName(), *StatRowName.ToString());
+	}
 
 	// 최대 체력을 먼저 설정
 	AttributeSet->InitMaxHealth(MaxHealth);
@@ -151,6 +197,7 @@ void AWHMonsterCharacterBase::InitializeMonsterStats()
 
 	AttributeSet->InitAttackPower(AttackPower);
 	AttributeSet->InitDefense(Defense);
+	AttributeSet->InitDamageReduction(DamageReduction);
 	AttributeSet->InitMoveSpeed(MoveSpeed);
 
 	// 이동 속도 속성을 실제 이동 컴포넌트에 적용

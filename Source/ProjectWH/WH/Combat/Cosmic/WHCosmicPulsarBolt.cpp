@@ -57,7 +57,7 @@ void AWHCosmicPulsarBolt::FireShot()
 		HitThisShot.Add(Actor);
 
 		FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags);
+			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags, DamageId);
 		FWHCosmicStatics::AddMass(GetInstigator(), Actor, MassPerHit, CollapseClass, DamageEffectClass, SourceAbilityTags);
 	}
 
