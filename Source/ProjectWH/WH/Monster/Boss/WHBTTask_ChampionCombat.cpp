@@ -1,7 +1,8 @@
-#include "WHBTTask_ChampionCombat.h"
+﻿#include "WHBTTask_ChampionCombat.h"
 #include "WHChampionCombatComponent.h"
 #include "WHChampionAIController.h"
 #include "AbilitySystemComponent.h"
+#include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -69,6 +70,14 @@ void UWHBTTask_ChampionCombat::TickTask(UBehaviorTreeComponent& OwnerComp, uint8
 		FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
 		return;
 	}
+    // 현재 이동 속도 능력치를 읽어서 독 감속 등의 효과는 유지
+    const auto* MoveASC = Monster->GetAbilitySystemComponent();
+    const float StatSpeed = MoveASC ? MoveASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMoveSpeedAttribute()) : Settings->ApproachWalkSpeed;
+    const auto SetWalkSpeed = [&](float Limit)
+    {
+        Monster->GetCharacterMovement()->MaxWalkSpeed = FMath::Min(FMath::Max(0.f, StatSpeed), FMath::Max(1.f, Limit));
+    };
+    SetWalkSpeed(Settings->ApproachWalkSpeed);
 	const double Now = Monster->GetWorld()->GetTimeSeconds();
 	auto* ChampionAI = Cast<AWHChampionAIController>(AI);
     AActor* CurrentTarget = ChampionAI ? ChampionAI->RefreshArenaTarget() : nullptr;
@@ -133,6 +142,7 @@ void UWHBTTask_ChampionCombat::TickTask(UBehaviorTreeComponent& OwnerComp, uint8
 	if (Phase == EWHChampionCombatPhaseType::Watch && Now < PhaseEndsAt
 		&& Distance < FMath::Max(Settings->WatchDistance * 2.f, Settings->ApproachMinDistance))
 	{
+		SetWalkSpeed(Settings->WatchWalkSpeed);
 		if (Now < NextMoveAt) return;
 		NextMoveAt = Now + .7;
 		const FVector Away = (Monster->GetActorLocation() - CurrentTarget->GetActorLocation()).GetSafeNormal2D();

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
@@ -86,6 +86,16 @@ public:
 	// 돌진이 중간에 취소돼도 이미 시작된 대기 시간은 유지
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Approach", meta=(ClampMin="0", Units="s"))
 	float ApproachCooldown = 8.f;
+
+    // 접근할 때 걷는 속도의 상한. 기본 전진 걷기 모션의 보폭에 맞춘 값
+    // 실제 이동 속도 능력치가 더 낮으면 그 값을 사용해서 감속 효과 유지
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Movement", meta=(ClampMin="1", Units="cm/s"))
+    float ApproachWalkSpeed = 410.f;
+
+    // 상대를 바라보며 옆·뒤로 간볼 때의 속도 상한
+    // 앞뒤 이동 모두 같은 달리기 속도를 쓰지 않도록 접근 속도와 분리
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Movement", meta=(ClampMin="1", Units="cm/s"))
+    float WatchWalkSpeed = 175.f;
 
 	// 공격 후 상대 주변에서 간보는 시간의 최솟값. 단위는 초
 	// 매번 최소와 최대 사이에서 시간을 뽑음. 대상이 멀어지면 일찍 접근으로 전환
