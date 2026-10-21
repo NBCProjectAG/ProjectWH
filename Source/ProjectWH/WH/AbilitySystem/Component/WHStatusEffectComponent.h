@@ -35,11 +35,7 @@ struct FWHStatusEffectSourceStruct
 	UPROPERTY()
 	float Duration = 0.f;
 
-	bool operator==(const FWHStatusEffectSourceStruct& Other) const
-	{
-		return Effect == Other.Effect && RelicId == Other.RelicId && StackCount == Other.StackCount
-			&& StartServerTime == Other.StartServerTime && Duration == Other.Duration;
-	}
+	bool operator==(const FWHStatusEffectSourceStruct& Other) const;
 };
 
 /** 체력바 위 아이콘 한 칸 (클라가 만든 표시용) */

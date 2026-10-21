@@ -8,6 +8,12 @@
 #include "Net/UnrealNetwork.h"
 #include "WH/Item/Components/WHRelicComponent.h"
 
+bool FWHStatusEffectSourceStruct::operator==(const FWHStatusEffectSourceStruct& Other) const
+{
+	return Effect == Other.Effect && RelicId == Other.RelicId && StackCount == Other.StackCount
+		&& StartServerTime == Other.StartServerTime && Duration == Other.Duration;
+}
+
 UWHStatusEffectComponent::UWHStatusEffectComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
