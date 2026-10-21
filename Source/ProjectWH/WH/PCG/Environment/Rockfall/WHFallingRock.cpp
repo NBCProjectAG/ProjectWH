@@ -10,6 +10,7 @@
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "WH/PCG/WHRoomComponent.h"
+#include "WH/PCG/Environment/Breakables/WHBreakableComponent.h"
 
 AWHFallingRock::AWHFallingRock()
 {
@@ -44,6 +45,9 @@ AWHFallingRock::AWHFallingRock()
 	GroundMarkMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GroundMarkMesh->SetCanEverAffectNavigation(false);
 	GroundMarkMesh->SetCastShadow(false);
+	
+	Breakable = CreateDefaultSubobject<UWHBreakableComponent>(
+	TEXT("Breakable"));
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (Cube.Succeeded())
@@ -63,7 +67,8 @@ void AWHFallingRock::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 void AWHFallingRock::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	RefreshGeometry();
+
+	ApplySelectedRockMesh();
 	UpdateRockVisual();
 }
 
@@ -108,7 +113,16 @@ void AWHFallingRock::RefreshGeometry()
 		const FBoxSphereBounds Bounds = Mesh->GetBounds();
 		MeshOrigin = Bounds.Origin;
 		const FVector SourceExtent = Bounds.BoxExtent.ComponentMax(FVector(0.01));
-		VisualScale = FVector(Extent.X / SourceExtent.X, Extent.Y / SourceExtent.Y, Extent.Z / SourceExtent.Z);
+		const FVector BaseScale(Extent.X / SourceExtent.X,Extent.Y / SourceExtent.Y,Extent.Z / SourceExtent.Z);
+		FVector VisualMultiplier = RockVisualScaleMultiplier.ComponentMax(FVector(0.01));
+
+		if (const FWHRockMeshVariantStruct* Option = GetSelectedRockMeshOption())
+		{
+			VisualMultiplier = VisualMultiplier * Option->ScaleMultiplier.ComponentMax(FVector(0.01));
+		}
+
+		VisualScale = BaseScale * VisualMultiplier;
+
 		RockMesh->SetRelativeScale3D(VisualScale);
 	}
 }
@@ -145,6 +159,7 @@ void AWHFallingRock::BeginCycle()
 	FWHRockfallStateStruct Next = RockState;
 	Next.State = EWHRockfallStateType::Warning;
 	++Next.Generation;
+	Next.MeshVariantIndex = SelectRandomRockMeshIndex();
 	Next.VisualYaw = IsReusableTerrain() ? FMath::FRandRange(-180.f, 180.f) : 0.f;
 	CommitRockState(Next);
 	SetTrapPhase(EWHTrapPhase::Warning);
@@ -212,6 +227,14 @@ void AWHFallingRock::UpdateRockVisual()
 		const double Remaining = 1.0 - Alpha;
 		Rotation = FRotator(25.0 * Remaining, RockState.VisualYaw + 90.0 * Remaining, 10.0 * Remaining);
 	}
+	Center += RockVisualOffset;
+	
+	if (const FWHRockMeshVariantStruct* Option =
+	GetSelectedRockMeshOption())
+	{
+		Center += Option->Offset;
+	}
+
 	RockMesh->SetRelativeRotation(Rotation);
 	RockMesh->SetRelativeLocation(Center - Rotation.RotateVector(MeshOrigin * VisualScale));
 }
@@ -253,7 +276,7 @@ void AWHFallingRock::SleepIfStable()
 	}
 }
 
-bool AWHFallingRock::BreakRock(FVector Direction)
+bool AWHFallingRock::ExecuteBreak(FVector Direction)
 {
 	if (!HasAuthority() || bEndingPlay || IsActorBeingDestroyed() || !IsReusableTerrain()
 		|| !bCyclesEnabled || !IsOwningRoomActive() || RockState.State != EWHRockfallStateType::Solid)
@@ -276,11 +299,15 @@ bool AWHFallingRock::BreakRock(FVector Direction)
 	return true;
 }
 
-bool AWHFallingRock::NotifyAttackHit(AActor* Attacker, const FVector& HitLocation, const FVector& AttackDirection)
+bool AWHFallingRock::NotifyAttackHit(AActor* Attacker,const FVector& HitLocation,const FVector& AttackDirection)
 {
-	(void)HitLocation;
-	return IsValid(Attacker) && AllowedBreakerClass && Attacker->IsA(AllowedBreakerClass)
-		&& BreakRock(AttackDirection);
+	FWHBreakRequestStruct Request;
+	Request.Source = UWHBreakableComponent::GetAttackSource(Attacker);
+	Request.InstigatorActor = Attacker;
+	Request.HitLocation = HitLocation;
+	Request.Direction = AttackDirection;
+
+	return TryBreakByRequest(Request);
 }
 
 void AWHFallingRock::OnRep_RockState()
@@ -290,6 +317,7 @@ void AWHFallingRock::OnRep_RockState()
 
 void AWHFallingRock::ApplyState()
 {
+	ApplySelectedRockMesh();
 	const EWHRockfallStateType State = RockState.State;
 	const bool bFalling = State == EWHRockfallStateType::Falling;
 	const bool bLanded = State == EWHRockfallStateType::Landed || State == EWHRockfallStateType::Solid;
@@ -469,4 +497,96 @@ void AWHFallingRock::TryEnableTerrainCollision()
 	}
 	GetWorldTimerManager().ClearTimer(TerrainTimerHandle);
 	ChangeRockState(EWHRockfallStateType::Solid);
+}
+
+bool AWHFallingRock::TryBreakByRequest(
+	const FWHBreakRequestStruct& Request)
+{
+	if (!HasAuthority()
+		|| !IsValid(Breakable.Get())
+		|| !Breakable->CanAcceptBreakRequest(Request))
+	{
+		return false;
+	}
+
+	// 기존 BP에 설정된 클래스 제한도 함께 유지한다.
+	if (UWHBreakableComponent::IsAttackSource(Request.Source)
+		&& AllowedBreakerClass
+		&& !Request.InstigatorActor->IsA(AllowedBreakerClass))
+	{
+		return false;
+	}
+
+	return ExecuteBreak(Request.Direction);
+}
+
+bool AWHFallingRock::BreakRock(FVector Direction)
+{
+	// 기존 함수도 조건을 우회하지 않고 기믹 요청으로 처리한다.
+	FWHBreakRequestStruct Request;
+	Request.Source = EWHBreakSourceType::Gimmick;
+	Request.InstigatorActor = this;
+	Request.HitLocation = GetActorLocation();
+	Request.Direction = Direction;
+
+	return TryBreakByRequest(Request);
+}
+
+int32 AWHFallingRock::SelectRandomRockMeshIndex() const
+{
+	TArray<int32> ValidIndices;
+
+	for (int32 Index = 0; Index < RockMeshOptions.Num(); ++Index)
+	{
+		if (IsValid(RockMeshOptions[Index].Mesh.Get()))
+		{
+			ValidIndices.Add(Index);
+		}
+	}
+
+	if (ValidIndices.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+
+	return ValidIndices[
+		FMath::RandRange(0, ValidIndices.Num() - 1)];
+}
+
+void AWHFallingRock::ApplySelectedRockMesh()
+{
+	if (const FWHRockMeshVariantStruct* Option =
+		GetSelectedRockMeshOption())
+	{
+		UStaticMesh* SelectedMesh = Option->Mesh.Get();
+
+		if (RockMesh->GetStaticMesh() != SelectedMesh)
+		{
+			RockMesh->SetStaticMesh(SelectedMesh);
+		}
+	}
+
+	// 같은 메시여도 후보별 배율과 위치 설정이 다를 수 있다.
+	RefreshGeometry();
+}
+
+const FWHRockMeshVariantStruct*
+AWHFallingRock::GetSelectedRockMeshOption() const
+{
+	const bool bEditorPreview =
+		GetWorld() && !GetWorld()->IsGameWorld();
+
+	const int32 SelectedIndex = bEditorPreview
+		? PreviewMeshVariantIndex
+		: RockState.MeshVariantIndex;
+
+	if (!RockMeshOptions.IsValidIndex(SelectedIndex))
+	{
+		return nullptr;
+	}
+
+	const FWHRockMeshVariantStruct& Option =
+		RockMeshOptions[SelectedIndex];
+
+	return IsValid(Option.Mesh.Get()) ? &Option : nullptr;
 }
