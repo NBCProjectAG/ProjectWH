@@ -28,4 +28,3 @@ Cosmic_ComboC_Cannon,성광포,"(TagName=""Damage.Element.Cosmic"")",9.0,0,True,
 Cosmic_ComboD_EventHorizon,사건의 지평선 틱,"(TagName=""Damage.Element.Cosmic"")",1.0,0,False,False,"(GameplayTags=((TagName=""Damage.Type.DoT""),(TagName=""Damage.Type.Area"")))",d
 Cosmic_ComboE_Meteor,운석 강림,"(TagName=""Damage.Element.Cosmic"")",6.0,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit""),(TagName=""Damage.Type.Area"")))",e
 Cosmic_ComboF_Shard,은하 맥동 별조각,"(TagName=""Damage.Element.Cosmic"")",1.0,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",f
-Goblin_Melee,고블린 근접,"(TagName=""Damage.Element.Physical"")",1.0,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",공격력 그대로

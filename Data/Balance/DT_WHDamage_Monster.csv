@@ -1,0 +1,2 @@
+---,DisplayName,ElementTag,Coefficient,FlatDamage,bCanCrit,bIgnoreDefense,DamageTypeTags,Notes
+Goblin_Melee,고블린 근접,"(TagName=""Damage.Element.Physical"")",1.0,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",공격력 그대로
