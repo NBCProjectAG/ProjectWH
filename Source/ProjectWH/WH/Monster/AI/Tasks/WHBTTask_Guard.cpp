@@ -82,7 +82,7 @@ EBTNodeResult::Type UWHBTTask_Guard::ExecuteTask(
     const float MaxDuration =
         FMath::Max(MinDuration, GuardDuration + Deviation);
 
-    RemainingGuardTime = FMath::FRandRange(
+    GuardHoldDuration = FMath::FRandRange(
         MinDuration, MaxDuration);
 
     return EBTNodeResult::InProgress;
@@ -125,9 +125,9 @@ void UWHBTTask_Guard::TickTask(
         return;
     }
 
-    RemainingGuardTime -= FMath::Max(0.f, DeltaSeconds);
-
-    if (RemainingGuardTime <= 0.f)
+    // 처음 뽑은 유지시간은 그대로 두고 마지막 방어 성공 시점부터 계산
+    // 계속 맞으면 방어 유지, 공격이 끊기면 이 시간이 지난 뒤 해제
+    if (Monster->GetRemainingGuardTime(GuardHoldDuration) <= 0.f)
     {
         // 정상 종료 후 다음 공격 작업으로 진행
         CleanupGuard();
@@ -166,7 +166,7 @@ void UWHBTTask_Guard::CleanupGuard()
     // 반복 호출되어도 안전하게 정리
     GuardMonster.Reset();
     GuardTarget.Reset();
-    RemainingGuardTime = 0.f;
+    GuardHoldDuration = 0.f;
 
     if (IsValid(Monster))
     {

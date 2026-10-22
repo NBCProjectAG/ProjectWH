@@ -18,7 +18,7 @@ public:
 	UWHBTTask_Guard();
 
 protected:
-	// 방어 유지 시간
+	// 방어 시작과 정면 방어 성공 시마다 다시 확보할 유지 시간
 	UPROPERTY(EditAnywhere, Category = "Guard",
 		meta = (ClampMin = "0.1"))
 	float GuardDuration = 1.5f;
@@ -59,7 +59,8 @@ private:
 	TWeakObjectPtr<AWHMonsterCharacterBase> GuardMonster;
 	TWeakObjectPtr<AActor> GuardTarget;
 
-	float RemainingGuardTime = 0.f;
+	// 이번 방어에서 사용할 시간. 피격 때 재추첨하지 않고 같은 길이로 갱신
+	float GuardHoldDuration = 0.f;
 
 	// 이 태스크가 시작한 방어 정리
 	void CleanupGuard();

@@ -1,4 +1,4 @@
-#include "Misc/AutomationTest.h"
+﻿#include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "WHChampionAIController.h"
 #include "WHChampionCombatComponent.h"
@@ -55,6 +55,7 @@ bool FWHMonsterCombatInterruptionTest::RunTest(const FString& Parameters)
 	Damage.NewValue = 101.f;
 	Monster->HandleHealthChanged(Damage);
 	TestFalse(TEXT("Healing does not stagger"), ASC->HasMatchingGameplayTag(Stagger));
+
 
 	auto* AI = World->SpawnActor<AWHChampionAIController>(Spawn);
 	AI->Possess(Monster);

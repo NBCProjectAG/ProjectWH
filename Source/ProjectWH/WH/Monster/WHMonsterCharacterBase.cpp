@@ -1,4 +1,4 @@
-
+﻿
 
 
 #include "WHMonsterCharacterBase.h"
@@ -8,7 +8,6 @@
 #include "WH/AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/AbilitySystem/Component/WHStatusEffectComponent.h"
-#include "WH/AbilitySystem/Ability/WHAbility_BasicAttack.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
 #include "WH/Monster/Ability/WHMonsterAbility_Stagger.h"
 #include "WH/Combat/WHCombatStatics.h"
@@ -236,7 +235,6 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
     }
 
     AActor* Attacker = nullptr;
-    bool bIsBasicMeleeDamage = false;
 
     if (Data.GEModData)
     {
@@ -257,23 +255,6 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
             Attacker = Context.GetOriginalInstigator();
         }
 
-        // 임시 연결: 근접 기본 공격으로 확인되는 피해만 허용
-        const UGameplayAbility* SourceAbility = Context.GetAbility();
-
-        FGameplayTagContainer DamageTags;
-        Spec.GetAllAssetTags(DamageTags);
-
-        const FGameplayTag MeleeTag =
-            FGameplayTag::RequestGameplayTag(
-                TEXT("Combat.Damage.Melee"), false);
-
-        bIsBasicMeleeDamage =
-            SourceAbility
-            && SourceAbility->IsA(
-                UWHAbility_BasicAttack::StaticClass())
-            && MeleeTag.IsValid()
-            && DamageTags.HasTagExact(MeleeTag);
-
         if (IsValid(Attacker) && Attacker != this)
         {
             if (AWHMonsterAIController* MonsterAI =
@@ -289,9 +270,9 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
 
     if (CanPlaySmallHitReaction())
     {
-        const bool bHandledAsBlockHit =
-            bIsBasicMeleeDamage
-            && TryPlayBlockHitReaction(Attacker);
+        // 정면에서 받아낸 공격은 종류와 관계없이 방어 반응 유지
+        // 체력 구간 대경직은 위에서 먼저 처리하므로 기존처럼 방어가 풀림
+        const bool bHandledAsBlockHit = TryPlayBlockHitReaction(Attacker);
 
         if (!bHandledAsBlockHit)
         {
@@ -1055,6 +1036,7 @@ bool AWHMonsterCharacterBase::StartBlocking()
 	}
 
 	bIsBlocking = true;
+	LastGuardRefreshTime = GetWorld()->GetTimeSeconds();
 
 	// 현재 이동 요청과 속도 정리
 	if (AAIController* AI = Cast<AAIController>(GetController()))
@@ -1097,6 +1079,7 @@ void AWHMonsterCharacterBase::StopBlocking()
 	}
 
 	bIsBlocking = false;
+	LastGuardRefreshTime = 0.0;
 
 	if (GuardEffectHandle.IsValid() && AbilitySystemComponent)
 	{
@@ -1110,6 +1093,19 @@ void AWHMonsterCharacterBase::StopBlocking()
 	UE_LOG(LogTemp, Log,
 		TEXT("[MonsterGuard] %s stopped"),
 		*GetNameSafe(this));
+}
+
+float AWHMonsterCharacterBase::GetRemainingGuardTime(float HoldDuration) const
+{
+	const UWorld* World = GetWorld();
+	if (!bIsBlocking || !World || !FMath::IsFinite(HoldDuration))
+	{
+		return 0.f;
+	}
+
+	const double Elapsed = FMath::Max(0.0,
+		static_cast<double>(World->GetTimeSeconds()) - LastGuardRefreshTime);
+	return FMath::Max(0.f, HoldDuration - static_cast<float>(Elapsed));
 }
 
 bool AWHMonsterCharacterBase::TryPlayBlockHitReaction(
@@ -1152,6 +1148,10 @@ bool AWHMonsterCharacterBase::TryPlayBlockHitReaction(
 	}
 
 	const double Now = World->GetTimeSeconds();
+
+	// 정면 방어 성공 시 유지시간 갱신. 연출 재생 제한 중인 연타도 갱신해야 함
+	// 체력 구간 대경직으로 이미 방어가 풀린 경우에는 여기까지 오지 않음
+	LastGuardRefreshTime = Now;
 
 	// 재생 제한 중에도 일반 피격으로 바꾸지는 않음
 	if (Now < NextBlockHitTime)

@@ -186,7 +186,7 @@ void UWHBTService_CheckGuardThreat::TickNode(
 
     const float MinDelay = FMath::IsFinite(ReactionDelayMin)
         ? FMath::Max(0.f, ReactionDelayMin)
-        : 0.2f;
+        : 0.05f;
 
     const float MaxDelay = FMath::IsFinite(ReactionDelayMax)
         ? FMath::Max(MinDelay, ReactionDelayMax)
