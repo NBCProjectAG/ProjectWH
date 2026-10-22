@@ -1111,6 +1111,19 @@ bool AWHCharacter::CancelDashRecovery()
 	return false;
 }
 
+bool AWHCharacter::CancelDodgeRecovery()
+{
+	// 급정지 구간(회피 어빌리티는 살아 있고 State.Dodging은 빠짐)은 점프·다시 회피로 끊는다. 이동은 어빌리티가, 공격은 몽타주가 끊는다
+	const FGameplayAbilitySpec* Spec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(DodgeAbilityClass) : nullptr;
+	const FGameplayTag DodgingTag = FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false);
+	if (Spec && Spec->IsActive() && !AbilitySystemComponent->HasMatchingGameplayTag(DodgingTag))
+	{
+		AbilitySystemComponent->CancelAbilityHandle(Spec->Handle);
+		return true;
+	}
+	return false;
+}
+
 bool AWHCharacter::CancelAttackInWindow(const TCHAR* WindowTag)
 {
 	// 취소는 서버로도 복제된다. 끊긴 뒤에도 다른 공격(State.Attacking)이 남아 있으면 계속 막힌다
@@ -1167,6 +1180,7 @@ void AWHCharacter::ActivateBufferedSkill()
 void AWHCharacter::Input_Jump()
 {
 	CancelDashRecovery();
+	CancelDodgeRecovery();
 	CancelAttackInWindow(TEXT("State.AttackRecovery"));
 	Jump();
 }
@@ -1175,6 +1189,7 @@ void AWHCharacter::Input_Dodge()
 {
 	// 스킬2 후딜은 회피를 막는 State.Attacking.Locked를 달고 있어 먼저 끊는다
 	CancelAttackInWindow(TEXT("State.AttackRecovery"));
+	CancelDodgeRecovery();
 
 	// 방향은 누른 순간의 이동 입력(없으면 몸 뒤쪽)으로 정해 발동 이벤트 데이터로 넘긴다 (서버 발동 RPC에 같이 실려 감)
 	FGameplayAbilitySpec* Spec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(DodgeAbilityClass) : nullptr;

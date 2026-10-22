@@ -7,6 +7,7 @@
 
 class UAnimMontage;
 class UGameplayEffect;
+class UAbilityTask_PlayMontageAndWait;
 
 /**
  * UWHAbility_Dodge
@@ -53,8 +54,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
 	TObjectPtr<UAnimMontage> DodgeRightMontage;
 
-	/** 회피 방향(Yaw)이 몸 정면에서 얼마나 돌았는지로 몽타주를 고른다 */
-	UAnimMontage* GetDirectionalMontage(float DodgeYaw, float BodyYaw) const;
+	/** 회피 몽타주가 끝나면 이어 트는 같은 방향의 급정지 몽타주. 이 구간은 무적·행동 잠금 없이 모습만 이어지고 이동·공격·점프·회피로 끊긴다 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
+	TObjectPtr<UAnimMontage> DodgeForwardRecoverMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
+	TObjectPtr<UAnimMontage> DodgeBackwardRecoverMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
+	TObjectPtr<UAnimMontage> DodgeLeftRecoverMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
+	TObjectPtr<UAnimMontage> DodgeRightRecoverMontage;
+
+	/** 회피 방향(Yaw)이 몸 정면에서 얼마나 돌았는지로 몽타주(bRecover면 급정지 몽타주)를 고른다 */
+	UAnimMontage* GetDirectionalMontage(float DodgeYaw, float BodyYaw, bool bRecover) const;
 
 	/** Time (s) into the dodge montage after which held movement input exits into locomotion */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
@@ -78,5 +92,18 @@ protected:
 	/** Locally controlled only: ends the dodge early into locomotion while movement input is held */
 	void CheckRunExit();
 
+	/** 회피 몽타주가 끝나는 순간 State.Dodging을 떼고 급정지 몽타주로 넘어간다 */
+	UFUNCTION()
+	void OnDodgeBlendOut();
+
+	/** 서버와 본인 클라이언트가 각자 어빌리티를 돌리므로 복제하지 않는 루즈 태그로 붙인다 (급정지 구간엔 뗀다) */
+	void SetDodgingTag(bool bAdd);
+
 	FTimerHandle RunExitTimerHandle;
+
+	UPROPERTY()
+	TObjectPtr<UAbilityTask_PlayMontageAndWait> MontageTask;
+
+	UPROPERTY()
+	TObjectPtr<UAnimMontage> RecoverMontage;
 };
