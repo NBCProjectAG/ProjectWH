@@ -8,6 +8,7 @@
 class UAnimMontage;
 class UGameplayEffect;
 class UAbilityTask_PlayMontageAndWait;
+class UWHMotionData;
 
 /**
  * UWHAbility_Dodge
@@ -41,42 +42,11 @@ public:
 	static FGameplayEventData MakeActivationPayload(float DodgeYaw);
 
 protected:
-	/** 몸 방향은 그대로 두고 회피 방향(몸 기준 앞·뒤·좌·우 중 가까운 쪽)의 루트 모션 몽타주를 튼다 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	TObjectPtr<UAnimMontage> DodgeForwardMontage;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	TObjectPtr<UAnimMontage> DodgeBackwardMontage;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	TObjectPtr<UAnimMontage> DodgeLeftMontage;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	TObjectPtr<UAnimMontage> DodgeRightMontage;
-
-	/** 회피 몽타주가 끝나면 이어 트는 같은 방향의 급정지 몽타주. 이 구간은 무적·행동 잠금 없이 모습만 이어지고 이동·공격·점프·회피로 끊긴다 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	TObjectPtr<UAnimMontage> DodgeForwardRecoverMontage;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	TObjectPtr<UAnimMontage> DodgeBackwardRecoverMontage;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	TObjectPtr<UAnimMontage> DodgeLeftRecoverMontage;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	TObjectPtr<UAnimMontage> DodgeRightRecoverMontage;
-
-	/** 회피 방향(Yaw)이 몸 정면에서 얼마나 돌았는지로 몽타주(bRecover면 급정지 몽타주)를 고른다 */
-	UAnimMontage* GetDirectionalMontage(float DodgeYaw, float BodyYaw, bool bRecover) const;
-
-	/** Time (s) into the dodge montage after which held movement input exits into locomotion */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	float RunExitStartTime = 0.75f;
-
-	/** Blend-out time (s) used when exiting the dodge into locomotion */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	float RunExitBlendTime = 0.25f;
+	/**
+	 * 몸 방향은 그대로 두고 회피 방향(몸 기준 앞·뒤·좌·우 중 가까운 쪽)의 루트 모션 몽타주를 고른다 (bRecover면 급정지 몽타주).
+	 * 몽타주·끊기 시간은 영웅마다 다르므로 캐릭터의 MotionData(UWHMotionData)에서 읽는다.
+	 */
+	static UAnimMontage* GetDirectionalMontage(const UWHMotionData& Motion, float DodgeYaw, float BodyYaw, bool bRecover);
 
 	/** Buff effect applied to player upon successful Perfect Dodge */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")

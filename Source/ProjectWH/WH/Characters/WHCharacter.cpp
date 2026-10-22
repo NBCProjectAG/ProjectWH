@@ -13,6 +13,8 @@
 #include "NiagaraSystem.h"
 #include "WHWeaponVisualDataAsset.h"
 #include "WHHeroData.h"
+#include "WHMotionData.h"
+#include "Engine/AssetManager.h"
 #include "Net/UnrealNetwork.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -311,6 +313,19 @@ void AWHCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 
 	// 스폰 때 한 번 정해지고 안 바뀐다
 	DOREPLIFETIME_CONDITION(AWHCharacter, HeroData, COND_InitialOnly);
+}
+
+const UWHMotionData* AWHCharacter::GetMotionData() const
+{
+	return HeroData ? HeroData->MotionData.Get() : nullptr;
+}
+
+void AWHCharacter::OnRep_HeroData()
+{
+	if (HeroData)
+	{
+		UAssetManager::Get().LoadPrimaryAsset(HeroData->GetPrimaryAssetId(), { UWHHeroData::GameBundle });
+	}
 }
 
 void AWHCharacter::PostInitializeComponents()
@@ -1731,6 +1746,11 @@ void AWHCharacter::TickCameraFX()
 	const float DeltaSeconds = Now - CameraFXLastTime;
 	CameraFXLastTime = Now;
 
+	// 대쉬·회피 연출 값은 영웅마다 다르다 (MotionData). 없으면 연출 없이 원래 시야로 돌아간다
+	const UWHMotionData* Motion = GetMotionData();
+	const float DashFOVAdd = Motion ? Motion->DashFOVAdd : 0.f;
+	UMaterialInterface* DashSpeedMaterial = Motion ? Motion->DashSpeedMaterial.Get() : nullptr;
+
 	// 대쉬: 시야각은 빠르게 넓히고 천천히 되돌린다. 속도선·블러 세기도 같은 곡선을 따른다
 	const float TargetOffset = Now < DashKickEndTime ? DashFOVAdd : 0.f;
 	DashFOVOffset = FMath::FInterpTo(DashFOVOffset, TargetOffset, DeltaSeconds, TargetOffset > DashFOVOffset ? 25.f : 8.f);
@@ -1752,7 +1772,8 @@ void AWHCharacter::TickCameraFX()
 
 	// 회피로 씹음: 실제 시간 기준(슬로우와 상관없이). 빠르게 줌인해 슬로우 동안 유지하고 풀리면 되돌린다
 	const float DodgeT = GetWorld()->GetRealTimeSeconds() - DodgeFXStartTime;
-	const float HoldEnd = DodgeSlowDuration;
+	const float HoldEnd = Motion ? Motion->DodgeSlowDuration : 0.f;
+	const float DodgeZoomFOV = Motion ? Motion->DodgeZoomFOV : 0.f;
 	constexpr float ZoomInTime = 0.06f;
 	constexpr float ZoomOutTime = 0.25f;
 	float ZoomAlpha = 0.f;
@@ -1821,17 +1842,17 @@ void AWHCharacter::OnDamageDodged()
 
 void AWHCharacter::TickDodgeSlow()
 {
-	// 슬로우 → 원래 속도로 부드럽게
+	// 슬로우 → 원래 속도로 부드럽게 (값은 MotionData, 없으면 슬로우 없음)
+	const UWHMotionData* Motion = GetMotionData();
 	const float T = GetWorld()->GetRealTimeSeconds() - DodgeSlowStartTime;
-	const float SlowEnd = DodgeSlowDuration;
 	float Dilation = 1.f;
-	if (T < SlowEnd)
+	if (Motion && T < Motion->DodgeSlowDuration)
 	{
-		Dilation = DodgeSlowDilation;
+		Dilation = Motion->DodgeSlowDilation;
 	}
-	else if (T < SlowEnd + DodgeSlowRecoverTime)
+	else if (Motion && T < Motion->DodgeSlowDuration + Motion->DodgeSlowRecoverTime)
 	{
-		Dilation = FMath::InterpEaseInOut(DodgeSlowDilation, 1.f, (T - SlowEnd) / DodgeSlowRecoverTime, 2.f);
+		Dilation = FMath::InterpEaseInOut(Motion->DodgeSlowDilation, 1.f, (T - Motion->DodgeSlowDuration) / Motion->DodgeSlowRecoverTime, 2.f);
 	}
 
 	if (UGameplayStatics::GetGlobalTimeDilation(this) != Dilation)
@@ -1856,15 +1877,16 @@ void AWHCharacter::MulticastDamageDodged_Implementation(FName Element)
 		return;
 	}
 
-	// 잔상은 보이기만 하는 효과라 서버에선 만들지 않는다
+	// 잔상은 보이기만 하는 효과라 서버에선 만들지 않는다 (값은 MotionData, 없으면 잔상 없음)
+	const UWHMotionData* Motion = GetMotionData();
 	const FName GhostElement = DebugGhostElement.IsNone() ? Element : DebugGhostElement;
-	const TObjectPtr<UMaterialInterface>* ElementMaterial = DodgeGhostElementMaterials.Find(GhostElement);
-	ActiveGhostMaterial = ElementMaterial && *ElementMaterial ? ElementMaterial->Get() : DodgeGhostMaterial.Get();
+	const TObjectPtr<UMaterialInterface>* ElementMaterial = Motion ? Motion->DodgeGhostElementMaterials.Find(GhostElement) : nullptr;
+	ActiveGhostMaterial = ElementMaterial && *ElementMaterial ? ElementMaterial->Get() : (Motion ? Motion->DodgeGhostMaterial.Get() : nullptr);
 	if (ActiveGhostMaterial)
 	{
-		DodgeGhostEndTime = GetWorld()->GetTimeSeconds() + DodgeGhostDuration;
+		DodgeGhostEndTime = GetWorld()->GetTimeSeconds() + Motion->DodgeGhostDuration;
 		SpawnDodgeGhost();
-		GetWorldTimerManager().SetTimer(DodgeGhostTimerHandle, this, &AWHCharacter::SpawnDodgeGhost, DodgeGhostInterval, true);
+		GetWorldTimerManager().SetTimer(DodgeGhostTimerHandle, this, &AWHCharacter::SpawnDodgeGhost, Motion->DodgeGhostInterval, true);
 	}
 
 	if (IsLocallyControlled() && FollowCamera)
@@ -1876,7 +1898,8 @@ void AWHCharacter::MulticastDamageDodged_Implementation(FName Element)
 
 void AWHCharacter::SpawnDodgeGhost()
 {
-	if (GetWorld()->GetTimeSeconds() > DodgeGhostEndTime)
+	const UWHMotionData* Motion = GetMotionData();
+	if (!Motion || GetWorld()->GetTimeSeconds() > DodgeGhostEndTime)
 	{
 		GetWorldTimerManager().ClearTimer(DodgeGhostTimerHandle);
 		return;
@@ -1886,7 +1909,7 @@ void AWHCharacter::SpawnDodgeGhost()
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	if (AWHGhostTrail* Ghost = GetWorld()->SpawnActor<AWHGhostTrail>(AWHGhostTrail::StaticClass(), GetMesh()->GetComponentTransform(), SpawnParams))
 	{
-		Ghost->Init(GetMesh(), ActiveGhostMaterial, DodgeGhostLifetime, DodgeGhostOpacity);
+		Ghost->Init(GetMesh(), ActiveGhostMaterial, Motion->DodgeGhostLifetime, Motion->DodgeGhostOpacity);
 	}
 }
 

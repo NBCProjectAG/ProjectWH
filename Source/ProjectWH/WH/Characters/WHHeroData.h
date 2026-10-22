@@ -5,6 +5,7 @@
 #include "WHHeroData.generated.h"
 
 class AWHCharacter;
+class UWHMotionData;
 
 /**
  * 영웅 하나의 정의. 캐릭터 BP가 이 에셋을 가리키지 않고, 서버가 스폰할 때 폰에 넣어 준다 (AWHGameMode).
@@ -31,4 +32,8 @@ public:
 	/** 이 영웅으로 스폰할 캐릭터 BP */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero", meta = (AssetBundles = "Game"))
 	TSoftClassPtr<AWHCharacter> PawnClass;
+
+	/** 회피·대쉬 동작과 연출 값 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero", meta = (AssetBundles = "Game"))
+	TSoftObjectPtr<UWHMotionData> MotionData;
 };

@@ -14,6 +14,8 @@
 #include "GridInventoryComponent.h"
 #include "UObject/UnrealType.h"
 #include "WH/AbilitySystem/Ability/WHAbility_Dash.h"
+#include "WH/Characters/WHCharacter.h"
+#include "WH/Characters/WHMotionData.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "WH/Item/Components/WHRelicComponent.h"
@@ -484,9 +486,11 @@ void UWHRelicRuntimeComponent::UpdateDashContacts()
 		if (!Dash) continue;
 		// 공개 GAS 정보와 기존 반사 프로퍼티를 읽습니다. 원래 대시 구현은 수정하지 않습니다.
 		const auto* BeginProperty = FindFProperty<FObjectPropertyBase>(Dash->GetClass(), TEXT("DashBeginMontage"));
-		const auto* LoopProperty = FindFProperty<FObjectPropertyBase>(Dash->GetClass(), TEXT("DashLoopMontage"));
+		// 대쉬 몽타주는 영웅마다 다르므로 GA가 아니라 캐릭터의 MotionData에 있다
+		const AWHCharacter* DashCharacter = Cast<AWHCharacter>(Pawn);
+		const UWHMotionData* Motion = DashCharacter ? DashCharacter->GetMotionData() : nullptr;
 		bBeginMontage = Montage && BeginProperty && BeginProperty->GetObjectPropertyValue_InContainer(Dash) == Montage;
-		bContactPhase = bBeginMontage || (Montage && LoopProperty && LoopProperty->GetObjectPropertyValue_InContainer(Dash) == Montage);
+		bContactPhase = bBeginMontage || (Montage && Motion && Motion->DashLoopMontage == Montage);
 		break;
 	}
 	if (bContactPhase && (!bWasDashContactPhase || (bBeginMontage && Montage != LastDashMontage.Get()))) DashHits.Reset();
