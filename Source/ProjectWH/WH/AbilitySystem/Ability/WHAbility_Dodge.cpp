@@ -18,7 +18,7 @@ UWHAbility_Dodge::UWHAbility_Dodge()
 	FGameplayTagContainer Tags = GetAssetTags();
 	Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dodge"), false));
 	SetAssetTags(Tags);
-	ActivationOwnedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
+	// State.Dodging은 회피 몽타주 동안만 루즈 태그로 붙인다 (SetDodgingTag). 뒤따르는 급정지 구간엔 없다
 	// Skill1 캐스팅과 기본 공격 콤보는 회피로 끊을 수 있다. Skill2 조준만 State.Attacking.Locked로 막는다
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking.Locked"), false));
 	ActivationBlockedTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false));
@@ -36,19 +36,23 @@ FGameplayEventData UWHAbility_Dodge::MakeActivationPayload(float DodgeYaw)
 	return Payload;
 }
 
-UAnimMontage* UWHAbility_Dodge::GetDirectionalMontage(float DodgeYaw, float BodyYaw) const
+UAnimMontage* UWHAbility_Dodge::GetDirectionalMontage(float DodgeYaw, float BodyYaw, bool bRecover) const
 {
 	// 몸 기준 각도: 0 = 앞, +90 = 오른쪽, ±180 = 뒤
 	const float Relative = FRotator::NormalizeAxis(DodgeYaw - BodyYaw);
 	if (FMath::Abs(Relative) <= 45.0f)
 	{
-		return DodgeForwardMontage;
+		return bRecover ? DodgeForwardRecoverMontage : DodgeForwardMontage;
 	}
 	if (FMath::Abs(Relative) >= 135.0f)
 	{
-		return DodgeBackwardMontage;
+		return bRecover ? DodgeBackwardRecoverMontage : DodgeBackwardMontage;
 	}
-	return Relative > 0.0f ? DodgeRightMontage : DodgeLeftMontage;
+	if (Relative > 0.0f)
+	{
+		return bRecover ? DodgeRightRecoverMontage : DodgeRightMontage;
+	}
+	return bRecover ? DodgeLeftRecoverMontage : DodgeLeftMontage;
 }
 
 void UWHAbility_Dodge::ActivateAbility(
@@ -66,6 +70,7 @@ void UWHAbility_Dodge::ActivateAbility(
 	}
 
 	AWHCharacter* Character = GetWHCharacterFromActorInfo();
+	SetDodgingTag(true);
 
 	// Perfect Dodge: the character tells us when damage is blocked during this dodge (once per dodge)
 	const FGameplayTag AttackDodgedTag = GetDefault<UWHCombatSettings>()->AttackDodgedEventTag;
@@ -79,16 +84,24 @@ void UWHAbility_Dodge::ActivateAbility(
 	// 방향 데이터가 없으면 뒤로 피한다 (이동 입력 없이 누른 것과 같다). 루트 모션 중엔 몸이 돌지 않는다
 	const float BodyYaw = Character ? Character->GetActorRotation().Yaw : 0.0f;
 	const float DodgeYaw = TriggerEventData ? GetYawFromTargetData(TriggerEventData->TargetData, BodyYaw + 180.0f) : BodyYaw + 180.0f;
-	UAnimMontage* MontageToPlay = GetDirectionalMontage(DodgeYaw, BodyYaw);
+	UAnimMontage* MontageToPlay = GetDirectionalMontage(DodgeYaw, BodyYaw, false);
+	RecoverMontage = GetDirectionalMontage(DodgeYaw, BodyYaw, true);
 
 	if (MontageToPlay)
 	{
-		UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+		MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
 			this,
 			TEXT("DodgeMontageTask"),
 			MontageToPlay
 		);
-		MontageTask->OnCompleted.AddDynamic(this, &UWHAbility_Dodge::OnMontageCompleted);
+		if (RecoverMontage)
+		{
+			MontageTask->OnBlendOut.AddDynamic(this, &UWHAbility_Dodge::OnDodgeBlendOut);
+		}
+		else
+		{
+			MontageTask->OnCompleted.AddDynamic(this, &UWHAbility_Dodge::OnMontageCompleted);
+		}
 		MontageTask->OnInterrupted.AddDynamic(this, &UWHAbility_Dodge::OnMontageInterrupted);
 		MontageTask->OnCancelled.AddDynamic(this, &UWHAbility_Dodge::OnMontageInterrupted);
 		MontageTask->ReadyForActivation();
@@ -118,7 +131,9 @@ void UWHAbility_Dodge::EndAbility(
 		Character->GetWorldTimerManager().ClearTimer(RunExitTimerHandle);
 	}
 
-	// Invulnerability tag is cleaned up automatically by the engine (ActivationOwnedTags) on EndAbility
+	MontageTask = nullptr;
+	RecoverMontage = nullptr;
+	SetDodgingTag(false);
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
@@ -136,6 +151,36 @@ void UWHAbility_Dodge::CheckRunExit()
 		ASC->CurrentMontageStop(RunExitBlendTime);
 	}
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+}
+
+void UWHAbility_Dodge::OnDodgeBlendOut()
+{
+	// 대시 클립은 몸이 아직 달리는 자세로 끝난다. 팩이 짝으로 만든 급정지(첫 프레임 = 대시 끝)로 끊김 없이 이어 대기 자세까지 간다.
+	// 무적·행동 잠금은 원래 회피 길이에서 끝낸다
+	SetDodgingTag(false);
+
+	// 끝난 회피 몽타주의 늦은 종료·중단 알림이 급정지 도중 어빌리티를 끝내지 않도록 먼저 떼어 낸다
+	if (MontageTask)
+	{
+		MontageTask->OnBlendOut.RemoveAll(this);
+		MontageTask->OnInterrupted.RemoveAll(this);
+		MontageTask->OnCancelled.RemoveAll(this);
+		MontageTask->EndTask();
+	}
+
+	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, TEXT("DodgeRecoverTask"), RecoverMontage);
+	MontageTask->OnCompleted.AddDynamic(this, &UWHAbility_Dodge::OnMontageCompleted);
+	MontageTask->OnInterrupted.AddDynamic(this, &UWHAbility_Dodge::OnMontageInterrupted);
+	MontageTask->OnCancelled.AddDynamic(this, &UWHAbility_Dodge::OnMontageInterrupted);
+	MontageTask->ReadyForActivation();
+}
+
+void UWHAbility_Dodge::SetDodgingTag(bool bAdd)
+{
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->SetLooseGameplayTagCount(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false), bAdd ? 1 : 0);
+	}
 }
 
 void UWHAbility_Dodge::OnAttackDodged(FGameplayEventData Payload)
