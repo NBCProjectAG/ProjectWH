@@ -14,6 +14,7 @@
 #include "WHWeaponVisualDataAsset.h"
 #include "WHHeroData.h"
 #include "WHMotionData.h"
+#include "WHHeroStatRowStruct.h"
 #include "Engine/AssetManager.h"
 #include "Net/UnrealNetwork.h"
 #include "EnhancedInputComponent.h"
@@ -65,7 +66,6 @@ AWHCharacter::AWHCharacter(const FObjectInitializer& ObjectInitializer)
 		MoveComp->RotationRate = FRotator(0.0f, 720.0f, 0.0f); // ...at this rotation rate
 		MoveComp->JumpZVelocity = 600.f;
 		MoveComp->AirControl = 0.35f;
-		MoveComp->MaxWalkSpeed = 600.f;
 		MoveComp->MinAnalogWalkSpeed = 20.f;
 		MoveComp->BrakingDecelerationWalking = 2000.f;
 		MoveComp->BrakingDecelerationFalling = 1500.0f;
@@ -116,6 +116,10 @@ void AWHCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
 	InitAbilityActorInfo();
+	if (HasAuthority())
+	{
+		InitializeHeroStats();
+	}
 	GiveStartupAbilities();
 	if (const APlayerState* PS = GetPlayerState())
 	{
@@ -315,6 +319,52 @@ void AWHCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME_CONDITION(AWHCharacter, HeroData, COND_InitialOnly);
 }
 
+void AWHCharacter::InitializeHeroStats()
+{
+	const FWHHeroStatRowStruct* Row = nullptr;
+	if (HeroData)
+	{
+		if (UDataTable* Table = GetMutableDefault<UWHCombatSettings>()->GetHeroStatTable())
+		{
+			Row = Table->FindRow<FWHHeroStatRowStruct>(HeroData->StatRowName, TEXT("InitializeHeroStats"), false);
+		}
+	}
+	if (!Row)
+	{
+		// 기본값으로 몰래 대신하지 않는다: 능력치가 0인 채로 두고 바로 드러나게
+		UE_LOG(LogTemp, Warning, TEXT("[WHCharacter] %s: hero stat row '%s' not found (HeroData %s). Stats stay 0."),
+			*GetName(), HeroData ? *HeroData->StatRowName.ToString() : TEXT("-"), *GetNameSafe(HeroData));
+		return;
+	}
+
+	// 최대 체력·마나를 먼저 넣어야 현재 값이 0으로 잘리지 않는다
+	AttributeSet->InitMaxHealth(Row->MaxHealth);
+	AttributeSet->InitHealth(Row->MaxHealth);
+	AttributeSet->InitMaxMana(Row->MaxMana);
+	AttributeSet->InitMana(Row->MaxMana);
+	AttributeSet->InitAttackPower(Row->AttackPower);
+	AttributeSet->InitDefense(Row->Defense);
+	AttributeSet->InitAttackSpeed(Row->AttackSpeed);
+	AttributeSet->InitMoveSpeed(Row->MoveSpeed);
+	AttributeSet->InitCriticalChance(Row->CriticalChance);
+	AttributeSet->InitCriticalDamage(Row->CriticalDamage);
+
+	// Init은 변경 알림을 안 보내므로 직접 맞춘다
+	SyncMaxWalkSpeed();
+
+	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] %s stats from %s: HP %.0f MP %.0f ATK %.0f DEF %.0f AS %.2f MS %.0f Crit %.2f x%.2f"),
+		*GetName(), *HeroData->StatRowName.ToString(), Row->MaxHealth, Row->MaxMana, Row->AttackPower, Row->Defense,
+		Row->AttackSpeed, Row->MoveSpeed, Row->CriticalChance, Row->CriticalDamage);
+}
+
+void AWHCharacter::SyncMaxWalkSpeed()
+{
+	if (AbilitySystemComponent && GetCharacterMovement())
+	{
+		GetCharacterMovement()->MaxWalkSpeed = FMath::Max(0.f, AbilitySystemComponent->GetNumericAttribute(UWHCharacterAttributeSet::GetMoveSpeedAttribute()));
+	}
+}
+
 const UWHMotionData* AWHCharacter::GetMotionData() const
 {
 	return HeroData ? HeroData->MotionData.Get() : nullptr;
@@ -339,6 +389,10 @@ void AWHCharacter::PostInitializeComponents()
 	// 하위 태그(State.Attacking.Locked)가 붙어도 State.Attacking 이벤트가 같이 온다.
 	if (AbilitySystemComponent)
 	{
+		// 걷기 속도는 MoveSpeed 능력치가 주인. 버프·장비·독 감속이 바뀌면 무브먼트에 바로 맞춘다 (서버·모든 클라)
+		AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetMoveSpeedAttribute())
+			.AddWeakLambda(this, [this](const FOnAttributeChangeData&) { SyncMaxWalkSpeed(); });
+
 		AbilitySystemComponent->RegisterGameplayTagEvent(
 			FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"), false), EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &AWHCharacter::OnAttackingTagChanged);

@@ -33,6 +33,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero", meta = (AssetBundles = "Game"))
 	TSoftClassPtr<AWHCharacter> PawnClass;
 
+	/** 영웅 능력치 표(DT_WHHeroStats, WH Combat 설정)의 줄 이름 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero")
+	FName StatRowName;
+
 	/** 회피·대쉬 동작과 연출 값 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero", meta = (AssetBundles = "Game"))
 	TSoftObjectPtr<UWHMotionData> MotionData;

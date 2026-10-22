@@ -87,6 +87,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Damage", meta = (RequiredAssetDataTags = "RowStructure=/Script/ProjectWH.WHMonsterGradeRowStruct"))
 	TSoftObjectPtr<UDataTable> MonsterGradeTable;
 
+	/** 영웅 능력치 표 (FWHHeroStatRowStruct). 줄 이름 = UWHHeroData::StatRowName */
+	UPROPERTY(Config, EditAnywhere, Category = "Damage", meta = (RequiredAssetDataTags = "RowStructure=/Script/ProjectWH.WHHeroStatRowStruct"))
+	TSoftObjectPtr<UDataTable> HeroStatTable;
+
 	/** 층별 곡선: 등급별 표준 체력·공격력 줄 + 방어 상수 줄. 가로축 = 층 */
 	UPROPERTY(Config, EditAnywhere, Category = "Damage")
 	TSoftObjectPtr<UCurveTable> FloorScalingCurves;
@@ -118,11 +122,15 @@ public:
 	TObjectPtr<UDataTable> LoadedMonsterGradeTable;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UDataTable> LoadedHeroStatTable;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UCurveTable> LoadedFloorScalingCurves;
 
 	UDataTable* GetDamageTable();
 	UDataTable* GetMonsterStatTable();
 	UDataTable* GetMonsterGradeTable();
+	UDataTable* GetHeroStatTable();
 
 	/** 층(1부터)의 곡선 값. 곡선이나 줄이 없으면 Fallback */
 	float GetFloorCurveValue(FName RowName, int32 Floor, float Fallback);
