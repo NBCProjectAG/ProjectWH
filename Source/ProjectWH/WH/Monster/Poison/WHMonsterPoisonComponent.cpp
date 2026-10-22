@@ -5,11 +5,13 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "NativeGameplayTags.h"
+#include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWHMonsterPoison, Log, All);
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_MonsterPoisonSlow, "SetByCaller.Monster.PoisonSlowMultiplier");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_StateDebuffPoison, "State.Debuff.Poison");
 
 namespace
 {
@@ -51,6 +53,13 @@ UWHMonsterPoisonSlowEffect::UWHMonsterPoisonSlowEffect()
 	Magnitude.DataTag = TAG_MonsterPoisonSlow;
 	Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(Magnitude);
 	Modifiers.Add(Modifier);
+
+	// 중독 상태 표시 (캐릭터·UI가 읽음). GE가 붙여 주는 태그라 클라에도 복제된다
+	auto* TagsComponent = CreateDefaultSubobject<UTargetTagsGameplayEffectComponent>(TEXT("PoisonGrantedTags"));
+	GEComponents.Add(TagsComponent);
+	FInheritedTagContainer GrantedTags;
+	GrantedTags.AddTag(TAG_StateDebuffPoison);
+	TagsComponent->SetAndApplyTargetTagChanges(GrantedTags);
 }
 
 void UWHMonsterPoisonSubsystem::RemoveSlow(UAbilitySystemComponent* ASC, FWHMonsterPoisonTarget& Target)
@@ -74,7 +83,8 @@ void UWHMonsterPoisonSubsystem::UpdateSlow(UAbilitySystemComponent* ASC, FWHMons
 	// 가장 강한 감속은 전부, 나머지 독은 절반씩 합산. 적용 순서와 무관
 	// 예: 30% + 20% 독이면 40% 감속. 같은 ID는 Types에 하나만 있으므로 중복 합산 안 함
 	const float Combined = FMath::Clamp(Strongest + (Sum - Strongest) * .5f, 0.f, 1.f);
-	if (!IsValid(ASC) || Combined <= 0.f)
+	// 감속이 0이어도 중독 중이면 효과를 유지한다 (중독 태그). 독이 하나도 없을 때만 뗀다
+	if (!IsValid(ASC) || Target.Types.IsEmpty())
 	{
 		RemoveSlow(ASC, Target);
 		return;

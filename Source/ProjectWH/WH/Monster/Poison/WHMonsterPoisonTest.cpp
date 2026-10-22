@@ -98,8 +98,10 @@ bool FWHMonsterPoisonGameplayTest::RunTest(const FString& Parameters)
 	const auto Settings = UWHGoblinShamanPoisonComponent::MakeSettings();
 	auto* Poison = World->GetSubsystem<UWHMonsterPoisonSubsystem>();
 	if (!TestNotNull(TEXT("Poison subsystem"), Poison)) return false;
+	const FGameplayTag PoisonedTag = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Poison"));
 	TestTrue(TEXT("Player target accepted"), Poison->ApplyPoison(Source, Target, Settings));
 	TestEqual(TEXT("First stack"), Poison->GetPoisonStacks(Target), 1);
+	TestTrue(TEXT("Poisoned tag while poisoned"), ASC->HasMatchingGameplayTag(PoisonedTag));
 	TestEqual(TEXT("Poison slows 600 to 480"), ASC->GetNumericAttribute(Speed), 480.f);
 	ASC->SetNumericAttributeBase(Speed, 750.f);
 	TestEqual(TEXT("Speed changes while poisoned remain scaled"), ASC->GetNumericAttribute(Speed), 600.f);
@@ -111,6 +113,21 @@ bool FWHMonsterPoisonGameplayTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Actual GE removes 20% in five seconds"), ASC->GetNumericAttribute(Health), 800.f);
 	TestEqual(TEXT("Expired poison cleared"), Poison->GetPoisonStacks(Target), 0);
 	TestEqual(TEXT("Expiry restores latest speed, not old snapshot"), ASC->GetNumericAttribute(Speed), 750.f);
+	TestFalse(TEXT("Poisoned tag removed on expiry"), ASC->HasMatchingGameplayTag(PoisonedTag));
+
+	// 감속 없는 독도 중독 태그는 붙고, 속도는 그대로
+	auto NoSlow = Settings;
+	NoSlow.PoisonId = TEXT("NoSlowTest");
+	NoSlow.SlowFraction = 0.f;
+	TestTrue(TEXT("No-slow poison accepted"), Poison->ApplyPoison(Source, Target, NoSlow));
+	TestTrue(TEXT("Poisoned tag without slow"), ASC->HasMatchingGameplayTag(PoisonedTag));
+	TestEqual(TEXT("No-slow poison keeps speed"), ASC->GetNumericAttribute(Speed), 750.f);
+	for (int32 Second = 1; Second <= 5; ++Second)
+	{
+		World->TimeSeconds += 1.;
+		Poison->Tick(1.f);
+	}
+	TestFalse(TEXT("No-slow poison tag removed on expiry"), ASC->HasMatchingGameplayTag(PoisonedTag));
 
 	ASC->SetNumericAttributeBase(Health, 1000.f);
 	for (int32 Hit = 1; Hit <= 9; ++Hit)
@@ -131,6 +148,7 @@ bool FWHMonsterPoisonGameplayTest::RunTest(const FString& Parameters)
 	ASC->SetNumericAttributeBase(Health, 0.f);
 	Poison->Tick(0.f);
 	TestEqual(TEXT("Death clears slow"), ASC->GetNumericAttribute(Speed), 750.f);
+	TestFalse(TEXT("Death clears poisoned tag"), ASC->HasMatchingGameplayTag(PoisonedTag));
 	return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWHMonsterPoisonKindsTest, "ProjectWH.Monster.Poison.KindsAndSlow",
