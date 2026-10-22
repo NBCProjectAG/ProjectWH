@@ -5,6 +5,8 @@
 #include "GameFramework/PlayerState.h"
 #include "TimerManager.h"
 #include "WH/Core/Session/WHSessionSubsystem.h"
+#include "WH/Characters/WHHeroData.h"
+#include "Kismet/GameplayStatics.h"
 
 AWHLobbyGameMode::AWHLobbyGameMode()
 {
@@ -36,6 +38,15 @@ void AWHLobbyGameMode::PreLogin(const FString& Options, const FString& Address, 
 		// UWHSessionSubsystem::HandleNetworkFailure가 이 문자열로 "방이 만석" 메시지를 띄운다
 		ErrorMessage = TEXT("Lobby.Full");
 	}
+}
+
+FString AWHLobbyGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal)
+{
+	if (AWHLobbyPlayerState* LobbyPS = NewPlayerController->GetPlayerState<AWHLobbyPlayerState>())
+	{
+		LobbyPS->SetHeroId(UWHHeroData::MakeValidHeroId(UGameplayStatics::ParseOption(Options, TEXT("Hero"))));
+	}
+	return Super::InitNewPlayer(NewPlayerController, UniqueId, Options, Portal);
 }
 
 void AWHLobbyGameMode::PostLogin(APlayerController* NewPlayer)
@@ -114,6 +125,22 @@ void AWHLobbyGameMode::StartRunTravel()
 	int32 PartySize = 0;
 	AWHLobbyPlayerState::CountReadyPlayers(this, ReadyCount, PartySize);
 	FString Options = FString::Printf(TEXT("?PartySize=%d?Party=%s"), PartySize, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+
+	// 각자 화면에 파티원 영웅도 나오므로 로딩화면에서 파티 전원 영웅을 미리 올리게 한다 (UWHLoadingSubsystem::ClientTravel).
+	// 내 영웅은 엔진이 로그인 옵션(?Hero=)으로 따로 붙인다.
+	TArray<FString> PartyHeroes;
+	for (const APlayerState* PS : GameState->PlayerArray)
+	{
+		const AWHLobbyPlayerState* LobbyPS = Cast<AWHLobbyPlayerState>(PS);
+		if (LobbyPS && LobbyPS->GetHeroId().IsValid())
+		{
+			PartyHeroes.AddUnique(LobbyPS->GetHeroId().PrimaryAssetName.ToString());
+		}
+	}
+	if (!PartyHeroes.IsEmpty())
+	{
+		Options += FString::Printf(TEXT("?PartyHeroes=%s"), *FString::Join(PartyHeroes, TEXT(",")));
+	}
 
 	// 방장이 시드를 입력했으면 파티 전원에게 같은 시드 (이 GameMode는 방장 머신에서 돈다)
 	const UWHSessionSubsystem* SessionSubsystem = GetGameInstance()->GetSubsystem<UWHSessionSubsystem>();

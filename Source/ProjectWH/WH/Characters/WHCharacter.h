@@ -28,6 +28,7 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 class UTexture;
 class UWHWeaponVisualDataAsset;
+class UWHHeroData;
 struct FWHWeaponElementVisualStruct;
 
 /** 원소를 고른 뒤의 겉모습 (오오라, 눈, 머리 색). 겉모습 전용이라 서버 제외 모든 머신에서 각자 적용한다 */
@@ -67,6 +68,17 @@ public:
 	virtual void OnRep_PlayerState() override;
 	virtual void PawnClientRestart() override;
 	virtual void PostInitializeComponents() override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/**
+	 * 이 캐릭터의 영웅 정의. 클라에선 폰이 PlayerState보다 먼저 올 수 있어서 폰이 직접 들고,
+	 * 첫 복제 때 같이 온다. 에디터에 직접 놓거나 테스트로 스폰한 캐릭터는 null.
+	 */
+	UFUNCTION(BlueprintPure, Category = "WH|Hero")
+	const UWHHeroData* GetHeroData() const { return HeroData; }
+
+	/** 서버 전용. AWHGameMode가 스폰을 마치기 전에 넣는다. */
+	void SetHeroData(const UWHHeroData* InHeroData) { HeroData = InHeroData; }
 
 	/** 공격 중(State.Attacking)에만 켜진다: 몸을 AttackFacingYaw 쪽으로 돌린다 */
 	virtual void Tick(float DeltaSeconds) override;
@@ -579,6 +591,9 @@ protected:
 	virtual void Input_QuickSlotNext();
 
 private:
+	UPROPERTY(Replicated)
+	TObjectPtr<const UWHHeroData> HeroData;
+
 	void InitAbilityActorInfo();
 
 	/** 서버: 어빌리티 발동 → 사용 횟수 통계 */

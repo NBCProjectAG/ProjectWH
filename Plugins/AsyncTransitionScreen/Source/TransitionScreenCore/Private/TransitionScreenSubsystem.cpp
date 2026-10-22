@@ -99,7 +99,7 @@ void UTransitionScreenSubsystem::RequestTransition(const FTransitionRequest& Req
 	{
 		AssetPreloader = MakeUnique<FDefaultAssetPreloader>();
 	}
-	AssetPreloader->PreloadAssets(Request.AssetTypesToPreload,
+	AssetPreloader->PreloadAssets(Request,
 		FSimpleDelegate::CreateUObject(this, &UTransitionScreenSubsystem::HandleAssetsPreloaded));
 
 	// A networked transition (GameMode-driven ServerTravel) sets this false: the client must not

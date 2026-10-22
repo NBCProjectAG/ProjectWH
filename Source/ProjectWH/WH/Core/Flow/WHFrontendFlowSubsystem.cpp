@@ -2,6 +2,7 @@
 #include "../SaveGame/WHLocalProgressSaveGame.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Core/Loading/WHLoadingSubsystem.h"
+#include "WH/Characters/WHHeroSettings.h"
 
 const FName UWHFrontendFlowSubsystem::MainMenuLevelName = TEXT("L_MainMenu");
 const FName UWHFrontendFlowSubsystem::TutorialPracticeLevelName = TEXT("L_Tutorial");
@@ -13,6 +14,11 @@ void UWHFrontendFlowSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	LocalProgress = UWHLocalProgressSaveGame::LoadOrCreate();
 	CurrentPhase = EWHFrontendPhaseType::MainMenu;
+}
+
+FPrimaryAssetId UWHFrontendFlowSubsystem::GetSelectedHeroId() const
+{
+	return SelectedHeroId.IsValid() ? SelectedHeroId : GetDefault<UWHHeroSettings>()->DefaultHero;
 }
 
 void UWHFrontendFlowSubsystem::StartGameFlow()

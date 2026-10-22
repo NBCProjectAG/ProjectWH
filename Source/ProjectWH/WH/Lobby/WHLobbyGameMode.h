@@ -19,6 +19,9 @@ public:
 
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 
+	/** 각자 고른 영웅(?Hero=, UWHLocalPlayer가 붙임)을 기억해 둔다 — 런 서버 URL의 ?PartyHeroes= */
+	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal = TEXT("")) override;
+
 	/** 입장/퇴장 때 파티원 이름을 세션에 광고 (방 목록의 참가자 칸) */
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;

@@ -3,6 +3,8 @@
 #include "WHPlayerController.h"
 #include "WHPlayerState.h"
 #include "../Characters/WHCharacter.h"
+#include "../Characters/WHHeroData.h"
+#include "Engine/AssetManager.h"
 #include "Flow/WHRunStateManagerComponent.h"
 #include "Flow/WHRunStateBase.h"
 #include "Flow/States/WHRunState_Staging.h"
@@ -247,6 +249,21 @@ FString AWHGameMode::InitNewPlayer(APlayerController* NewPlayerController, const
 	if (AWHPlayerState* WHPS = NewPlayerController->GetPlayerState<AWHPlayerState>())
 	{
 		WHPS->SetPartySlot(UGameplayStatics::GetIntOption(Options, TEXT("Slot"), GetNumPlayers()));
+
+		// 클라가 보낸 영웅(UWHLocalPlayer가 붙임)은 등록된 것만. 로드가 끝나야 스폰된다 (PlayerCanRestart).
+		const FPrimaryAssetId HeroId = UWHHeroData::MakeValidHeroId(UGameplayStatics::ParseOption(Options, TEXT("Hero")));
+		WHPS->SetHeroId(HeroId);
+		if (HeroId.IsValid())
+		{
+			// 이미 로드된 영웅이면 콜백이 지금(로그인 도중) 바로 불리므로 다음 틱으로 미룬다.
+			// 그 사이 PostLogin이 스폰하면 HandleHeroLoaded는 폰이 있어 그냥 지나간다.
+			const TWeakObjectPtr<APlayerController> WeakPlayer(NewPlayerController);
+			UAssetManager::Get().LoadPrimaryAsset(HeroId, { UWHHeroData::GameBundle },
+				FStreamableDelegate::CreateWeakLambda(this, [this, WeakPlayer]()
+				{
+					GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &AWHGameMode::HandleHeroLoaded, WeakPlayer));
+				}));
+		}
 	}
 
 	if (!LoadWaitTimeoutHandle.IsValid() && !bAllPlayersLoaded)
@@ -255,6 +272,83 @@ FString AWHGameMode::InitNewPlayer(APlayerController* NewPlayerController, const
 	}
 
 	return Super::InitNewPlayer(NewPlayerController, UniqueId, Options, Portal);
+}
+
+const UWHHeroData* AWHGameMode::GetLoadedHeroData(const AController* Controller) const
+{
+	const AWHPlayerState* WHPS = Controller ? Controller->GetPlayerState<AWHPlayerState>() : nullptr;
+	if (!WHPS || !WHPS->GetHeroId().IsValid())
+	{
+		return nullptr;
+	}
+
+	const UWHHeroData* HeroData = UAssetManager::Get().GetPrimaryAssetObject<UWHHeroData>(WHPS->GetHeroId());
+	return HeroData && HeroData->PawnClass.Get() ? HeroData : nullptr;
+}
+
+void AWHGameMode::HandleHeroLoaded(TWeakObjectPtr<APlayerController> Player)
+{
+	APlayerController* PC = Player.Get();
+	if (!PC)
+	{
+		return;
+	}
+
+	if (!GetLoadedHeroData(PC))
+	{
+		UE_LOG(LogGameMode, Error, TEXT("[WHGameMode] Hero data for %s failed to load (missing asset or PawnClass)"), *GetNameSafe(PC));
+		return;
+	}
+
+	// 경기 시작 전이면 HandleMatchHasStarted가 전원을 스폰하니 여기선 경기 중 합류만
+	if (IsMatchInProgress() && !PC->GetPawn() && PlayerCanRestart(PC))
+	{
+		RestartPlayer(PC);
+	}
+}
+
+bool AWHGameMode::PlayerCanRestart_Implementation(APlayerController* Player)
+{
+	// 영웅 없이 들어온 경우(기본 영웅 미설정)는 예전처럼 DefaultPawnClass로
+	const AWHPlayerState* WHPS = Player ? Player->GetPlayerState<AWHPlayerState>() : nullptr;
+	if (WHPS && WHPS->GetHeroId().IsValid() && !GetLoadedHeroData(Player))
+	{
+		return false;
+	}
+	return Super::PlayerCanRestart_Implementation(Player);
+}
+
+UClass* AWHGameMode::GetDefaultPawnClassForController_Implementation(AController* InController)
+{
+	if (const UWHHeroData* HeroData = GetLoadedHeroData(InController))
+	{
+		return HeroData->PawnClass.Get();
+	}
+	return Super::GetDefaultPawnClassForController_Implementation(InController);
+}
+
+APawn* AWHGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform)
+{
+	const UWHHeroData* HeroData = GetLoadedHeroData(NewPlayer);
+	if (!HeroData)
+	{
+		return Super::SpawnDefaultPawnAtTransform_Implementation(NewPlayer, SpawnTransform);
+	}
+
+	FActorSpawnParameters SpawnInfo;
+	SpawnInfo.Instigator = GetInstigator();
+	SpawnInfo.ObjectFlags |= RF_Transient;
+	SpawnInfo.bDeferConstruction = true;
+	AWHCharacter* Character = GetWorld()->SpawnActor<AWHCharacter>(HeroData->PawnClass.Get(), SpawnTransform, SpawnInfo);
+	if (!Character)
+	{
+		UE_LOG(LogGameMode, Warning, TEXT("[WHGameMode] Couldn't spawn hero %s"), *HeroData->GetPrimaryAssetId().ToString());
+		return nullptr;
+	}
+
+	Character->SetHeroData(HeroData);
+	Character->FinishSpawning(SpawnTransform);
+	return Character;
 }
 
 void AWHGameMode::NotifyPlayerLoaded(APlayerController* Player)
