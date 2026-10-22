@@ -32,6 +32,7 @@
 #include "../AbilitySystem/Ability/WHGameplayAbility.h"
 #include "../AbilitySystem/Ability/WHAbility_BasicAttack.h"
 #include "../AbilitySystem/Ability/WHAbility_Dash.h"
+#include "../AbilitySystem/Ability/WHAbility_Dodge.h"
 #include "../AbilitySystem/Ability/WHAbility_HitReact.h"
 #include "../Combat/WHGhostTrail.h"
 #include "Kismet/GameplayStatics.h"
@@ -935,7 +936,7 @@ void AWHCharacter::Input_Move(const FInputActionValue& Value)
 	}
 
 	// 공격 중엔 제자리에 선다. 후딜 구간이면 이동 입력으로 공격을 끊고 바로 움직인다
-	if (IsAttacking() && (MovementVector.IsNearlyZero() || !CancelBasicAttackInWindow(TEXT("State.AttackRecovery"))))
+	if (IsAttacking() && (MovementVector.IsNearlyZero() || !CancelAttackInWindow(TEXT("State.AttackRecovery"))))
 	{
 		return;
 	}
@@ -1069,7 +1070,7 @@ void AWHCharacter::Input_Dash()
 	}
 
 	// 기본 공격 후딜이면 끊고 대쉬한다
-	CancelBasicAttackInWindow(TEXT("State.AttackRecovery"));
+	CancelAttackInWindow(TEXT("State.AttackRecovery"));
 
 
 	// 방향은 누른 순간의 이동 입력(없으면 몸 정면)으로 정해 발동 이벤트 데이터로 넘긴다 (서버 발동 RPC에 같이 실려 감)
@@ -1110,7 +1111,20 @@ bool AWHCharacter::CancelDashRecovery()
 	return false;
 }
 
-bool AWHCharacter::CancelBasicAttackInWindow(const TCHAR* WindowTag)
+bool AWHCharacter::CancelDodgeRecovery()
+{
+	// 급정지 구간(회피 어빌리티는 살아 있고 State.Dodging은 빠짐)은 점프·다시 회피로 끊는다. 이동은 어빌리티가, 공격은 몽타주가 끊는다
+	const FGameplayAbilitySpec* Spec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(DodgeAbilityClass) : nullptr;
+	const FGameplayTag DodgingTag = FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false);
+	if (Spec && Spec->IsActive() && !AbilitySystemComponent->HasMatchingGameplayTag(DodgingTag))
+	{
+		AbilitySystemComponent->CancelAbilityHandle(Spec->Handle);
+		return true;
+	}
+	return false;
+}
+
+bool AWHCharacter::CancelAttackInWindow(const TCHAR* WindowTag)
 {
 	// 취소는 서버로도 복제된다. 끊긴 뒤에도 다른 공격(State.Attacking)이 남아 있으면 계속 막힌다
 	const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(WindowTag, false);
@@ -1119,7 +1133,9 @@ bool AWHCharacter::CancelBasicAttackInWindow(const TCHAR* WindowTag)
 		return false;
 	}
 
-	const FGameplayTagContainer AttackTags(FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"), false));
+	// 스킬2는 확정 뒤 내려찍기 동작 전체가 후딜 구간이다
+	FGameplayTagContainer AttackTags(FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"), false));
+	AttackTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill2"), false));
 	AbilitySystemComponent->CancelAbilities(&AttackTags);
 	return !IsAttacking();
 }
@@ -1133,7 +1149,7 @@ void AWHCharacter::ActivateSkillOrBuffer(TSubclassOf<UWHGameplayAbility> SkillCl
 		|| (SkillSpec->Ability->CheckCooldown(SkillSpec->Handle, ActorInfo) && SkillSpec->Ability->CheckCost(SkillSpec->Handle, ActorInfo));
 
 	const FGameplayAbilitySpec* AttackSpec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(BasicAttackAbilityClass) : nullptr;
-	if (bSkillReady && AttackSpec && AttackSpec->IsActive() && !CancelBasicAttackInWindow(TEXT("State.AttackCancel.Skill")))
+	if (bSkillReady && AttackSpec && AttackSpec->IsActive() && !CancelAttackInWindow(TEXT("State.AttackCancel.Skill")))
 	{
 		BufferedSkillClass = SkillClass;
 		return;
@@ -1155,7 +1171,7 @@ void AWHCharacter::ActivateBufferedSkill()
 {
 	const TSubclassOf<UWHGameplayAbility> SkillClass = BufferedSkillClass;
 	BufferedSkillClass = nullptr;
-	if (SkillClass && CancelBasicAttackInWindow(TEXT("State.AttackCancel.Skill")))
+	if (SkillClass && CancelAttackInWindow(TEXT("State.AttackCancel.Skill")))
 	{
 		ActivateSkillWithFacing(SkillClass);
 	}
@@ -1164,13 +1180,29 @@ void AWHCharacter::ActivateBufferedSkill()
 void AWHCharacter::Input_Jump()
 {
 	CancelDashRecovery();
-	CancelBasicAttackInWindow(TEXT("State.AttackRecovery"));
+	CancelDodgeRecovery();
+	CancelAttackInWindow(TEXT("State.AttackRecovery"));
 	Jump();
 }
 
 void AWHCharacter::Input_Dodge()
 {
-	ActivateOrRequestAbility(DodgeAbilityClass);
+	// 스킬2 후딜은 회피를 막는 State.Attacking.Locked를 달고 있어 먼저 끊는다
+	CancelAttackInWindow(TEXT("State.AttackRecovery"));
+	CancelDodgeRecovery();
+
+	// 방향은 누른 순간의 이동 입력(없으면 몸 뒤쪽)으로 정해 발동 이벤트 데이터로 넘긴다 (서버 발동 RPC에 같이 실려 감)
+	FGameplayAbilitySpec* Spec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(DodgeAbilityClass) : nullptr;
+	if (!Spec)
+	{
+		ActivateOrRequestAbility(DodgeAbilityClass);
+		return;
+	}
+
+	const FVector InputDirection = GetLastMovementInputVector().GetSafeNormal2D();
+	const float DodgeYaw = InputDirection.IsNearlyZero() ? GetActorRotation().Yaw + 180.0f : InputDirection.Rotation().Yaw;
+	const FGameplayEventData Payload = UWHAbility_Dodge::MakeActivationPayload(DodgeYaw);
+	AbilitySystemComponent->TriggerAbilityFromGameplayEvent(Spec->Handle, AbilitySystemComponent->AbilityActorInfo.Get(), Payload.EventTag, &Payload, *AbilitySystemComponent);
 }
 
 void AWHCharacter::Input_BasicAttack()

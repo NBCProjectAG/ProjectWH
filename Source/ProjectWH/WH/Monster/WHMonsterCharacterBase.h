@@ -9,6 +9,7 @@
 #include "AbilitySystemInterface.h"
 #include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
+#include "ActiveGameplayEffectHandle.h"
 #include "WHMonsterCharacterBase.generated.h"
 
 class UBrainComponent;
@@ -27,6 +28,7 @@ class UWHMonsterMeleeAbility;
 class UGameplayAbility;
 class UPhysicalAnimationComponent;
 class UAnimMontage;
+class UGameplayEffect;
 
 struct FOnAttributeChangeData;
 struct FWHLootAllLootedMessageStruct;
@@ -451,6 +453,14 @@ protected:
 
 	// 다음 방패 피격 연출 가능 시간
 	double NextBlockHitTime = 0.0;
+
+	// 방어하는 동안 붙이는 효과 (받는 피해 감소 등). 비우면 연출만
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,
+		Category = "Monster|Guard")
+	TSubclassOf<UGameplayEffect> GuardEffectClass;
+
+	// 서버에서 붙인 방어 효과
+	FActiveGameplayEffectHandle GuardEffectHandle;
 
 	// 각 화면에 방패 피격 연출 전달
 	UFUNCTION(NetMulticast, Unreliable)

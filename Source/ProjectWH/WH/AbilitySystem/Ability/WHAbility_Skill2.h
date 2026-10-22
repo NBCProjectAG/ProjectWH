@@ -31,6 +31,13 @@ public:
 		const FGameplayAbilityActivationInfo ActivationInfo,
 		const FGameplayEventData* TriggerEventData) override;
 
+	virtual void EndAbility(
+		const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo,
+		bool bReplicateEndAbility,
+		bool bWasCancelled) override;
+
 protected:
 	/** Ground-targeting reticle actor to spawn (see AWHTargetActor_FieldGrid). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")

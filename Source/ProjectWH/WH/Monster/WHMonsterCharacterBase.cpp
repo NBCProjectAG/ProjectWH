@@ -1049,6 +1049,18 @@ bool AWHMonsterCharacterBase::StartBlocking()
 		Movement->StopMovementImmediately();
 	}
 
+	// 방어 중 효과 (받는 피해 감소 등)
+	if (GuardEffectClass)
+	{
+		FGameplayEffectContextHandle Context =
+			AbilitySystemComponent->MakeEffectContext();
+		Context.AddSourceObject(this);
+
+		GuardEffectHandle =
+			AbilitySystemComponent->ApplyGameplayEffectToSelf(
+				GuardEffectClass.GetDefaultObject(), 1.f, Context);
+	}
+
 	ForceNetUpdate();
 
 	UE_LOG(LogTemp, Log,
@@ -1066,6 +1078,14 @@ void AWHMonsterCharacterBase::StopBlocking()
 	}
 
 	bIsBlocking = false;
+
+	if (GuardEffectHandle.IsValid() && AbilitySystemComponent)
+	{
+		AbilitySystemComponent->RemoveActiveGameplayEffect(
+			GuardEffectHandle);
+	}
+	GuardEffectHandle.Invalidate();
+
 	ForceNetUpdate();
 
 	UE_LOG(LogTemp, Log,

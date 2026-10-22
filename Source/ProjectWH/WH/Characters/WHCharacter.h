@@ -557,8 +557,10 @@ protected:
 	void Input_Jump();
 	/** 대쉬 착지 구간이면 대쉬를 끊고 true */
 	bool CancelDashRecovery();
-	/** 기본 공격이 캔슬 구간(WindowTag: State.AttackRecovery / State.AttackCancel.Skill)이면 끊는다. 더는 공격 중이 아니면 true */
-	bool CancelBasicAttackInWindow(const TCHAR* WindowTag);
+	/** 회피 뒤 급정지 구간이면 회피를 끊고 true */
+	bool CancelDodgeRecovery();
+	/** 기본 공격·스킬2가 캔슬 구간(WindowTag: State.AttackRecovery / State.AttackCancel.Skill)이면 끊는다. 더는 공격 중이 아니면 true */
+	bool CancelAttackInWindow(const TCHAR* WindowTag);
 	/** 기본 공격 중이면 스킬 캔슬 구간부터 끊고 발동한다. 그 전에 누른 스킬은 구간이 열릴 때 발동한다 */
 	void ActivateSkillOrBuffer(TSubclassOf<UWHGameplayAbility> SkillClass);
 	/** 지금 스킬1(SkillIndex 1) / 스킬2(2) 칸에 든 어빌리티. 조합 증강으로 바뀌었으면 그 클래스 */
