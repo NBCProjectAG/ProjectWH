@@ -1,2 +1,5 @@
 ---,DisplayName,ElementTag,Coefficient,FlatDamage,bCanCrit,bIgnoreDefense,DamageTypeTags,Notes
 Goblin_Melee,고블린 근접,"(TagName=""Damage.Element.Physical"")",1.0,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",공격력 그대로
+Goblin_Archer_BowMelee,고블린 궁수 활 치기,"(TagName=""Damage.Element.Physical"")",0.7,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",
+Goblin_Archer_Arrow,고블린 화살,"(TagName=""Damage.Element.Physical"")",1.0,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",
+Goblin_Shaman_Bolt,샤먼 독기탄,"(TagName=""Damage.Element.Physical"")",0.5,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",독은 독 컴포넌트가 따로
