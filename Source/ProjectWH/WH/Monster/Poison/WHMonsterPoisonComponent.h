@@ -19,7 +19,8 @@ public:
 	UWHMonsterPoisonDamageEffect();
 };
 
-// 대상마다 감속 효과 하나만 유지하고, 독 종류별 감속을 합쳐 배율 갱신
+// 대상마다 중독 효과 하나만 유지하고, 독 종류별 감속을 합쳐 배율 갱신.
+// 중독 중이면 감속이 없는 독이어도 붙어 있다(배율 1) — State.Debuff.Poison 태그를 붙여 "중독 상태"를 알린다
 UCLASS()
 class PROJECTWH_API UWHMonsterPoisonSlowEffect : public UGameplayEffect
 {

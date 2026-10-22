@@ -207,6 +207,22 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Widgets")
 	TSoftClassPtr<UUserWidget> AugmentSelectWidgetClass;
 
+	/** 런 결과 (Modal 레이어, RunResult 뷰모델). 결과가 기록되면 매니저가 띄운다 */
+	UPROPERTY(Config, EditAnywhere, Category = "Widgets")
+	TSoftClassPtr<UUserWidget> RunResultWidgetClass;
+
+	/** 허브 파티 보드 (Modal 레이어, PartyBoard 뷰모델). 파티 보드를 상호작용하면 매니저가 띄운다 */
+	UPROPERTY(Config, EditAnywhere, Category = "Widgets")
+	TSoftClassPtr<UUserWidget> PartyBoardWidgetClass;
+
+	/** 대기실 (Modal 레이어, Lobby 뷰모델). L_Lobby의 기본 화면 */
+	UPROPERTY(Config, EditAnywhere, Category = "Widgets")
+	TSoftClassPtr<UUserWidget> LobbyRoomWidgetClass;
+
+	/** 파티 보드 방 목록이 적어도 이만큼 줄을 채운다 (남는 줄은 "빈 세션") */
+	UPROPERTY(Config, EditAnywhere, Category = "Party Board", meta = (ClampMin = "0"))
+	int32 PartyBoardMinSessionRows = 4;
+
 	/** 스킬 슬롯에 조작 키를 표시할 때 찾는 입력 액션 (키 변경을 따라감) */
 	UPROPERTY(Config, EditAnywhere, Category = "Input")
 	TSoftObjectPtr<UInputAction> Skill1InputAction;

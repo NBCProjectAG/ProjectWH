@@ -8,6 +8,7 @@ class UAnimMontage;
 class UAbilityTask_PlayMontageAndWait;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAbilityTask_WaitDelay;
+class UWHMotionData;
 
 /**
  * UWHAbility_Dash
@@ -49,25 +50,9 @@ public:
 	static FGameplayEventData MakeActivationPayload(float DashYaw);
 
 protected:
-	/** 몸을 눕혀 날아가는 구간. 누르자마자 이 자세로 들어가 DashDuration 동안 나아간다 (이동은 DashDistance) */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dash")
-	TObjectPtr<UAnimMontage> DashLoopMontage;
-
-	/** 착지 구간 (제자리). 이 구간은 이동·다른 행동·다음 대쉬로 끊을 수 있어, 이동 입력이 있으면 바로 질주로 이어진다 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dash")
-	TObjectPtr<UAnimMontage> DashEndMontage;
-
-	/** 착지 몽타주 시작 시간(초). 점프 착지 모션의 발 닿는 지점부터 쓴다 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dash", meta = (ClampMin = "0"))
-	float DashEndStartTime = 0.2f;
-
-	/** 날아가는 시간(초) */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dash", meta = (ClampMin = "0.05"))
-	float DashDuration = 0.3f;
-
-	/** DashDuration 동안 일정한 속도로 나아가는 거리(cm) */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dash", meta = (ClampMin = "0"))
-	float DashDistance = 540.0f;
+	/** 이번 발동의 대쉬 몽타주·거리·시간. 영웅마다 다르므로 캐릭터의 MotionData(UWHMotionData)에서 발동할 때 받아 둔다 */
+	UPROPERTY()
+	TObjectPtr<const UWHMotionData> Motion;
 
 	/** 한 번 발동으로 이어서 나갈 수 있는 대쉬 수 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dash", meta = (ClampMin = "1"))

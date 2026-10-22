@@ -2,26 +2,18 @@
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Pawn.h"
-#include "UObject/ConstructorHelpers.h"
 #include "WH/Core/WHPlayerController.h"
-#include "WH/UI/Party/WHPartyBoardWidget.h"
 
 UWHPartyBoardComponent::UWHPartyBoardComponent()
 {
 	InteractionText = NSLOCTEXT("WHParty", "OpenPartyBoard", "탑 공략조");
-
-	static ConstructorHelpers::FClassFinder<UWHPartyBoardWidget> WidgetClass(TEXT("/Game/WH/UI/Party/WBP_WHPartyBoard"));
-	if (WidgetClass.Succeeded())
-	{
-		PartyBoardWidgetClass = WidgetClass.Class;
-	}
 }
 
 void UWHPartyBoardComponent::Interact(APawn* Instigator)
 {
 	if (AWHPlayerController* PC = Instigator ? Cast<AWHPlayerController>(Instigator->GetController()) : nullptr)
 	{
-		PC->Client_OpenPartyBoard(PartyBoardWidgetClass);
+		PC->Client_OpenPartyBoard();
 	}
 }
 

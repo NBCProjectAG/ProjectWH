@@ -25,6 +25,16 @@ struct TRANSITIONSCREENCORE_API FTransitionRequest
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TransitionScreen")
 	TArray<FPrimaryAssetType> AssetTypesToPreload;
 
+	// Individual primary assets to preload, for when only some assets of a type are needed
+	// (e.g. the characters actually picked). Loaded together with AssetTypesToPreload.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TransitionScreen")
+	TArray<FPrimaryAssetId> AssetIdsToPreload;
+
+	// Asset bundles to load along with every preloaded primary asset (both lists above).
+	// Empty = load only the primary assets themselves and their hard references.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TransitionScreen")
+	TArray<FName> PreloadBundles;
+
 	// If true (the default), the subsystem calls UGameplayStatics::OpenLevel(TargetLevel) itself --
 	// the right choice for single-player/local travel. Set this false for a networked transition
 	// where the level change is actually driven by the server (GameMode::ServerTravel) and the

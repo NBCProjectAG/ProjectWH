@@ -3,6 +3,7 @@
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Characters/WHMotionData.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Combat/WHCombatSettings.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -36,23 +37,23 @@ FGameplayEventData UWHAbility_Dodge::MakeActivationPayload(float DodgeYaw)
 	return Payload;
 }
 
-UAnimMontage* UWHAbility_Dodge::GetDirectionalMontage(float DodgeYaw, float BodyYaw, bool bRecover) const
+UAnimMontage* UWHAbility_Dodge::GetDirectionalMontage(const UWHMotionData& Motion, float DodgeYaw, float BodyYaw, bool bRecover)
 {
 	// 몸 기준 각도: 0 = 앞, +90 = 오른쪽, ±180 = 뒤
 	const float Relative = FRotator::NormalizeAxis(DodgeYaw - BodyYaw);
 	if (FMath::Abs(Relative) <= 45.0f)
 	{
-		return bRecover ? DodgeForwardRecoverMontage : DodgeForwardMontage;
+		return bRecover ? Motion.DodgeForwardRecoverMontage : Motion.DodgeForwardMontage;
 	}
 	if (FMath::Abs(Relative) >= 135.0f)
 	{
-		return bRecover ? DodgeBackwardRecoverMontage : DodgeBackwardMontage;
+		return bRecover ? Motion.DodgeBackwardRecoverMontage : Motion.DodgeBackwardMontage;
 	}
 	if (Relative > 0.0f)
 	{
-		return bRecover ? DodgeRightRecoverMontage : DodgeRightMontage;
+		return bRecover ? Motion.DodgeRightRecoverMontage : Motion.DodgeRightMontage;
 	}
-	return bRecover ? DodgeLeftRecoverMontage : DodgeLeftMontage;
+	return bRecover ? Motion.DodgeLeftRecoverMontage : Motion.DodgeLeftMontage;
 }
 
 void UWHAbility_Dodge::ActivateAbility(
@@ -63,13 +64,22 @@ void UWHAbility_Dodge::ActivateAbility(
 {
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
+	// 영웅 정의 없이 스폰된 캐릭터(테스트 등)는 회피하지 않는다. 기본 영웅 값으로 몰래 대신하지 않고 드러낸다
+	AWHCharacter* Character = GetWHCharacterFromActorInfo();
+	const UWHMotionData* Motion = Character ? Character->GetMotionData() : nullptr;
+	if (!Motion)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[UWHAbility_Dodge] %s has no MotionData (HeroData missing or not loaded). Dodge skipped."), *GetNameSafe(Character));
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
 	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 
-	AWHCharacter* Character = GetWHCharacterFromActorInfo();
 	SetDodgingTag(true);
 
 	// Perfect Dodge: the character tells us when damage is blocked during this dodge (once per dodge)
@@ -82,10 +92,10 @@ void UWHAbility_Dodge::ActivateAbility(
 	}
 
 	// 방향 데이터가 없으면 뒤로 피한다 (이동 입력 없이 누른 것과 같다). 루트 모션 중엔 몸이 돌지 않는다
-	const float BodyYaw = Character ? Character->GetActorRotation().Yaw : 0.0f;
+	const float BodyYaw = Character->GetActorRotation().Yaw;
 	const float DodgeYaw = TriggerEventData ? GetYawFromTargetData(TriggerEventData->TargetData, BodyYaw + 180.0f) : BodyYaw + 180.0f;
-	UAnimMontage* MontageToPlay = GetDirectionalMontage(DodgeYaw, BodyYaw, false);
-	RecoverMontage = GetDirectionalMontage(DodgeYaw, BodyYaw, true);
+	UAnimMontage* MontageToPlay = GetDirectionalMontage(*Motion, DodgeYaw, BodyYaw, false);
+	RecoverMontage = GetDirectionalMontage(*Motion, DodgeYaw, BodyYaw, true);
 
 	if (MontageToPlay)
 	{
@@ -107,10 +117,10 @@ void UWHAbility_Dodge::ActivateAbility(
 		MontageTask->ReadyForActivation();
 
 		// The owning client decides the run exit; EndAbility replicates it to the server
-		if (ActorInfo->IsLocallyControlled() && Character)
+		if (ActorInfo->IsLocallyControlled())
 		{
 			Character->GetWorldTimerManager().SetTimer(
-				RunExitTimerHandle, this, &UWHAbility_Dodge::CheckRunExit, 1.0f / 30.0f, true, RunExitStartTime);
+				RunExitTimerHandle, this, &UWHAbility_Dodge::CheckRunExit, 1.0f / 30.0f, true, Motion->RunExitStartTime);
 		}
 	}
 	else
@@ -140,7 +150,8 @@ void UWHAbility_Dodge::EndAbility(
 void UWHAbility_Dodge::CheckRunExit()
 {
 	AWHCharacter* Character = GetWHCharacterFromActorInfo();
-	if (!Character || Character->GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero())
+	const UWHMotionData* Motion = Character ? Character->GetMotionData() : nullptr;
+	if (!Motion || Character->GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero())
 	{
 		return;
 	}
@@ -148,7 +159,7 @@ void UWHAbility_Dodge::CheckRunExit()
 	// Stop with our own blend first; ending the ability alone would use the montage's default blend-out
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
 	{
-		ASC->CurrentMontageStop(RunExitBlendTime);
+		ASC->CurrentMontageStop(Motion->RunExitBlendTime);
 	}
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }

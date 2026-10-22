@@ -5,6 +5,7 @@
 #include "WH/Characters/WHCharacterMovementComponent.h"
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Characters/WHMotionData.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Animation/AnimInstance.h"
 
@@ -43,13 +44,23 @@ void UWHAbility_Dash::ActivateAbility(
 {
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
+	// 영웅 정의 없이 스폰된 캐릭터(테스트 등)는 대쉬하지 않는다. 기본 영웅 값으로 몰래 대신하지 않고 드러낸다
+	const AWHCharacter* OwnerCharacter = GetWHCharacterFromActorInfo();
+	Motion = OwnerCharacter ? OwnerCharacter->GetMotionData() : nullptr;
+	if (!Motion)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[UWHAbility_Dash] %s has no MotionData (HeroData missing or not loaded). Dash skipped."), *GetNameSafe(OwnerCharacter));
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
 	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 
-	if (!DashLoopMontage || !DashEndMontage)
+	if (!Motion->DashLoopMontage || !Motion->DashEndMontage)
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
 		return;
@@ -112,7 +123,7 @@ void UWHAbility_Dash::StartDash(float DashYaw)
 	{
 		Character->SetActorRotation(FRotator(0.0f, DashYaw, 0.0f));
 		// 속도감: 본인 화면만 시야각을 살짝 넓힌다
-		Character->PlayDashCameraKick(DashDuration);
+		Character->PlayDashCameraKick(Motion->DashDuration);
 	}
 
 	// 2번째 대쉬는 처음부터 다른 입력으로 끊을 수 있다
@@ -123,7 +134,7 @@ void UWHAbility_Dash::StartDash(float DashYaw)
 	// 누르자마자 날아가는 자세로 들어가 DashDuration 내내 같은 속도로 나아간다
 	StopForce();
 	ForceTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
-		this, TEXT("DashForce"), FRotator(0.0f, DashYaw, 0.0f).Vector(), DashDistance / DashDuration, DashDuration,
+		this, TEXT("DashForce"), FRotator(0.0f, DashYaw, 0.0f).Vector(), Motion->DashDistance / Motion->DashDuration, Motion->DashDuration,
 		false, nullptr, ERootMotionFinishVelocityMode::MaintainLastRootMotionVelocity, FVector::ZeroVector, 0.0f, false);
 	ForceTask->ReadyForActivation();
 
@@ -131,7 +142,7 @@ void UWHAbility_Dash::StartDash(float DashYaw)
 	{
 		LoopTimerTask->EndTask();
 	}
-	LoopTimerTask = UAbilityTask_WaitDelay::WaitDelay(this, DashDuration);
+	LoopTimerTask = UAbilityTask_WaitDelay::WaitDelay(this, Motion->DashDuration);
 	LoopTimerTask->OnFinish.AddDynamic(this, &UWHAbility_Dash::OnPhaseFinished);
 	LoopTimerTask->ReadyForActivation();
 
@@ -151,7 +162,7 @@ void UWHAbility_Dash::PlayPhase(EDashPhase NewPhase)
 	// 날아가는 구간의 끝은 LoopTimerTask가 정한다. 착지는 발 닿는 지점부터 튼다
 	const bool bEnd = NewPhase == EDashPhase::End;
 	PhaseTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, TEXT("DashPhaseTask"), bEnd ? DashEndMontage.Get() : DashLoopMontage.Get(), 1.0f, NAME_None, true, 1.0f, bEnd ? DashEndStartTime : 0.0f);
+		this, TEXT("DashPhaseTask"), bEnd ? Motion->DashEndMontage.Get() : Motion->DashLoopMontage.Get(), 1.0f, NAME_None, true, 1.0f, bEnd ? Motion->DashEndStartTime : 0.0f);
 	if (bEnd)
 	{
 		PhaseTask->OnCompleted.AddDynamic(this, &UWHAbility_Dash::OnMontageCompleted);
@@ -215,7 +226,7 @@ void UWHAbility_Dash::EndAbility(
 			UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
 			UAnimMontage* Current = ASC ? ASC->GetCurrentMontage() : nullptr;
 			UAnimInstance* AnimInstance = ActorInfo ? ActorInfo->GetAnimInstance() : nullptr;
-			if (AnimInstance && (Current == DashLoopMontage || Current == DashEndMontage))
+			if (AnimInstance && Motion && (Current == Motion->DashLoopMontage || Current == Motion->DashEndMontage))
 			{
 				if (FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(Current))
 				{

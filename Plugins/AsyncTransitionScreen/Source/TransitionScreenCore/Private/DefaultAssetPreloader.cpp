@@ -2,9 +2,9 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 
-void FDefaultAssetPreloader::PreloadAssets(const TArray<FPrimaryAssetType>& AssetTypes, FSimpleDelegate OnComplete)
+void FDefaultAssetPreloader::PreloadAssets(const FTransitionRequest& Request, FSimpleDelegate OnComplete)
 {
-	if (AssetTypes.Num() == 0)
+	if (Request.AssetTypesToPreload.Num() == 0 && Request.AssetIdsToPreload.Num() == 0)
 	{
 		OnComplete.ExecuteIfBound();
 		return;
@@ -12,11 +12,19 @@ void FDefaultAssetPreloader::PreloadAssets(const TArray<FPrimaryAssetType>& Asse
 
 	UAssetManager& AssetManager = UAssetManager::Get();
 	TArray<TSharedPtr<FStreamableHandle>> Handles;
-	Handles.Reserve(AssetTypes.Num());
+	Handles.Reserve(Request.AssetTypesToPreload.Num() + 1);
 
-	for (const FPrimaryAssetType& AssetType : AssetTypes)
+	for (const FPrimaryAssetType& AssetType : Request.AssetTypesToPreload)
 	{
-		if (TSharedPtr<FStreamableHandle> Handle = AssetManager.LoadPrimaryAssetsWithType(AssetType))
+		if (TSharedPtr<FStreamableHandle> Handle = AssetManager.LoadPrimaryAssetsWithType(AssetType, Request.PreloadBundles))
+		{
+			Handles.Add(Handle);
+		}
+	}
+
+	if (Request.AssetIdsToPreload.Num() > 0)
+	{
+		if (TSharedPtr<FStreamableHandle> Handle = AssetManager.LoadPrimaryAssets(Request.AssetIdsToPreload, Request.PreloadBundles))
 		{
 			Handles.Add(Handle);
 		}

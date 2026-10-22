@@ -9,8 +9,9 @@
 #include "Misc/PackageName.h"
 #include "WH/Core/WHPlayerController.h"
 #include "WH/Core/Message/WHMessageTags.h"
+#include "WH/Core/Flow/WHFrontendFlowSubsystem.h"
+#include "WH/Characters/WHHeroData.h"
 
-const FPrimaryAssetType UWHLoadingSubsystem::HeroAssetType(TEXT("WHHero"));
 const FPrimaryAssetType UWHLoadingSubsystem::AugmentTableAssetType(TEXT("WHAugmentTable"));
 
 void UWHLoadingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -37,7 +38,7 @@ void UWHLoadingSubsystem::OpenLevel(FName LevelName)
 	// 이동 자체는 반드시 일어나야 하기 때문 — 플러그인의 로드 완료 감지는 어떤 레벨 로드든 반응하므로 그대로 동작.
 	FTransitionRequest Request;
 	Request.bPerformLocalOpenLevel = false;
-	BeginTransition(Request, LevelString, GetPreloadTypesForLevel(FPackageName::GetShortName(LevelString)));
+	BeginTransition(Request, LevelString, {}, GetPreloadHeroIdsForLevel(FPackageName::GetShortName(LevelString)));
 
 	// 패키지 경로를 가정하지 않고 단축 이름도 받아서 엔진의 기본 맵 탐색에 맡긴다
 	UGameplayStatics::OpenLevel(this, LevelName);
@@ -61,7 +62,7 @@ void UWHLoadingSubsystem::ServerTravel(const FString& URL)
 	// 레벨 로드는 엔진 ServerTravel이 하므로 플러그인은 로딩화면/프리로드/로드 완료 감지만 담당
 	FTransitionRequest Request;
 	Request.bPerformLocalOpenLevel = false;
-	BeginTransition(Request, MapPath, GetPreloadTypesForLevel(FPackageName::GetShortName(MapPath)));
+	BeginTransition(Request, MapPath, {}, GetPreloadHeroIdsForLevel(FPackageName::GetShortName(MapPath)));
 
 	World->ServerTravel(URL);
 }
@@ -80,11 +81,27 @@ void UWHLoadingSubsystem::ClientTravel(const FString& URL, bool bIsRunServer)
 	Request.bRequiresPeerSync = bIsRunServer;
 
 	TArray<FPrimaryAssetType> PreloadTypes;
+	TArray<FPrimaryAssetId> PreloadHeroIds;
 	if (bIsRunServer)
 	{
-		PreloadTypes = { HeroAssetType, AugmentTableAssetType };
+		PreloadTypes = { AugmentTableAssetType };
+
+		// 파티원 화면에도 각자의 영웅이 나오므로 내 영웅만이 아니라 파티 전원 것. 없으면(디버그 이동) 내 영웅만.
+		FString Address;
+		FString Options;
+		URL.Split(TEXT("?"), &Address, &Options);
+		TArray<FString> HeroNames;
+		UGameplayStatics::ParseOption(TEXT("?") + Options, TEXT("PartyHeroes")).ParseIntoArray(HeroNames, TEXT(","));
+		for (const FString& HeroName : HeroNames)
+		{
+			PreloadHeroIds.AddUnique(UWHHeroData::MakeValidHeroId(HeroName));
+		}
+		if (PreloadHeroIds.IsEmpty())
+		{
+			PreloadHeroIds = GetLocalHeroIds();
+		}
 	}
-	BeginTransition(Request, URL, PreloadTypes);
+	BeginTransition(Request, URL, PreloadTypes, PreloadHeroIds);
 
 	PC->ClientTravel(URL, ETravelType::TRAVEL_Absolute);
 }
@@ -97,7 +114,7 @@ void UWHLoadingSubsystem::NotifyAllPeersReady()
 	}
 }
 
-void UWHLoadingSubsystem::BeginTransition(FTransitionRequest& Request, const FString& Destination, const TArray<FPrimaryAssetType>& PreloadTypes)
+void UWHLoadingSubsystem::BeginTransition(FTransitionRequest& Request, const FString& Destination, const TArray<FPrimaryAssetType>& PreloadTypes, const TArray<FPrimaryAssetId>& PreloadHeroIds)
 {
 	UTransitionScreenSubsystem* Transition = GetGameInstance()->GetSubsystem<UTransitionScreenSubsystem>();
 	if (!Transition)
@@ -123,21 +140,34 @@ void UWHLoadingSubsystem::BeginTransition(FTransitionRequest& Request, const FSt
 	bCurrentRequiresPeerSync = Request.bRequiresPeerSync;
 	bPendingLoadingReport = false;
 	Request.AssetTypesToPreload = PreloadTypes;
+	Request.AssetIdsToPreload = PreloadHeroIds;
+	Request.PreloadBundles = { UWHHeroData::GameBundle };
 
-	UE_LOG(LogTemp, Log, TEXT("[WHLoadingSubsystem] Transition to '%s' (preload %d types, peer sync %s)"),
-		*Destination, PreloadTypes.Num(), Request.bRequiresPeerSync ? TEXT("on") : TEXT("off"));
+	UE_LOG(LogTemp, Log, TEXT("[WHLoadingSubsystem] Transition to '%s' (preload %d types, %d heroes, peer sync %s)"),
+		*Destination, PreloadTypes.Num(), PreloadHeroIds.Num(), Request.bRequiresPeerSync ? TEXT("on") : TEXT("off"));
 	Transition->RequestTransition(Request);
 }
 
-TArray<FPrimaryAssetType> UWHLoadingSubsystem::GetPreloadTypesForLevel(const FString& LevelName)
+TArray<FPrimaryAssetId> UWHLoadingSubsystem::GetPreloadHeroIdsForLevel(const FString& LevelName) const
 {
-	// 캐릭터를 직접 조작하는 로컬 레벨만 영웅 에셋을 미리 올린다. 메인메뉴/로비는 UI뿐이라 없음.
+	// 캐릭터를 직접 조작하는 로컬 레벨만 내 영웅을 미리 올린다. 메인메뉴/로비는 UI뿐이라 없음.
 	// 런 서버 접속(ClientTravel bIsRunServer)은 레벨 이름을 모르므로 ClientTravel에서 따로 지정한다.
 	if (LevelName == TEXT("L_Tutorial") || LevelName == TEXT("L_Hub"))
 	{
-		return { HeroAssetType };
+		return GetLocalHeroIds();
 	}
 	return {};
+}
+
+TArray<FPrimaryAssetId> UWHLoadingSubsystem::GetLocalHeroIds() const
+{
+	const UWHFrontendFlowSubsystem* FrontendFlow = GetGameInstance()->GetSubsystem<UWHFrontendFlowSubsystem>();
+	const FPrimaryAssetId HeroId = FrontendFlow ? FrontendFlow->GetSelectedHeroId() : FPrimaryAssetId();
+	if (!HeroId.IsValid())
+	{
+		return {};
+	}
+	return { HeroId };
 }
 
 void UWHLoadingSubsystem::HandleTransitionBegan(const FTransitionRequest& Request)

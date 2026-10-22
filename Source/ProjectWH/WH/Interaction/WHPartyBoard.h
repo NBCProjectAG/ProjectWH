@@ -7,9 +7,8 @@
 
 class UBoxComponent;
 class UStaticMeshComponent;
-class UWHPartyBoardWidget;
 
-/** F → 이 플레이어 화면에 파티 창 (방 목록 / 파티 만들기 / 참가) */
+/** F → 이 플레이어 화면에 파티 창 (방 목록 / 파티 만들기 / 참가). 창은 UI 매니저가 띄운다 (WH UI 설정) */
 UCLASS(ClassGroup = (WH), meta = (BlueprintSpawnableComponent))
 class PROJECTWH_API UWHPartyBoardComponent : public UWHInteractableComponent
 {
@@ -19,11 +18,6 @@ public:
 	UWHPartyBoardComponent();
 
 	virtual void Interact(APawn* Instigator) override;
-
-protected:
-	/** 기본 /Game/WH/UI/Party/WBP_WHPartyBoard */
-	UPROPERTY(EditAnywhere, Category = "WH|Party")
-	TSubclassOf<UWHPartyBoardWidget> PartyBoardWidgetClass;
 };
 
 /**

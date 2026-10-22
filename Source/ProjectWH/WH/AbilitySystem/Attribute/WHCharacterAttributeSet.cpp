@@ -9,39 +9,21 @@
 
 UWHCharacterAttributeSet::UWHCharacterAttributeSet()
 {
-	Health.SetBaseValue(1000.f);
-	Health.SetCurrentValue(1000.f);
-	MaxHealth.SetBaseValue(1000.f);
-	MaxHealth.SetCurrentValue(1000.f);
-
-	Mana.SetBaseValue(100.f);
-	Mana.SetCurrentValue(100.f);
-	MaxMana.SetBaseValue(100.f);
-	MaxMana.SetCurrentValue(100.f);
-
-	AttackPower.SetBaseValue(100.f);
-	AttackPower.SetCurrentValue(100.f);
-	Defense.SetBaseValue(0.f);
-	Defense.SetCurrentValue(0.f);
+	// 밸런스 숫자(체력·공격력·이동 속도 등)는 여기 두지 않는다. 각자 표나 자기 코드에서 넣는다
+	// (영웅 DT_WHHeroStats → AWHCharacter::InitializeHeroStats, 몬스터 DT_WHMonsterStats, 보스·방 구슬은 자기 초기화).
+	// 곱해서 쓰는 값만 "효과 없음"인 1로 둔다 — 0이면 버프 배율이나 피해 계산이 0이 된다. 나머지는 기본 0.
 	AttackSpeed.SetBaseValue(1.f);
 	AttackSpeed.SetCurrentValue(1.f);
-	MoveSpeed.SetBaseValue(600.f);
-	MoveSpeed.SetCurrentValue(600.f);
-	CriticalChance.SetBaseValue(0.05f);
-	CriticalChance.SetCurrentValue(0.05f);
-
 	ProjectileCount.SetBaseValue(1.f);
 	ProjectileCount.SetCurrentValue(1.f);
-	SkillCooldownReductionPercent.SetBaseValue(0.f);
-	SkillCooldownReductionPercent.SetCurrentValue(0.f);
 
 	Skill1Coefficient.SetBaseValue(1.f);
 	Skill1Coefficient.SetCurrentValue(1.f);
 	Skill2Coefficient.SetBaseValue(1.f);
 	Skill2Coefficient.SetCurrentValue(1.f);
 
-	CriticalDamage.SetBaseValue(1.5f);
-	CriticalDamage.SetCurrentValue(1.5f);
+	CriticalDamage.SetBaseValue(1.f);
+	CriticalDamage.SetCurrentValue(1.f);
 	DamageTakenMultiplier.SetBaseValue(1.f);
 	DamageTakenMultiplier.SetCurrentValue(1.f);
 }
@@ -58,7 +40,8 @@ void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, AttackPower, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Defense, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, AttackSpeed, COND_OwnerOnly, REPNOTIFY_Always);
-	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, MoveSpeed, COND_OwnerOnly, REPNOTIFY_Always);
+	// 다른 플레이어 화면도 MaxWalkSpeed를 맞춰야 애니(속도 ÷ MaxWalkSpeed로 걷기/질주 판단)가 맞으므로 모두에게
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, MoveSpeed, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, CriticalChance, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, ProjectileCount, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, SkillCooldownReductionPercent, COND_OwnerOnly, REPNOTIFY_Always);

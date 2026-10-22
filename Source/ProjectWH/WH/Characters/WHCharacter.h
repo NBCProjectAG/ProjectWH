@@ -28,6 +28,8 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 class UTexture;
 class UWHWeaponVisualDataAsset;
+class UWHHeroData;
+class UWHMotionData;
 struct FWHWeaponElementVisualStruct;
 
 /** 원소를 고른 뒤의 겉모습 (오오라, 눈, 머리 색). 겉모습 전용이라 서버 제외 모든 머신에서 각자 적용한다 */
@@ -67,6 +69,21 @@ public:
 	virtual void OnRep_PlayerState() override;
 	virtual void PawnClientRestart() override;
 	virtual void PostInitializeComponents() override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/**
+	 * 이 캐릭터의 영웅 정의. 클라에선 폰이 PlayerState보다 먼저 올 수 있어서 폰이 직접 들고,
+	 * 첫 복제 때 같이 온다. 에디터에 직접 놓거나 테스트로 스폰한 캐릭터는 null.
+	 */
+	UFUNCTION(BlueprintPure, Category = "WH|Hero")
+	const UWHHeroData* GetHeroData() const { return HeroData; }
+
+	/** 서버 전용. AWHGameMode가 스폰을 마치기 전에 넣는다. */
+	void SetHeroData(const UWHHeroData* InHeroData) { HeroData = InHeroData; }
+
+	/** 회피·대쉬 동작과 연출 값 (HeroData의 Game 번들). 영웅 정의가 없거나 아직 로드 전이면 null */
+	UFUNCTION(BlueprintPure, Category = "WH|Hero")
+	const UWHMotionData* GetMotionData() const;
 
 	/** 공격 중(State.Attacking)에만 켜진다: 몸을 AttackFacingYaw 쪽으로 돌린다 */
 	virtual void Tick(float DeltaSeconds) override;
@@ -282,32 +299,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Attack", meta = (ClampMin = "0.0"))
 	float CombatStateDuration = 3.0f;
 
-	/** 대쉬 중 더하는 시야각(도) */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
-	float DashFOVAdd = 8.f;
-
-	/** 대쉬 중 화면 가장자리 속도선·방사형 블러 (포스트 프로세스 머티리얼, 스칼라 Intensity 0~1) */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel")
-	TObjectPtr<UMaterialInterface> DashSpeedMaterial;
-
-	/** 회피로 공격을 씹은 순간: 슬로우(배율, 실제 초) → 원래 속도로 부드럽게 복귀(실제 초) */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.05", ClampMax = "1.0"))
-	float DodgeSlowDilation = 0.3f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
-	float DodgeSlowDuration = 1.5f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
-	float DodgeSlowRecoverTime = 0.12f;
-
-	/** 회피로 씹은 순간 본인 화면에서 줄이는 시야각(도) */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
-	float DodgeZoomFOV = 6.f;
-
-	/** 회피로 공격을 씹었을 때 남는 잔상 (스칼라 Opacity를 받는 머티리얼). 속성별 머티리얼이 없을 때 쓴다 */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel")
-	TObjectPtr<UMaterialInterface> DodgeGhostMaterial;
-
 	/** 속성(Fire, Ice, Cosmic ...)별 겉모습 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Element")
 	TMap<FName, FWHElementVisualStruct> ElementVisuals;
@@ -329,26 +320,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Element")
 	TObjectPtr<UNiagaraComponent> AuraComponent;
 
-	/** 속성(Fire, Ice, Cosmic ...)별 잔상 머티리얼 */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel")
-	TMap<FName, TObjectPtr<UMaterialInterface>> DodgeGhostElementMaterials;
-
 	/** PIE 테스트: 이 화면에서만 잔상 속성을 바꾼다 (Debug_GhostElement Cosmic, 빈 값이면 해제) */
 	UFUNCTION(Exec, BlueprintCallable, Category = "WH|Debug")
 	void Debug_GhostElement(const FString& ElementName);
-
-	/** 잔상을 남기는 시간, 간격, 잔상 하나가 사라지는 시간(초), 처음 진하기(0~1) */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0"))
-	float DodgeGhostDuration = 0.4f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.01"))
-	float DodgeGhostInterval = 0.05f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.01"))
-	float DodgeGhostLifetime = 0.35f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Feel", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float DodgeGhostOpacity = 0.35f;
 
 	/** 공격 중에 맞았을 때 공격을 끊고 피격 반응을 할 확률 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|HitReact", meta = (ClampMin = "0.0", ClampMax = "1.0"))
@@ -579,6 +553,19 @@ protected:
 	virtual void Input_QuickSlotNext();
 
 private:
+	UPROPERTY(ReplicatedUsing = OnRep_HeroData)
+	TObjectPtr<const UWHHeroData> HeroData;
+
+	/** 로딩화면 프리로드 없이 들어온 클라(맵 바로 실행 등)도 Game 번들을 받게 요청. 이미 로드됐으면 아무 일 없음 */
+	UFUNCTION()
+	void OnRep_HeroData();
+
+	/** 서버: HeroData의 StatRowName 줄(영웅 능력치 표, WH Combat 설정)을 능력치 기본값으로 넣는다 */
+	void InitializeHeroStats();
+
+	/** 무브먼트 MaxWalkSpeed를 MoveSpeed 능력치에 맞춘다 */
+	void SyncMaxWalkSpeed();
+
 	void InitAbilityActorInfo();
 
 	/** 서버: 어빌리티 발동 → 사용 횟수 통계 */

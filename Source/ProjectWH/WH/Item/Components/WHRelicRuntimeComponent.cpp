@@ -14,6 +14,8 @@
 #include "GridInventoryComponent.h"
 #include "UObject/UnrealType.h"
 #include "WH/AbilitySystem/Ability/WHAbility_Dash.h"
+#include "WH/Characters/WHCharacter.h"
+#include "WH/Characters/WHMotionData.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "WH/Item/Components/WHRelicComponent.h"
@@ -75,7 +77,6 @@ void UWHRelicRuntimeComponent::Synchronize(UWHRelicComponent* RelicOwner)
 	const TArray<FWHRelicEntry> Equipped = RelicOwner->GetRelics();
 	bPendingSynchronize = false;
 	TSet<FGuid> Present;
-	bool bNextMoveBridge = false;
 	bool bNextDashOnly = false;
 	const bool bPreviousUpdating = bUpdatingModifiers;
 	bUpdatingModifiers = true;
@@ -85,8 +86,6 @@ void UWHRelicRuntimeComponent::Synchronize(UWHRelicComponent* RelicOwner)
 		const auto* Row = Inventory->ItemDefinitions->FindRow<FWHItemDefinitionRowStruct>(Entry.DefinitionId, TEXT("RuntimeRelic"));
 		if (!Row || !Row->RelicSettings.Runtime.bReplaceOwnedEffects) continue;
 		Present.Add(Entry.InstanceId);
-		bNextMoveBridge |= Row->RelicSettings.Runtime.KillMoveSpeedPercent > 0.f;
-		bNextMoveBridge |= Row->RelicSettings.Runtime.bDashOnly;
 		bNextDashOnly |= Row->RelicSettings.Runtime.bDashOnly;
 		if (GetOwner()->HasAuthority() && !States.ContainsByPredicate([&Entry](const auto& State) { return State.InstanceId == Entry.InstanceId; }))
 		{
@@ -121,10 +120,7 @@ void UWHRelicRuntimeComponent::Synchronize(UWHRelicComponent* RelicOwner)
 			ApplyEffect(OwnerASC.Get(), UWHRelicHealthEffect::StaticClass(), 0.f);
 		UpdateDamageMonitoring();
 	}
-	// 마지막 이속 유물을 해제한 때도 감소한 MoveSpeed를 실제 이동에 반영합니다.
-	UpdateMoveSpeed();
-	bNeedsMoveBridge = bNextMoveBridge;
-	UpdateMoveSpeed();
+	// MoveSpeed가 바뀌면 캐릭터(AWHCharacter::SyncMaxWalkSpeed)가 실제 이동에 반영합니다.
 	UpdateItemVisuals();
 	SetComponentTickEnabled(!Present.IsEmpty() || GetConsumableLifeStealPercent() > 0.f || HasActiveZombieEffect());
 	UpdateAttackBlock(bNextDashOnly);
@@ -263,7 +259,6 @@ void UWHRelicRuntimeComponent::BindPawn()
 	ResetRuntime();
 	OwnerASC = NewASC;
 	if (!NewASC) return;
-	MoveSpeedHandle = NewASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetMoveSpeedAttribute()).AddUObject(this, &ThisClass::OnMoveSpeedChanged);
 	ProjectileChangedHandle = NewASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetProjectileCountAttribute()).AddUObject(this, &ThisClass::OnProjectileCountChanged);
 	PreviousLocation = NewASC->GetAvatarActor()->GetActorLocation();
 }
@@ -280,7 +275,6 @@ void UWHRelicRuntimeComponent::ResetRuntime()
 	States.Reset();
 	if (OwnerASC.IsValid())
 	{
-		OwnerASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetMoveSpeedAttribute()).Remove(MoveSpeedHandle);
 		OwnerASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetProjectileCountAttribute()).Remove(ProjectileChangedHandle);
 	}
 	for (const auto& Pair : HealthListeners)
@@ -288,7 +282,6 @@ void UWHRelicRuntimeComponent::ResetRuntime()
 	HealthListeners.Reset();
 	if (SpawnHandle.IsValid() && GetWorld()) GetWorld()->RemoveOnActorSpawnedHandler(SpawnHandle);
 	SpawnHandle.Reset();
-	MoveSpeedHandle.Reset();
 	ProjectileChangedHandle.Reset();
 	OwnerASC.Reset();
 	PendingMonsters.Reset();
@@ -296,7 +289,6 @@ void UWHRelicRuntimeComponent::ResetRuntime()
 	DashHits.Reset();
 	LastDashMontage.Reset();
 	bWasDashContactPhase = false;
-	bNeedsMoveBridge = false;
 }
 
 void UWHRelicRuntimeComponent::EndPlay(const EEndPlayReason::Type Reason)
@@ -484,9 +476,11 @@ void UWHRelicRuntimeComponent::UpdateDashContacts()
 		if (!Dash) continue;
 		// 공개 GAS 정보와 기존 반사 프로퍼티를 읽습니다. 원래 대시 구현은 수정하지 않습니다.
 		const auto* BeginProperty = FindFProperty<FObjectPropertyBase>(Dash->GetClass(), TEXT("DashBeginMontage"));
-		const auto* LoopProperty = FindFProperty<FObjectPropertyBase>(Dash->GetClass(), TEXT("DashLoopMontage"));
+		// 대쉬 몽타주는 영웅마다 다르므로 GA가 아니라 캐릭터의 MotionData에 있다
+		const AWHCharacter* DashCharacter = Cast<AWHCharacter>(Pawn);
+		const UWHMotionData* Motion = DashCharacter ? DashCharacter->GetMotionData() : nullptr;
 		bBeginMontage = Montage && BeginProperty && BeginProperty->GetObjectPropertyValue_InContainer(Dash) == Montage;
-		bContactPhase = bBeginMontage || (Montage && LoopProperty && LoopProperty->GetObjectPropertyValue_InContainer(Dash) == Montage);
+		bContactPhase = bBeginMontage || (Montage && Motion && Motion->DashLoopMontage == Montage);
 		break;
 	}
 	if (bContactPhase && (!bWasDashContactPhase || (bBeginMontage && Montage != LastDashMontage.Get()))) DashHits.Reset();
@@ -693,13 +687,6 @@ void UWHRelicRuntimeComponent::UpdateDashContacts()
 	LastDashMontage = Montage;
 }
 
-void UWHRelicRuntimeComponent::UpdateMoveSpeed()
-{
-	if (!bNeedsMoveBridge || !OwnerASC.IsValid()) return;
-	if (ACharacter* Character = Cast<ACharacter>(OwnerASC->GetAvatarActor()))
-		Character->GetCharacterMovement()->MaxWalkSpeed = FMath::Max(0.f, OwnerASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMoveSpeedAttribute()));
-}
-void UWHRelicRuntimeComponent::OnMoveSpeedChanged(const FOnAttributeChangeData& Data) { UpdateMoveSpeed(); }
 void UWHRelicRuntimeComponent::OnProjectileCountChanged(const FOnAttributeChangeData& Data) { UpdateOwnedModifiers(); }
 
 void UWHRelicRuntimeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -709,7 +696,6 @@ void UWHRelicRuntimeComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	const auto* PawnASC = PS ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PS->GetPawn()) : nullptr;
 	if (PawnASC != OwnerASC.Get() || bPendingSynchronize) Synchronize(ParentRelics.Get());
 	if (!OwnerASC.IsValid()) { UpdateItemVisuals(); return; }
-	UpdateMoveSpeed();
 	if (!GetOwner()->HasAuthority()) return;
 	for (int32 Index = PendingMonsters.Num() - 1; Index >= 0; --Index)
 	{

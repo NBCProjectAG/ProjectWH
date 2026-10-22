@@ -3,6 +3,8 @@
 #include "Blueprint/UserWidget.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "MVVMGameSubsystem.h"
 #include "Types/MVVMViewModelCollection.h"
@@ -15,8 +17,11 @@
 #include "WH/UI/ViewModels/WHBossViewModel.h"
 #include "WH/UI/ViewModels/WHCharacterStatusViewModel.h"
 #include "WH/UI/ViewModels/WHInteractionViewModel.h"
+#include "WH/UI/ViewModels/WHLobbyViewModel.h"
+#include "WH/UI/ViewModels/WHPartyBoardViewModel.h"
 #include "WH/UI/ViewModels/WHPartyViewModel.h"
 #include "WH/UI/ViewModels/WHRunInfoViewModel.h"
+#include "WH/UI/ViewModels/WHRunResultViewModel.h"
 #include "WH/UI/ViewModels/WHSkillBarViewModel.h"
 #include "WH/UI/ViewModels/WHToastViewModel.h"
 
@@ -31,6 +36,30 @@ namespace
 		default:					return 0;
 		}
 	}
+
+	/** ESC를 게임·위젯보다 먼저 받아 매니저에 넘긴다 (닫을 화면이 없으면 그대로 흘려보냄) */
+	class FWHUIBackInputProcessor final : public IInputProcessor
+	{
+	public:
+		explicit FWHUIBackInputProcessor(UWHUIManagerSubsystem* InManager) : Manager(InManager) {}
+
+		virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
+
+		virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+		{
+			if (InKeyEvent.GetKey() != EKeys::Escape || InKeyEvent.IsRepeat())
+			{
+				return false;
+			}
+			UWHUIManagerSubsystem* ManagerPtr = Manager.Get();
+			return ManagerPtr && ManagerPtr->HandleBackKey();
+		}
+
+		virtual const TCHAR* GetDebugName() const override { return TEXT("WHUIBack"); }
+
+	private:
+		TWeakObjectPtr<UWHUIManagerSubsystem> Manager;
+	};
 }
 
 void UWHUIManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -45,10 +74,22 @@ void UWHUIManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 
 	CreateViewModels();
+
+	if (FSlateApplication::IsInitialized())
+	{
+		BackInputProcessor = MakeShared<FWHUIBackInputProcessor>(this);
+		FSlateApplication::Get().RegisterInputPreProcessor(BackInputProcessor);
+	}
 }
 
 void UWHUIManagerSubsystem::Deinitialize()
 {
+	if (BackInputProcessor && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(BackInputProcessor);
+	}
+	BackInputProcessor.Reset();
+
 	LoadingStartedListener.Unregister();
 	UnbindViewModels();
 
@@ -62,8 +103,10 @@ void UWHUIManagerSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UWHUIManagerSubsystem::ShowHUDAfterLoading()
+void UWHUIManagerSubsystem::ShowBaseScreenAfterLoading(EWHUIBaseScreenType InBaseScreen)
 {
+	BaseScreen = InBaseScreen;
+
 	UWHLoadingSubsystem* LoadingSubsystem = GetLocalPlayer()->GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>();
 	if (!LoadingSubsystem)
 	{
@@ -86,6 +129,29 @@ void UWHUIManagerSubsystem::HandleLoadingScreenHidden()
 
 	BindViewModels(PC);
 
+	switch (BaseScreen)
+	{
+	case EWHUIBaseScreenType::Lobby:
+		ShowLobbyScreen(PC);
+		break;
+	default:
+		ShowInGameScreen(PC);
+		break;
+	}
+}
+
+void UWHUIManagerSubsystem::ShowLobbyScreen(APlayerController* PC)
+{
+	// 같은 컨트롤러로 이미 떠 있으면 그대로 둔다
+	if (LobbyWidget && LobbyWidget->GetOwningPlayer() == PC && LobbyWidget->IsInViewport())
+	{
+		return;
+	}
+	LobbyWidget = PushWidget(EWHUILayerType::Modal, GetDefault<UWHUISettings>()->LobbyRoomWidgetClass.LoadSynchronous());
+}
+
+void UWHUIManagerSubsystem::ShowInGameScreen(APlayerController* PC)
+{
 	// 같은 컨트롤러로 이미 떠 있으면 그대로 둔다. 레벨이 바뀌어 컨트롤러가 달라졌으면 새로 만든다.
 	if (HUDWidget && HUDWidget->GetOwningPlayer() == PC && HUDWidget->IsInViewport())
 	{
@@ -162,6 +228,10 @@ void UWHUIManagerSubsystem::PopWidget(UUserWidget* Widget)
 		HUDWidget = nullptr;
 		return;
 	}
+	if (Widget == LobbyWidget)
+	{
+		LobbyWidget = nullptr;
+	}
 
 	if (WidgetStack.RemoveAll([Widget](const FWHUIStackEntryStruct& Entry) { return Entry.Widget == Widget; }) > 0)
 	{
@@ -180,6 +250,11 @@ void UWHUIManagerSubsystem::ClearAll()
 	}
 	WidgetStack.Reset();
 	AugmentSelectWidget = nullptr;
+	LobbyWidget = nullptr;
+	for (FWHUIScreenStruct& Screen : Screens)
+	{
+		Screen.Widget = nullptr;
+	}
 
 	if (HUDWidget)
 	{
@@ -218,6 +293,50 @@ void UWHUIManagerSubsystem::HandleAugmentSelectVisibilityChanged(bool bVisible)
 	}
 }
 
+void UWHUIManagerSubsystem::HandleScreenVisibilityChanged(bool bVisible, UWHScreenViewModelBase* ViewModel)
+{
+	FWHUIScreenStruct* Screen = Screens.FindByPredicate([ViewModel](const FWHUIScreenStruct& Entry) { return Entry.ViewModel == ViewModel; });
+	if (!Screen)
+	{
+		return;
+	}
+
+	if (bVisible && !Screen->Widget)
+	{
+		Screen->Widget = PushWidget(Screen->Layer, Screen->WidgetClass.LoadSynchronous());
+		if (Screen->Widget && WidgetStack.Num() > 0 && WidgetStack.Last().Widget == Screen->Widget)
+		{
+			WidgetStack.Last().ScreenViewModel = ViewModel;
+		}
+	}
+	else if (!bVisible && Screen->Widget)
+	{
+		UUserWidget* Widget = Screen->Widget;
+		Screen->Widget = nullptr;
+		PopWidget(Widget);
+	}
+}
+
+bool UWHUIManagerSubsystem::HandleBackKey()
+{
+	if (WidgetStack.IsEmpty())
+	{
+		return false;
+	}
+
+	// 이 플레이어 화면의 맨 위 위젯이 포커스를 가질 때만 (PIE 창이 여럿이면 다른 창의 ESC는 무시)
+	const FWHUIStackEntryStruct& Top = WidgetStack.Last();
+	UWHScreenViewModelBase* ViewModel = Top.ScreenViewModel;
+	if (!ViewModel || !ViewModel->CanCloseWithBack() || !Top.Widget
+		|| !(Top.Widget->HasKeyboardFocus() || Top.Widget->HasFocusedDescendants()))
+	{
+		return false;
+	}
+
+	ViewModel->Close();
+	return true;
+}
+
 void UWHUIManagerSubsystem::CreateViewModels()
 {
 	UMVVMGameSubsystem* MVVMSubsystem = GetLocalPlayer()->GetGameInstance()->GetSubsystem<UMVVMGameSubsystem>();
@@ -242,6 +361,20 @@ void UWHUIManagerSubsystem::CreateViewModels()
 	Add(UWHToastViewModel::StaticClass(), TEXT("Toast"));
 	AugmentSelectViewModel = Cast<UWHAugmentSelectViewModel>(Add(UWHAugmentSelectViewModel::StaticClass(), TEXT("AugmentSelect")));
 	AugmentSelectViewModel->OnVisibilityChanged.AddUObject(this, &ThisClass::HandleAugmentSelectVisibilityChanged);
+	Add(UWHLobbyViewModel::StaticClass(), TEXT("Lobby"));
+
+	const UWHUISettings* Settings = GetDefault<UWHUISettings>();
+	AddScreen(Cast<UWHScreenViewModelBase>(Add(UWHRunResultViewModel::StaticClass(), TEXT("RunResult"))), Settings->RunResultWidgetClass, EWHUILayerType::Modal);
+	AddScreen(Cast<UWHScreenViewModelBase>(Add(UWHPartyBoardViewModel::StaticClass(), TEXT("PartyBoard"))), Settings->PartyBoardWidgetClass, EWHUILayerType::Modal);
+}
+
+void UWHUIManagerSubsystem::AddScreen(UWHScreenViewModelBase* ViewModel, const TSoftClassPtr<UUserWidget>& WidgetClass, EWHUILayerType Layer)
+{
+	FWHUIScreenStruct& Screen = Screens.AddDefaulted_GetRef();
+	Screen.ViewModel = ViewModel;
+	Screen.WidgetClass = WidgetClass;
+	Screen.Layer = Layer;
+	ViewModel->OnVisibilityChanged.AddUObject(this, &ThisClass::HandleScreenVisibilityChanged, ViewModel);
 }
 
 void UWHUIManagerSubsystem::BindViewModels(APlayerController* PC)

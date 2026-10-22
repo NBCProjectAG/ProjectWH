@@ -9,6 +9,7 @@ class UWHRunStateBase;
 class AWHCharacter;
 class AWHBonfire;
 class UWHDungeonConfigData;
+class UWHHeroData;
 
 UCLASS()
 class PROJECTWH_API AWHGameMode : public AGameMode
@@ -85,6 +86,12 @@ public:
 
 	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal = TEXT("")) override;
 
+	/** 영웅 정의(Game 번들)가 로드되기 전에는 스폰하지 않는다. 로드가 끝나면 HandleHeroLoaded가 스폰. */
+	virtual bool PlayerCanRestart_Implementation(APlayerController* Player) override;
+	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* InController) override;
+	/** 폰이 클라에 처음 복제될 때 영웅 정의가 같이 가도록, 스폰을 마치기 전에 넣는다 */
+	virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
+
 protected:
 	/** 누가 로딩에 실패해도 나머지가 로딩화면에 갇히지 않도록, 첫 접속부터 이 시간이 지나면 강제로 출발 */
 	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Loading")
@@ -135,6 +142,10 @@ protected:
 	bool bStartRunFlow = true;
 
 private:
+	/** 이 플레이어의 영웅 정의. Game 번들까지 로드됐을 때만, 아니면 null */
+	const UWHHeroData* GetLoadedHeroData(const AController* Controller) const;
+	void HandleHeroLoaded(TWeakObjectPtr<APlayerController> Player);
+
 	UWHRunStateBase* GetCurrentRunState() const;
 	void HandleAllPlayersLoaded();
 

@@ -3,33 +3,19 @@
 #include "WHLobbyPlayerState.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Core/Session/WHSessionSubsystem.h"
-#include "Blueprint/UserWidget.h"
-#include "UObject/ConstructorHelpers.h"
-
-AWHLobbyPlayerController::AWHLobbyPlayerController()
-{
-	// 로비는 UI만 조작하는 화면
-	bShowMouseCursor = true;
-
-	static ConstructorHelpers::FClassFinder<UUserWidget> RoomClass(TEXT("/Game/WH/UI/Lobby/WBP_WHLobbyRoom"));
-	if (RoomClass.Succeeded())
-	{
-		RoomWidgetClass = RoomClass.Class;
-	}
-}
+#include "WH/UI/Core/WHUIManagerSubsystem.h"
+#include "Engine/LocalPlayer.h"
 
 void AWHLobbyPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (IsLocalController() && RoomWidgetClass)
+	// 로비는 UI만 조작하는 화면. 대기실 창과 입력 모드는 UI 매니저가 맡는다
+	if (IsLocalController())
 	{
-		if (UUserWidget* Room = CreateWidget<UUserWidget>(this, RoomWidgetClass))
+		if (UWHUIManagerSubsystem* UIManager = ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(GetLocalPlayer()))
 		{
-			Room->AddToViewport();
-			FInputModeUIOnly InputMode;
-			InputMode.SetWidgetToFocus(Room->TakeWidget());
-			SetInputMode(InputMode);
+			UIManager->ShowBaseScreenAfterLoading(EWHUIBaseScreenType::Lobby);
 		}
 	}
 }
