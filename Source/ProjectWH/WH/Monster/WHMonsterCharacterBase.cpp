@@ -1,4 +1,4 @@
-
+﻿
 
 
 #include "WHMonsterCharacterBase.h"
@@ -8,7 +8,6 @@
 #include "WH/AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/AbilitySystem/Component/WHStatusEffectComponent.h"
-#include "WH/AbilitySystem/Ability/WHAbility_BasicAttack.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
 #include "WH/Monster/Ability/WHMonsterAbility_Stagger.h"
 #include "WH/Combat/WHCombatStatics.h"
@@ -236,7 +235,6 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
     }
 
     AActor* Attacker = nullptr;
-    bool bIsBasicMeleeDamage = false;
 
     if (Data.GEModData)
     {
@@ -257,23 +255,6 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
             Attacker = Context.GetOriginalInstigator();
         }
 
-        // 임시 연결: 근접 기본 공격으로 확인되는 피해만 허용
-        const UGameplayAbility* SourceAbility = Context.GetAbility();
-
-        FGameplayTagContainer DamageTags;
-        Spec.GetAllAssetTags(DamageTags);
-
-        const FGameplayTag MeleeTag =
-            FGameplayTag::RequestGameplayTag(
-                TEXT("Combat.Damage.Melee"), false);
-
-        bIsBasicMeleeDamage =
-            SourceAbility
-            && SourceAbility->IsA(
-                UWHAbility_BasicAttack::StaticClass())
-            && MeleeTag.IsValid()
-            && DamageTags.HasTagExact(MeleeTag);
-
         if (IsValid(Attacker) && Attacker != this)
         {
             if (AWHMonsterAIController* MonsterAI =
@@ -289,9 +270,9 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
 
     if (CanPlaySmallHitReaction())
     {
-        const bool bHandledAsBlockHit =
-            bIsBasicMeleeDamage
-            && TryPlayBlockHitReaction(Attacker);
+        // 정면에서 받아낸 공격은 종류와 관계없이 방어 반응 유지
+        // 체력 구간 대경직은 위에서 먼저 처리하므로 기존처럼 방어가 풀림
+        const bool bHandledAsBlockHit = TryPlayBlockHitReaction(Attacker);
 
         if (!bHandledAsBlockHit)
         {
