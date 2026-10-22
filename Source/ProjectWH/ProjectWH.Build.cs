@@ -34,6 +34,7 @@ public class ProjectWH : ModuleRules
             "GridInventoryRuntime",
             "GridInventoryUI",
 			"PCGDungeon",
+            "Slate",
             "SlateCore",
             "DeveloperSettings"
 		});

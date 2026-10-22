@@ -5,8 +5,10 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "WHUIManagerSubsystem.generated.h"
 
+class IInputProcessor;
 class UUserWidget;
 class UWHAugmentSelectViewModel;
+class UWHScreenViewModelBase;
 class UWHViewModelBase;
 struct FWHLoadingMessageStruct;
 
@@ -16,7 +18,15 @@ enum class EWHUILayerType : uint8
 {
 	Game,	// 상시 HUD. 게임 입력, 커서 숨김
 	Menu,	// 증강 선택, 파티 보드. 게임+UI 입력, 커서 표시
-	Modal	// ESC 메뉴, 런 결과. UI 입력만, 커서 표시
+	Modal	// ESC 메뉴, 런 결과, 대기실. UI 입력만, 커서 표시
+};
+
+/** 레벨마다 로딩화면이 내려간 뒤 처음 띄우는 화면 */
+UENUM()
+enum class EWHUIBaseScreenType : uint8
+{
+	InGame,	// HUD + 월드 표시 (Tutorial, Hub, 런)
+	Lobby	// 대기실 (L_Lobby)
 };
 
 USTRUCT()
@@ -28,6 +38,28 @@ struct FWHUIStackEntryStruct
 	TObjectPtr<UUserWidget> Widget;
 
 	EWHUILayerType Layer = EWHUILayerType::Menu;
+
+	/** 뷰모델이 여닫는 화면이면 그 뷰모델 (ESC로 닫을 때 씀) */
+	UPROPERTY()
+	TObjectPtr<UWHScreenViewModelBase> ScreenViewModel;
+};
+
+/** 뷰모델의 bVisible로 여닫는 화면 하나 */
+USTRUCT()
+struct FWHUIScreenStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UWHScreenViewModelBase> ViewModel;
+
+	TSoftClassPtr<UUserWidget> WidgetClass;
+
+	EWHUILayerType Layer = EWHUILayerType::Menu;
+
+	/** 열려 있으면 그 위젯 */
+	UPROPERTY()
+	TObjectPtr<UUserWidget> Widget;
 };
 
 /**
@@ -35,9 +67,11 @@ struct FWHUIStackEntryStruct
  * - 레이어별 Z 순서 (Game 0 / Menu 10 / Modal 100)
  * - Menu·Modal 위젯을 열린 순서대로 쌓고, 맨 위 위젯의 레이어로 입력 모드를 정한다.
  *   하나가 닫히면 남은 맨 위 위젯 기준으로 되돌리고, 다 닫히면 게임 입력으로 돌아간다.
- * - HUD는 로딩화면이 내려간 뒤에 만들고, 로딩이 시작되면 전부 치운다.
+ * - 레벨의 기본 화면(HUD 또는 대기실)은 로딩화면이 내려간 뒤에 만들고, 로딩이 시작되면 전부 치운다.
  * - 뷰모델을 만들어 MVVM 전역 컬렉션에 이름으로 등록한다. WBP는 그 이름으로 찾는다.
- *   (PlayerStatus, SkillBar, Party, RunInfo, Boss, Interaction, AugmentSelect, Toast)
+ *   (PlayerStatus, SkillBar, Party, RunInfo, Boss, Interaction, AugmentSelect, Toast, RunResult, PartyBoard, Lobby)
+ * - 화면 뷰모델(UWHScreenViewModelBase)의 bVisible이 바뀌면 그 화면 위젯을 Push/Pop 한다.
+ * - ESC: 맨 위 화면이 포커스를 갖고 있고 ESC로 닫을 수 있으면 그 뷰모델의 Close를 부른다.
  */
 UCLASS()
 class PROJECTWH_API UWHUIManagerSubsystem : public ULocalPlayerSubsystem
@@ -48,8 +82,11 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	/** 로딩화면이 내려가면 HUD를 띄운다 (AWHPlayerController::BeginPlay에서 호출) */
-	void ShowHUDAfterLoading();
+	/** 로딩화면이 내려가면 이 레벨의 기본 화면을 띄운다 (각 PlayerController의 BeginPlay에서 호출) */
+	void ShowBaseScreenAfterLoading(EWHUIBaseScreenType InBaseScreen);
+
+	/** ESC. 맨 위 화면을 닫았으면 true (입력을 먹는다) */
+	bool HandleBackKey();
 
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	UUserWidget* PushWidget(EWHUILayerType Layer, TSubclassOf<UUserWidget> WidgetClass);
@@ -67,9 +104,14 @@ private:
 
 	void HandleLoadingStarted(FGameplayTag Channel, const FWHLoadingMessageStruct& Message);
 	void HandleAugmentSelectVisibilityChanged(bool bVisible);
+	void HandleScreenVisibilityChanged(bool bVisible, UWHScreenViewModelBase* ViewModel);
 	void ApplyInputMode();
 
+	void ShowInGameScreen(APlayerController* PC);
+	void ShowLobbyScreen(APlayerController* PC);
+
 	void CreateViewModels();
+	void AddScreen(UWHScreenViewModelBase* ViewModel, const TSoftClassPtr<UUserWidget>& WidgetClass, EWHUILayerType Layer);
 	void BindViewModels(APlayerController* PC);
 	void UnbindViewModels();
 
@@ -96,6 +138,19 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> AugmentSelectWidget;
+
+	/** 뷰모델이 여닫는 화면들 (런 결과, 파티 보드) */
+	UPROPERTY(Transient)
+	TArray<FWHUIScreenStruct> Screens;
+
+	/** 대기실 (로비의 기본 화면, 스택에 Modal로 들어간다) */
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> LobbyWidget;
+
+	EWHUIBaseScreenType BaseScreen = EWHUIBaseScreenType::InGame;
+
+	/** ESC를 다른 입력보다 먼저 받는다 */
+	TSharedPtr<IInputProcessor> BackInputProcessor;
 
 	/** 뷰모델이 지금 연결된 컨트롤러 */
 	TWeakObjectPtr<APlayerController> BoundController;

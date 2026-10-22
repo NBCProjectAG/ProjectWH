@@ -13,6 +13,8 @@ namespace WHMessageTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Session_ToastRequested, "Message.Session.ToastRequested", "Session wants a toast shown to the local player (FWHSessionResultMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Lobby_ReadyChanged, "Message.Lobby.ReadyChanged", "A lobby member toggled ready (FWHLobbyReadyChangedMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Lobby_AllReady, "Message.Lobby.AllReady", "All lobby members ready, departing to dedicated server (FWHLobbyReadyChangedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Lobby_MembersChanged, "Message.Lobby.MembersChanged", "Local on every machine: a lobby member joined/left or its host flag, name or hero changed (FWHLobbyMembersChangedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Party_BoardOpened, "Message.Party.BoardOpened", "Client-local: player opened the hub party board (FWHPartyBoardOpenedMessageStruct)");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Loading_Started, "Message.Loading.Started", "Loading screen shown for a level transition (FWHLoadingMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Loading_Finished, "Message.Loading.Finished", "Loading screen hidden (FWHLoadingMessageStruct)");

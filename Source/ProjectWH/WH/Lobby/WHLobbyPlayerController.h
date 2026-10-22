@@ -4,12 +4,10 @@
 #include "GameFramework/PlayerController.h"
 #include "WHLobbyPlayerController.generated.h"
 
-class UUserWidget;
-
 /**
  * L_Lobby 전용 PlayerController. 레디/출발 요청(Client->Server)과
  * 세션 종료 통보 / 데디서버 이동 지시(Server->Client)의 네트워크 창구.
- * 로컬 플레이어 화면에 대기실 창(WBP_WHLobbyRoom)을 띄운다.
+ * 로컬 플레이어 화면의 대기실 창은 UI 매니저가 띄운다 (로비 기본 화면).
  */
 UCLASS()
 class PROJECTWH_API AWHLobbyPlayerController : public APlayerController
@@ -17,8 +15,6 @@ class PROJECTWH_API AWHLobbyPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
-	AWHLobbyPlayerController();
-
 	/** 대기실 UI의 준비 버튼에서 호출 */
 	UFUNCTION(BlueprintCallable, Category = "WH|Lobby")
 	void RequestSetReady(bool bReady);
@@ -47,8 +43,4 @@ protected:
 
 	UFUNCTION(Server, Reliable)
 	void Server_StartRun();
-
-	/** 기본 /Game/WH/UI/Lobby/WBP_WHLobbyRoom */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Lobby")
-	TSubclassOf<UUserWidget> RoomWidgetClass;
 };
