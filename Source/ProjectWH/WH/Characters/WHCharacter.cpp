@@ -32,6 +32,7 @@
 #include "../AbilitySystem/Ability/WHGameplayAbility.h"
 #include "../AbilitySystem/Ability/WHAbility_BasicAttack.h"
 #include "../AbilitySystem/Ability/WHAbility_Dash.h"
+#include "../AbilitySystem/Ability/WHAbility_Dodge.h"
 #include "../AbilitySystem/Ability/WHAbility_HitReact.h"
 #include "../Combat/WHGhostTrail.h"
 #include "Kismet/GameplayStatics.h"
@@ -1174,7 +1175,19 @@ void AWHCharacter::Input_Dodge()
 {
 	// 스킬2 후딜은 회피를 막는 State.Attacking.Locked를 달고 있어 먼저 끊는다
 	CancelAttackInWindow(TEXT("State.AttackRecovery"));
-	ActivateOrRequestAbility(DodgeAbilityClass);
+
+	// 방향은 누른 순간의 이동 입력(없으면 몸 뒤쪽)으로 정해 발동 이벤트 데이터로 넘긴다 (서버 발동 RPC에 같이 실려 감)
+	FGameplayAbilitySpec* Spec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(DodgeAbilityClass) : nullptr;
+	if (!Spec)
+	{
+		ActivateOrRequestAbility(DodgeAbilityClass);
+		return;
+	}
+
+	const FVector InputDirection = GetLastMovementInputVector().GetSafeNormal2D();
+	const float DodgeYaw = InputDirection.IsNearlyZero() ? GetActorRotation().Yaw + 180.0f : InputDirection.Rotation().Yaw;
+	const FGameplayEventData Payload = UWHAbility_Dodge::MakeActivationPayload(DodgeYaw);
+	AbilitySystemComponent->TriggerAbilityFromGameplayEvent(Spec->Handle, AbilitySystemComponent->AbilityActorInfo.Get(), Payload.EventTag, &Payload, *AbilitySystemComponent);
 }
 
 void AWHCharacter::Input_BasicAttack()

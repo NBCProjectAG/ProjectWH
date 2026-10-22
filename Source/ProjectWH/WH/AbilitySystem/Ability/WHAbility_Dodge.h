@@ -36,30 +36,33 @@ public:
 		bool bReplicateEndAbility,
 		bool bWasCancelled) override;
 
+	/** 발동 이벤트 데이터: 누른 순간 회피할 방향(Yaw). 로컬 예측 발동 RPC에 함께 실려 서버도 같은 몽타주를 고른다 */
+	static FGameplayEventData MakeActivationPayload(float DodgeYaw);
+
 protected:
-	/** Dodge roll animation montage */
+	/** 몸 방향은 그대로 두고 회피 방향(몸 기준 앞·뒤·좌·우 중 가까운 쪽)의 루트 모션 몽타주를 튼다 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	TObjectPtr<UAnimMontage> DodgeMontage;
+	TObjectPtr<UAnimMontage> DodgeForwardMontage;
 
-	/** Montage used when dodging while standing still (e.g. back roll). Falls back to DodgeMontage if unset */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	TObjectPtr<UAnimMontage> IdleDodgeMontage;
+	TObjectPtr<UAnimMontage> DodgeBackwardMontage;
 
-	/** Horizontal speed (cm/s) below which the character counts as standing still */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	float IdleSpeedThreshold = 10.0f;
+	TObjectPtr<UAnimMontage> DodgeLeftMontage;
 
-	/** Time (s) into the moving dodge montage after which held movement input exits into locomotion */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
+	TObjectPtr<UAnimMontage> DodgeRightMontage;
+
+	/** 회피 방향(Yaw)이 몸 정면에서 얼마나 돌았는지로 몽타주를 고른다 */
+	UAnimMontage* GetDirectionalMontage(float DodgeYaw, float BodyYaw) const;
+
+	/** Time (s) into the dodge montage after which held movement input exits into locomotion */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
 	float RunExitStartTime = 0.75f;
 
 	/** Blend-out time (s) used when exiting the dodge into locomotion */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
 	float RunExitBlendTime = 0.25f;
-
-	/** Forward impulse applied during dodge */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
-	float DodgeImpulse = 1200.0f;
 
 	/** Buff effect applied to player upon successful Perfect Dodge */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
