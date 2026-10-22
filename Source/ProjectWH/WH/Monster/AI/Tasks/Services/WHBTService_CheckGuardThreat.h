@@ -39,13 +39,14 @@ protected:
         meta = (ClampMin = "0.0", ClampMax = "1.0"))
     float GuardChance = 0.6f;
 
+    // 평타가 약 0.2초에 맞으므로 감지 주기까지 포함해 먼저 방어할 여유 확보
     UPROPERTY(EditAnywhere, Category = "Guard",
         meta = (ClampMin = "0.0"))
-    float ReactionDelayMin = 0.2f;
+    float ReactionDelayMin = 0.05f;
 
     UPROPERTY(EditAnywhere, Category = "Guard",
         meta = (ClampMin = "0.0"))
-    float ReactionDelayMax = 0.4f;
+    float ReactionDelayMax = 0.10f;
 
     // 연속 방어 요청 제한
     UPROPERTY(EditAnywhere, Category = "Guard",

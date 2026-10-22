@@ -1036,6 +1036,7 @@ bool AWHMonsterCharacterBase::StartBlocking()
 	}
 
 	bIsBlocking = true;
+	LastGuardRefreshTime = GetWorld()->GetTimeSeconds();
 
 	// 현재 이동 요청과 속도 정리
 	if (AAIController* AI = Cast<AAIController>(GetController()))
@@ -1078,6 +1079,7 @@ void AWHMonsterCharacterBase::StopBlocking()
 	}
 
 	bIsBlocking = false;
+	LastGuardRefreshTime = 0.0;
 
 	if (GuardEffectHandle.IsValid() && AbilitySystemComponent)
 	{
@@ -1091,6 +1093,19 @@ void AWHMonsterCharacterBase::StopBlocking()
 	UE_LOG(LogTemp, Log,
 		TEXT("[MonsterGuard] %s stopped"),
 		*GetNameSafe(this));
+}
+
+float AWHMonsterCharacterBase::GetRemainingGuardTime(float HoldDuration) const
+{
+	const UWorld* World = GetWorld();
+	if (!bIsBlocking || !World || !FMath::IsFinite(HoldDuration))
+	{
+		return 0.f;
+	}
+
+	const double Elapsed = FMath::Max(0.0,
+		static_cast<double>(World->GetTimeSeconds()) - LastGuardRefreshTime);
+	return FMath::Max(0.f, HoldDuration - static_cast<float>(Elapsed));
 }
 
 bool AWHMonsterCharacterBase::TryPlayBlockHitReaction(
@@ -1133,6 +1148,10 @@ bool AWHMonsterCharacterBase::TryPlayBlockHitReaction(
 	}
 
 	const double Now = World->GetTimeSeconds();
+
+	// 정면 방어 성공 시 유지시간 갱신. 연출 재생 제한 중인 연타도 갱신해야 함
+	// 체력 구간 대경직으로 이미 방어가 풀린 경우에는 여기까지 오지 않음
+	LastGuardRefreshTime = Now;
 
 	// 재생 제한 중에도 일반 피격으로 바꾸지는 않음
 	if (Now < NextBlockHitTime)

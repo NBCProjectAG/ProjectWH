@@ -1,4 +1,4 @@
-
+﻿
 
 
 #pragma once
@@ -40,6 +40,7 @@ class PROJECTWH_API AWHMonsterCharacterBase
 {
 	GENERATED_BODY()
 	friend class FWHMonsterCombatInterruptionTest;
+	friend class FWHMonsterGuardTest;
 
 public:
 	AWHMonsterCharacterBase();
@@ -118,6 +119,11 @@ public:
 	// 서버에서 방패 피격 연출 처리
 	// true면 일반 피격 생략. 피해량은 변경하지 않음
 	bool TryPlayBlockHitReaction(AActor* Attacker);
+
+	// 방어 시작 또는 마지막으로 정면 공격을 막은 시점부터 남은 시간
+	// 가드 태스크가 처음 정한 유지시간을 전달하며, 연타 중에는 매번 다시 계산
+	// 이미 방어가 풀렸으면 0을 반환하여 종료된 방어를 다시 살리지 않음
+	float GetRemainingGuardTime(float HoldDuration) const;
 
 // 거리별 조준 알림에서 호출. 몽타주 시작은 기존 블루프린트에서 처리
     void BeginReplicatedDistanceAim(UAnimMontage* Montage, float Start, float End, float PlayRate);
@@ -452,6 +458,8 @@ protected:
 	float BlockHitMinInterval = 0.15f;
 
 	// 다음 방패 피격 연출 가능 시간
+	// 서버에서만 사용하는 방어 유지시간 기준. 방패 피격 연출 간격과는 별도로 관리
+	double LastGuardRefreshTime = 0.0;
 	double NextBlockHitTime = 0.0;
 
 	// 방어하는 동안 붙이는 효과 (받는 피해 감소 등). 비우면 연출만
