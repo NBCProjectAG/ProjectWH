@@ -29,7 +29,7 @@ struct PROJECTWH_API FWHLoadingMessageStruct
  * UWHLoadingSubsystem
  * 프로젝트의 모든 레벨 이동 창구. AsyncTransitionScreen 플러그인(로딩화면/프리로드/피어 동기화)을 그대로 쓰고,
  * 플러그인이 모르는 프로젝트 사정만 여기서 채운다:
- *  - 목적지별로 AssetManager에서 미리 불러올 PrimaryAssetType 결정
+ *  - 목적지별로 AssetManager에서 미리 불러올 에셋 결정 (영웅은 고른 영웅만 + Game 번들)
  *  - 런(데디) 서버 접속 시 "내 로딩 끝" 서버 보고 / "전원 로딩 끝" 수신 -> 로딩화면 동시 해제
  *  - 로딩 시작/끝 GMR 발행
  */
@@ -40,7 +40,6 @@ class PROJECTWH_API UWHLoadingSubsystem : public UGameInstanceSubsystem
 
 public:
 	// DefaultGame.ini [/Script/Engine.AssetManagerSettings] PrimaryAssetTypesToScan과 이름이 일치해야 한다.
-	static const FPrimaryAssetType HeroAssetType;
 	static const FPrimaryAssetType AugmentTableAssetType;
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
@@ -51,7 +50,10 @@ public:
 	/** 방장이 서버가 되어 이동 (Hub -> L_Lobby?listen) */
 	void ServerTravel(const FString& URL);
 
-	/** 다른 서버로 접속. bIsRunServer면 런 에셋을 프리로드하고, 파티 전원 로딩이 끝날 때까지 로딩화면을 유지한다. */
+	/**
+	 * 다른 서버로 접속. bIsRunServer면 런 에셋을 프리로드하고, 파티 전원 로딩이 끝날 때까지 로딩화면을 유지한다.
+	 * 런 서버 URL의 ?PartyHeroes=(로비가 붙임)로 파티원 영웅까지 미리 올린다.
+	 */
 	void ClientTravel(const FString& URL, bool bIsRunServer);
 
 	/** 서버가 "파티 전원 로딩 완료"를 알려왔을 때 (AWHPlayerController::Client_NotifyAllPeersReady) */
@@ -72,8 +74,9 @@ public:
 	bool IsLoadingScreenActive() const;
 
 private:
-	void BeginTransition(FTransitionRequest& Request, const FString& Destination, const TArray<FPrimaryAssetType>& PreloadTypes);
-	static TArray<FPrimaryAssetType> GetPreloadTypesForLevel(const FString& LevelName);
+	void BeginTransition(FTransitionRequest& Request, const FString& Destination, const TArray<FPrimaryAssetType>& PreloadTypes, const TArray<FPrimaryAssetId>& PreloadHeroIds);
+	TArray<FPrimaryAssetId> GetPreloadHeroIdsForLevel(const FString& LevelName) const;
+	TArray<FPrimaryAssetId> GetLocalHeroIds() const;
 
 	UFUNCTION()
 	void HandleTransitionBegan(const FTransitionRequest& Request);

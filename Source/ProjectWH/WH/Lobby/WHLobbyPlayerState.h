@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
+#include "UObject/PrimaryAssetId.h"
 #include "WHLobbyPlayerState.generated.h"
 
 /**
@@ -29,6 +30,10 @@ public:
 	/** 서버 전용. AWHLobbyGameMode::PostLogin */
 	void SetHost() { bHost = true; }
 
+	/** 서버 전용. 접속 옵션 ?Hero=를 AWHLobbyGameMode::InitNewPlayer가 걸러서 넣는다. 런 서버 이동 때 파티 영웅 목록(?PartyHeroes=)이 된다. */
+	FPrimaryAssetId GetHeroId() const { return HeroId; }
+	void SetHeroId(const FPrimaryAssetId& InHeroId) { HeroId = InHeroId; }
+
 	/** 현재 월드 GameState의 PlayerArray 기준 레디 인원/전체 인원 (서버·클라 공용) */
 	static void CountReadyPlayers(const UObject* WorldContextObject, int32& OutReadyCount, int32& OutTotalCount);
 
@@ -44,4 +49,6 @@ private:
 
 	UPROPERTY(Replicated)
 	bool bHost = false;
+
+	FPrimaryAssetId HeroId;
 };

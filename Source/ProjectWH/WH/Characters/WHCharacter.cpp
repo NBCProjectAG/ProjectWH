@@ -12,6 +12,8 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "WHWeaponVisualDataAsset.h"
+#include "WHHeroData.h"
+#include "Net/UnrealNetwork.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "TimerManager.h"
@@ -301,6 +303,14 @@ void AWHCharacter::PawnClientRestart()
 			}
 		}
 	}
+}
+
+void AWHCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	// 스폰 때 한 번 정해지고 안 바뀐다
+	DOREPLIFETIME_CONDITION(AWHCharacter, HeroData, COND_InitialOnly);
 }
 
 void AWHCharacter::PostInitializeComponents()

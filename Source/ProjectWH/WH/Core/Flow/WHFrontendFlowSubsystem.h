@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "UObject/PrimaryAssetId.h"
 #include "WHFrontendPhaseTypes.h"
 #include "WHFrontendFlowSubsystem.generated.h"
 
@@ -52,6 +53,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Frontend")
 	void ReturnToMainMenu();
 
+	// 캐릭터 선택 화면에서 호출. UWHLocalPlayer가 이후 모든 접속에 ?Hero=로 붙인다.
+	UFUNCTION(BlueprintCallable, Category = "Frontend")
+	void SetSelectedHero(FPrimaryAssetId HeroId) { SelectedHeroId = HeroId; }
+
+	// 고른 영웅. 아직 안 골랐으면 기본 영웅 (WH Hero 설정).
+	UFUNCTION(BlueprintPure, Category = "Frontend")
+	FPrimaryAssetId GetSelectedHeroId() const;
+
 	UFUNCTION(BlueprintPure, Category = "Frontend")
 	EWHFrontendPhaseType GetCurrentPhase() const { return CurrentPhase; }
 
@@ -75,4 +84,6 @@ private:
 	TObjectPtr<UWHLocalProgressSaveGame> LocalProgress;
 
 	EWHFrontendPhaseType CurrentPhase = EWHFrontendPhaseType::None;
+
+	FPrimaryAssetId SelectedHeroId;
 };

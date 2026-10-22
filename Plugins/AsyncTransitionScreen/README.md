@@ -30,7 +30,8 @@ GetGameInstance()->GetSubsystem<UTransitionScreenSubsystem>()->RequestTransition
 
 ## API 요약
 
-- `FTransitionRequest` -- `TargetLevel`, `AssetTypesToPreload`, `bPerformLocalOpenLevel` (아래
+- `FTransitionRequest` -- `TargetLevel`, `AssetTypesToPreload` / `AssetIdsToPreload` (타입 전체 또는
+  특정 에셋만) + `PreloadBundles` (같이 불러올 에셋 번들), `bPerformLocalOpenLevel` (아래
   "네트워크 트랜지션" 참고), `bRequiresPeerSync` (아래 "TransitionScreenMultiplayer" 참고).
 - `ITransitionScreenAssetPreloader` -- 프로젝트에 커스텀 에셋 로딩이 필요하면
   `UTransitionScreenSubsystem::SetAssetPreloader()`로 기본 `UAssetManager` 기반 프리로더를 교체한다.
