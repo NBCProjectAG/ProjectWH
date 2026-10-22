@@ -20,6 +20,15 @@ UDataTable* UWHCombatSettings::GetMonsterStatTable()
 	return LoadedMonsterStatTable;
 }
 
+UDataTable* UWHCombatSettings::GetHeroStatTable()
+{
+	if (!LoadedHeroStatTable)
+	{
+		LoadedHeroStatTable = HeroStatTable.LoadSynchronous();
+	}
+	return LoadedHeroStatTable;
+}
+
 UDataTable* UWHCombatSettings::GetMonsterGradeTable()
 {
 	if (!LoadedMonsterGradeTable)

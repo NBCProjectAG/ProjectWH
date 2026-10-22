@@ -560,6 +560,12 @@ private:
 	UFUNCTION()
 	void OnRep_HeroData();
 
+	/** 서버: HeroData의 StatRowName 줄(영웅 능력치 표, WH Combat 설정)을 능력치 기본값으로 넣는다 */
+	void InitializeHeroStats();
+
+	/** 무브먼트 MaxWalkSpeed를 MoveSpeed 능력치에 맞춘다 */
+	void SyncMaxWalkSpeed();
+
 	void InitAbilityActorInfo();
 
 	/** 서버: 어빌리티 발동 → 사용 횟수 통계 */

@@ -68,13 +68,12 @@ private:
 	TMap<TWeakObjectPtr<UAbilitySystemComponent>, FDelegateHandle> HealthListeners;
 	TArray<TWeakObjectPtr<AActor>> PendingMonsters;
 	TArray<FWHRuntimeDamageEvent> PendingDamage;
-	FDelegateHandle SpawnHandle, MoveSpeedHandle, ProjectileChangedHandle;
+	FDelegateHandle SpawnHandle, ProjectileChangedHandle;
 	TWeakObjectPtr<UAnimMontage> LastDashMontage;
 	TSet<TWeakObjectPtr<AActor>> DashHits;
 	FVector PreviousLocation = FVector::ZeroVector;
 	bool bWasDashContactPhase = false;
 	bool bUpdatingModifiers = false;
-	bool bNeedsMoveBridge = false;
 	bool bAttackAbilitiesBlocked = false;
 	bool bPendingSynchronize = false;
 	double LastPsychoHitAt = -1000.;
@@ -91,11 +90,9 @@ private:
 	void UpdateOwnedModifiers();
 	void UpdateAuras();
 	void UpdateDashContacts();
-	void UpdateMoveSpeed();
 	void RemoveState(FWHRuntimeRelicState& State);
 	FActiveGameplayEffectHandle ApplyEffect(UAbilitySystemComponent* Target, TSubclassOf<UGameplayEffect> EffectClass,
 		float Magnitude, FGameplayTag AssetTag = FGameplayTag());
 	void SetModifier(FActiveGameplayEffectHandle& Handle, TSubclassOf<UGameplayEffect> EffectClass, float Magnitude);
-	void OnMoveSpeedChanged(const FOnAttributeChangeData& Data);
 	void OnProjectileCountChanged(const FOnAttributeChangeData& Data);
 };
