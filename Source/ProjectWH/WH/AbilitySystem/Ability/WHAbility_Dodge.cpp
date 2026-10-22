@@ -28,6 +28,29 @@ UWHAbility_Dodge::UWHAbility_Dodge()
 	CancelAbilitiesWithTag.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"), false));
 }
 
+FGameplayEventData UWHAbility_Dodge::MakeActivationPayload(float DodgeYaw)
+{
+	FGameplayEventData Payload;
+	Payload.EventTag = FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dodge"), false);
+	Payload.TargetData = MakeYawTargetData(DodgeYaw);
+	return Payload;
+}
+
+UAnimMontage* UWHAbility_Dodge::GetDirectionalMontage(float DodgeYaw, float BodyYaw) const
+{
+	// 몸 기준 각도: 0 = 앞, +90 = 오른쪽, ±180 = 뒤
+	const float Relative = FRotator::NormalizeAxis(DodgeYaw - BodyYaw);
+	if (FMath::Abs(Relative) <= 45.0f)
+	{
+		return DodgeForwardMontage;
+	}
+	if (FMath::Abs(Relative) >= 135.0f)
+	{
+		return DodgeBackwardMontage;
+	}
+	return Relative > 0.0f ? DodgeRightMontage : DodgeLeftMontage;
+}
+
 void UWHAbility_Dodge::ActivateAbility(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
@@ -53,24 +76,10 @@ void UWHAbility_Dodge::ActivateAbility(
 		DodgedTask->ReadyForActivation();
 	}
 
-	// Standing still: play the idle dodge montage (root motion moves the character)
-	UAnimMontage* MontageToPlay = DodgeMontage;
-	const bool bStandingStill = Character && IdleDodgeMontage && Character->GetVelocity().Size2D() < IdleSpeedThreshold;
-	if (bStandingStill)
-	{
-		MontageToPlay = IdleDodgeMontage;
-	}
-
-	// Apply dodge roll launch impulse
-	if (Character && !bStandingStill)
-	{
-		FVector DodgeDir = Character->GetVelocity().GetSafeNormal2D();
-		if (DodgeDir.IsNearlyZero())
-		{
-			DodgeDir = Character->GetActorForwardVector();
-		}
-		Character->LaunchCharacter(DodgeDir * DodgeImpulse, true, false);
-	}
+	// 방향 데이터가 없으면 뒤로 피한다 (이동 입력 없이 누른 것과 같다). 루트 모션 중엔 몸이 돌지 않는다
+	const float BodyYaw = Character ? Character->GetActorRotation().Yaw : 0.0f;
+	const float DodgeYaw = TriggerEventData ? GetYawFromTargetData(TriggerEventData->TargetData, BodyYaw + 180.0f) : BodyYaw + 180.0f;
+	UAnimMontage* MontageToPlay = GetDirectionalMontage(DodgeYaw, BodyYaw);
 
 	if (MontageToPlay)
 	{
@@ -84,8 +93,8 @@ void UWHAbility_Dodge::ActivateAbility(
 		MontageTask->OnCancelled.AddDynamic(this, &UWHAbility_Dodge::OnMontageInterrupted);
 		MontageTask->ReadyForActivation();
 
-		// Moving dodge: the owning client decides the run exit; EndAbility replicates it to the server
-		if (!bStandingStill && ActorInfo->IsLocallyControlled() && Character)
+		// The owning client decides the run exit; EndAbility replicates it to the server
+		if (ActorInfo->IsLocallyControlled() && Character)
 		{
 			Character->GetWorldTimerManager().SetTimer(
 				RunExitTimerHandle, this, &UWHAbility_Dodge::CheckRunExit, 1.0f / 30.0f, true, RunExitStartTime);
