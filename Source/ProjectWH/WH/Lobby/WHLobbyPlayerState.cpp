@@ -10,6 +10,51 @@ void AWHLobbyPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 
 	DOREPLIFETIME(AWHLobbyPlayerState, bReady);
 	DOREPLIFETIME(AWHLobbyPlayerState, bHost);
+	DOREPLIFETIME(AWHLobbyPlayerState, HeroId);
+}
+
+void AWHLobbyPlayerState::BeginPlay()
+{
+	Super::BeginPlay();
+	BroadcastMembersChanged();
+}
+
+void AWHLobbyPlayerState::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// Destroyed에서 GameState 목록에서 이미 빠졌으므로 받는 쪽은 남은 목록만 본다
+	BroadcastMembersChanged();
+	Super::EndPlay(EndPlayReason);
+}
+
+void AWHLobbyPlayerState::OnRep_PlayerName()
+{
+	Super::OnRep_PlayerName();
+	BroadcastMembersChanged();
+}
+
+void AWHLobbyPlayerState::SetHost()
+{
+	bHost = true;
+	// 리슨서버 호스트는 OnRep이 안 불리므로 직접 발행
+	BroadcastMembersChanged();
+}
+
+void AWHLobbyPlayerState::SetHeroId(const FPrimaryAssetId& InHeroId)
+{
+	HeroId = InHeroId;
+	BroadcastMembersChanged();
+}
+
+void AWHLobbyPlayerState::OnRep_MemberInfo()
+{
+	BroadcastMembersChanged();
+}
+
+void AWHLobbyPlayerState::BroadcastMembersChanged()
+{
+	FWHLobbyMembersChangedMessageStruct Message;
+	Message.PlayerState = this;
+	WHMessageTags::Broadcast(this, WHMessageTags::Lobby_MembersChanged, Message);
 }
 
 void AWHLobbyPlayerState::SetReady(bool bInReady)

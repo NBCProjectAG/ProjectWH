@@ -29,6 +29,10 @@ public:
 	 */
 	static FPrimaryAssetId MakeValidHeroId(const FString& HeroName);
 
+	/** 화면에 보이는 영웅 이름 (대기실 카드 등). 에셋 안의 글이라 번들 없이 이 에셋만 로드하면 읽힌다 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero")
+	FText DisplayName;
+
 	/** 이 영웅으로 스폰할 캐릭터 BP */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero", meta = (AssetBundles = "Game"))
 	TSoftClassPtr<AWHCharacter> PawnClass;

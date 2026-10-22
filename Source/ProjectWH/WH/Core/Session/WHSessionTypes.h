@@ -158,6 +158,24 @@ struct PROJECTWH_API FWHLobbyReadyChangedMessageStruct
 	int32 TotalCount = 0;
 };
 
+/** GMR payload: Message.Lobby.MembersChanged (각 머신 로컬) — 파티원이 들어오거나 나가거나, 방장·이름·영웅이 바뀜 */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHLobbyMembersChangedMessageStruct
+{
+	GENERATED_BODY()
+
+	/** 바뀐 파티원. 나가는 중이면 이미 GameState 목록에서 빠져 있다 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Lobby")
+	TObjectPtr<APlayerState> PlayerState = nullptr;
+};
+
+/** GMR payload: Message.Party.BoardOpened (클라 로컬) — 허브 파티 보드를 열었음. 신호만 있고 실을 값은 없다 */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHPartyBoardOpenedMessageStruct
+{
+	GENERATED_BODY()
+};
+
 /**
  * @brief 로비에서 인게임으로 전환 시 플레이어의 슬롯 정보를 보존하기 위한 데이터 구조체 (PvP 팀 요소 제거, 협동 3인용)
  */

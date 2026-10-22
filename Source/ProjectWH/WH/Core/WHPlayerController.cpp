@@ -7,23 +7,14 @@
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
 #include "WH/UI/Core/WHUIManagerSubsystem.h"
-#include "WH/UI/InGame/WHRunResultWidget.h"
-#include "WH/UI/Party/WHPartyBoardWidget.h"
 #include "WH/Record/WHRecordSubsystem.h"
 #include "WH/Core/Message/WHMessageTags.h"
-#include "UObject/ConstructorHelpers.h"
+#include "WH/Core/Session/WHSessionTypes.h"
 #include "Net/UnrealNetwork.h"
 
 AWHPlayerController::AWHPlayerController()
 {
 	bShowMouseCursor = false;
-
-	static ConstructorHelpers::FClassFinder<UWHRunResultWidget> RunResultClass(
-		TEXT("/Game/WH/UI/InGameUI/WBP_WHRunResult"));
-	if (RunResultClass.Succeeded())
-	{
-		RunResultWidgetClass = RunResultClass.Class;
-	}
 }
 
 void AWHPlayerController::BeginPlay()
@@ -37,7 +28,7 @@ void AWHPlayerController::BeginPlay()
 
 		if (UWHUIManagerSubsystem* UIManager = ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(GetLocalPlayer()))
 		{
-			UIManager->ShowHUDAfterLoading();
+			UIManager->ShowBaseScreenAfterLoading(EWHUIBaseScreenType::InGame);
 		}
 
 		if (UWHLoadingSubsystem* LoadingSubsystem = GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>())
@@ -173,17 +164,8 @@ void AWHPlayerController::Client_ReceiveRunResult_Implementation(const FWHRunRes
 	UE_LOG(LogTemp, Log, TEXT("[WHRecord] Result received (%d players)"), Result.Party.Num());
 	if (UWHRecordSubsystem* Records = UWHRecordSubsystem::Get(this))
 	{
+		// 결과 화면은 기록 서브시스템이 보내는 Message.Record.ResultReady로 열린다 (RunResult 뷰모델)
 		Records->HandleRunResult(Result);
-	}
-
-	if (RunResultWidgetClass && !RunResultWidget)
-	{
-		RunResultWidget = CreateWidget<UWHRunResultWidget>(this, RunResultWidgetClass);
-		if (RunResultWidget)
-		{
-			RunResultWidget->AddToViewport(30);
-			RunResultWidget->SetResult(Result);
-		}
 	}
 }
 
@@ -194,18 +176,10 @@ void AWHPlayerController::Client_OpenRecordArchive_Implementation(AActor* Keeper
 	WHMessageTags::Broadcast(this, WHMessageTags::Record_ArchiveOpened, Message);
 }
 
-void AWHPlayerController::Client_OpenPartyBoard_Implementation(TSubclassOf<UWHPartyBoardWidget> WidgetClass)
+void AWHPlayerController::Client_OpenPartyBoard_Implementation()
 {
-	if (!WidgetClass || (PartyBoardWidget.IsValid() && PartyBoardWidget->IsInViewport()))
-	{
-		return;
-	}
-
-	PartyBoardWidget = CreateWidget<UWHPartyBoardWidget>(this, WidgetClass);
-	if (PartyBoardWidget.IsValid())
-	{
-		PartyBoardWidget->AddToViewport(10);
-	}
+	FWHPartyBoardOpenedMessageStruct Message;
+	WHMessageTags::Broadcast(this, WHMessageTags::Party_BoardOpened, Message);
 }
 
 void AWHPlayerController::Client_PlayCutscene_Implementation(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin)
