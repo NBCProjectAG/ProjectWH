@@ -116,6 +116,13 @@ void UWHAbility_Skill2::OnFieldTargetDataReady(const FGameplayAbilityTargetDataH
 
 	if (ConfirmMontage)
 	{
+		// 장판은 이미 깔렸으니 내려찍기 동작은 전부 후딜: 이동·회피·대쉬·점프 입력이 어빌리티를 끊는다 (AWHCharacter::CancelAttackInWindow).
+		// 서버와 본인 클라이언트가 각자 여기를 지나므로 복제하지 않는 루즈 태그로 충분하다
+		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+		{
+			ASC->SetLooseGameplayTagCount(FGameplayTag::RequestGameplayTag(TEXT("State.AttackRecovery"), false), 1);
+		}
+
 		// Fields are already spawned; their ActivationDelay lines the burst up with the montage's impact frame
 		UAbilityTask_PlayMontageAndWait* ConfirmMontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
 			this, TEXT("Skill2ConfirmMontage"), ConfirmMontage);
@@ -126,6 +133,21 @@ void UWHAbility_Skill2::OnFieldTargetDataReady(const FGameplayAbilityTargetDataH
 		return;
 	}
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+}
+
+void UWHAbility_Skill2::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->SetLooseGameplayTagCount(FGameplayTag::RequestGameplayTag(TEXT("State.AttackRecovery"), false), 0);
+	}
+
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
 void UWHAbility_Skill2::OnTargetingMontageBlendOut()
