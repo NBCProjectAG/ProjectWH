@@ -11,6 +11,13 @@ class AWHChampionArena;
 class UAnimSequence;
 class UAnimMontage;
 
+// 이번 돌진이 끝난 이유. 피해를 줬는지가 아니라 실제 종료 원인으로 후속 동작을 선택
+UENUM(BlueprintType)
+enum class EWHChampionChargeResult : uint8
+{
+    None, TimedOut, SolidWall, BrokenWall, Interrupted
+};
+
 // 늦게 화면에 들어온 클라이언트도 입장 연출의 현재 시점부터 재생하도록 상태 전달
 USTRUCT()
 struct FWHChampionEntranceState
@@ -69,9 +76,9 @@ public:
 	// 실제 이동과 공격 판정은 지정한 능력에서 처리. 비워 두면 걸어서 접근
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Approach")
 	TSubclassOf<UGameplayAbility> ApproachAbilityClass;
-	// 돌진 뒤 이어질 발구르기 능력 클래스
+	// 기본 발구르기 대신 사용할 후속 능력. 비우면 돌진 능력 안의 기본 발구르기 실행
 	// 돌진 능력이 정상 종료해야 실행. 피격 취소나 제한 시간 초과 시에는 생략
-	// 정상 종료 여부만 확인하므로 플레이어 명중 여부와는 별개. 비워 두면 간보기로 전환
+	// 벽 없이 시간 종료된 돌진에만 실행. 단단한 벽·파괴된 벽·취소 뒤에는 실행하지 않음
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Approach")
 	TSubclassOf<UGameplayAbility> ChargeFollowupAbilityClass;
 	// 돌진을 사용할 최소 수평 거리. 단위는 센티미터, 600이면 약 6미터
@@ -86,6 +93,47 @@ public:
 	// 돌진이 중간에 취소돼도 이미 시작된 대기 시간은 유지
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Approach", meta=(ClampMin="0", Units="s"))
 	float ApproachCooldown = 8.f;
+
+    // 돌진이 왼팔 히트박스로 맞았을 때만 적용할 피해 배율
+    // 1이면 기존 피해, 1.5면 1.5배, 2면 2배. 검 공격의 피해에는 영향 없음
+    // 챔피언 BP에서 기본값을 정하고 맵에 배치한 챔피언마다 따로 변경 가능
+    // 공격력에 이 값을 곱한 뒤 기존 방어력·피해 감소·피해 편차 계산을 적용. 0이면 피해 없음
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Approach", meta=(ClampMin="0", UIMin="0"))
+    float ChargeDamageMultiplier = 1.f;
+
+    // 붙잡은 플레이어가 있는 상태에서 벽에 충돌했을 때 주는 추가 피해 배율
+    // 최초 돌진 적중 배율과 별개로 공격력에 곱함. 두 배율을 서로 곱하지 않음
+    // 1이면 공격력 1배 기준으로 기존 방어력·피해 편차 계산. 0이면 충돌 피해만 끔
+    // 시간 종료·능력 취소·대상 사망으로 놓는 경우에는 적용하지 않음
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Approach", meta=(ClampMin="0", UIMin="0"))
+    float ChargeWallImpactDamageMultiplier = 1.f;
+
+    // 원본 모션은 수정하지 않고 실행 중에 몽타주로 감싸서 재생
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|ChargeEnd")
+    TSoftObjectPtr<UAnimSequence> ChargeStompAnimation;
+    // 발이 땅에 닿는 시점(원본 초). 현재 발구르기는 33프레임, 1.1초에 왼발 착지
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|ChargeEnd", meta=(ClampMin="0", Units="s"))
+    float ChargeStompHitTime = 1.1f;
+    // 발구르기 시작 때 왼발 아래 바닥에 고정하는 경고 원과 피해의 공통 반경
+    // 착지 순간 원에 캡슐이 걸치고 높이 차이가 80cm 이하인 플레이어만 판정
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|ChargeEnd", meta=(ClampMin="1", Units="cm"))
+    float ChargeStompRadius = 180.f;
+    // 최초 돌진·벽 충돌과 독립된 발구르기 피해 배율. 0이면 발구르기 피해 없음
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|ChargeEnd", meta=(ClampMin="0"))
+    float ChargeStompDamageMultiplier = 1.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|ChargeEnd")
+    TSoftObjectPtr<UAnimSequence> ChargeWallFallAnimation;
+    // 넘어짐 모션이 끝난 뒤 마지막 자세로 유지하는 딜타임. 이때 돌진 쿨다운도 멈춤
+    // 무적은 부여하지 않음. 기상 모션이 비어 있으면 이 시간 뒤 Idle로 복귀하는 임시 처리
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|ChargeEnd", meta=(ClampMin="0", Units="s"))
+    float ChargeKnockdownDuration = 3.f;
+    // 아직 기상 모션이 없으므로 기본값은 비워 둠. 준비되면 여기에 시퀀스 지정
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|ChargeEnd")
+    TSoftObjectPtr<UAnimSequence> ChargeGetUpAnimation;
+    // 서버 행동 판단용 결과. 매 돌진 시작 시 초기화하고 취소되면 Interrupted로 변경
+    UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category="Monster|Boss|ChargeEnd")
+    EWHChampionChargeResult LastChargeResult = EWHChampionChargeResult::None;
+
 
     // 접근할 때 걷는 속도의 상한. 기본 전진 걷기 모션의 보폭에 맞춘 값
     // 실제 이동 속도 능력치가 더 낮으면 그 값을 사용해서 감속 효과 유지

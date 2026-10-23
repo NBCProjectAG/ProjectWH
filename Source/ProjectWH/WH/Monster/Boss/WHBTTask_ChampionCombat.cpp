@@ -1,5 +1,6 @@
-﻿#include "WHBTTask_ChampionCombat.h"
+#include "WHBTTask_ChampionCombat.h"
 #include "WHChampionCombatComponent.h"
+#include "WHChampionChargeAbility.h"
 #include "WHChampionAIController.h"
 #include "AbilitySystemComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
@@ -117,11 +118,14 @@ void UWHBTTask_ChampionCombat::TickTask(UBehaviorTreeComponent& OwnerComp, uint8
 	if (ActiveHandle.IsValid())
 	{
 		const auto* Spec = ActiveASC.IsValid() ? ActiveASC->FindAbilitySpecFromHandle(ActiveHandle) : nullptr;
-		if (Spec && Spec->IsActive() && Now < PhaseEndsAt) return;
+        const auto* Charge = Spec ? Cast<UWHChampionChargeAbility>(Spec->GetPrimaryInstance()) : nullptr;
+        // 벽에 넘어진 딜타임과 기상은 돌진 능력이 끝까지 관리. 일반 공격 타임아웃과 분리
+        if (Spec && Spec->IsActive() && (Now < PhaseEndsAt || (Charge && Charge->IsResolvingWallFall()))) return;
 		// 정상 종료와 취소를 구분. 정상 종료가 명중을 뜻하지는 않음
 		const bool bCompleted = Spec && !Spec->IsActive() && !bActionCancelled;
 		ClearActiveAbility(true);
 		if (Phase == EWHChampionCombatPhaseType::ApproachSkill && bCompleted
+            && Settings->LastChargeResult == EWHChampionChargeResult::TimedOut
 			&& StartAbility(Monster, Settings->GetChargeFollowupHandle(Monster->GetAbilitySystemComponent())))
 		{
 			// 돌진과 발구르기는 한 패턴. 중간에 일반 근접 공격을 끼우지 않음

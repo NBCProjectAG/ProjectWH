@@ -14,6 +14,8 @@ UWHChampionCombatComponent::UWHChampionCombatComponent()
 	// 설정만 보관하고 행동 판단은 전투 태스크에서 처리
     PrimaryComponentTick.bCanEverTick = false;
     SetIsReplicatedByDefault(true);
+    ChargeStompAnimation = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Charge/AS_Champion_Stomp.AS_Champion_Stomp")));
+    ChargeWallFallAnimation = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Charge/AS_Champion_ChargeWallImpact.AS_Champion_ChargeWallImpact")));
     BattleEntranceAnimation = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(
         TEXT("/Game/WH/Monster/BP/Anima/Champion/Charge/AS_Champion_BattleEntrance_RM_Prototype.AS_Champion_BattleEntrance_RM_Prototype")));
 }
