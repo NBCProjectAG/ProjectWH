@@ -105,6 +105,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WH|Loot")
 	bool IsAllLooted() const { return bAllLooted; }
 
+	/** Server-only gate for room-specific no-loot monsters. Normal owners stay unchanged. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Loot")
+	void SetLootSuppressed(bool bSuppressed);
+
+	UFUNCTION(BlueprintPure, Category = "WH|Loot")
+	bool IsLootSuppressed() const { return bLootSuppressed; }
+
+	/** Configure and unlock a previously locked reward once, before any player has looted it. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Loot")
+	bool ActivateLootFromProfile(const FDataTableRowHandle& InProfile);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -162,6 +173,9 @@ private:
 	/** 주인이 죽어서 루팅 가능한지 (클라 안내 표시용으로 복제) */
 	UPROPERTY(Replicated)
 	bool bLootable = false;
+
+	UPROPERTY(Replicated)
+	bool bLootSuppressed = false;
 
 	/** 자기 몫을 다 가져간 플레이어 (클라 안내 표시용으로 복제) */
 	UPROPERTY(Replicated)

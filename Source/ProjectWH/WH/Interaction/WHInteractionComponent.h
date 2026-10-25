@@ -58,4 +58,5 @@ private:
 	bool IsOwnerAlive() const;
 
 	TWeakObjectPtr<UWHInteractableComponent> FocusedInteractable;
+	FText FocusedInteractionText;
 };

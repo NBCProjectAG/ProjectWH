@@ -82,15 +82,18 @@ void UWHInteractionComponent::UpdateFocus()
 		}
 	}
 
-	if (Best == FocusedInteractable.Get())
+	const FText Text = Best ? Best->GetInteractionText() : FText::GetEmpty();
+	// The same chest can change from a ritual trigger to a reward without losing focus.
+	if (Best == FocusedInteractable.Get() && Text.EqualTo(FocusedInteractionText))
 	{
 		return;
 	}
 	FocusedInteractable = Best;
+	FocusedInteractionText = Text;
 
 	FWHInteractionFocusMessageStruct Message;
 	Message.Target = Best ? Best->GetOwner() : nullptr;
-	Message.Text = Best ? Best->GetInteractionText() : FText::GetEmpty();
+	Message.Text = Text;
 	WHMessageTags::Broadcast(this, WHMessageTags::Interaction_FocusChanged, Message);
 }
 

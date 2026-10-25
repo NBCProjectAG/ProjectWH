@@ -25,7 +25,7 @@ public:
 
 	/** 안내 문구 (예: "루팅") */
 	UFUNCTION(BlueprintPure, Category = "WH|Interaction")
-	const FText& GetInteractionText() const { return InteractionText; }
+	virtual const FText& GetInteractionText() const { return InteractionText; }
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Interaction")
