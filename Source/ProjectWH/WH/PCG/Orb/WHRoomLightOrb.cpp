@@ -601,14 +601,8 @@ float AWHRoomLightOrb::TakeDamage(
 UAbilitySystemComponent*
 AWHRoomLightOrb::GetAbilitySystemComponent() const
 {
-    if (!bCanBeDestroyed
-        || bBreakHandled
-        || bOrbEndingPlay
-        || IsActorBeingDestroyed())
-    {
-        return nullptr;
-    }
-
+    // Attribute replication resolves this interface even for indestructible or ending orbs.
+    // Damage eligibility is enforced by ApplyOrbDamage and CanApplyOrbGameplayEffect.
     return OrbAbilitySystem.Get();
 }
 

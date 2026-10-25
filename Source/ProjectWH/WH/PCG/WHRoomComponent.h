@@ -75,6 +75,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomStateChanged, UWHRoomComponent* /*R
 DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomCombatStarted, UWHRoomComponent* /*Room*/);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FWHOnRoomSpawnerGroupSelected, UWHRoomComponent* /*Room*/, int32 /*SpawnerNumber*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomTimedCombatStartRequested, UWHRoomComponent* /*Room*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomMonsterRegistered, AActor* /*Monster*/);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FWHOnRoomCompleted, UWHRoomComponent*, Room, EWHRoomCompletionResultType, Result);
 
 /**
@@ -107,6 +108,9 @@ public:
 
 	/** 서버: 파티가 들어와 방 시작 → Message.Room.Started, 클리어 규칙 시작 (규칙이 없으면 바로 클리어) */
 	void StartRoom();
+
+	/** A room-owned gimmick can install a private manual rule before progression starts. */
+	bool ConfigureManualClearRule();
 
 	/** 서버: 방 클리어 → Message.Room.Cleared. 클리어 규칙이나 방 BP(Manual 규칙)가 호출 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Room")
@@ -163,6 +167,8 @@ public:
 	FWHOnRoomCombatStarted OnRoomCombatStarted;
 	FWHOnRoomSpawnerGroupSelected OnRoomSpawnerGroupSelected;
 	FWHOnRoomTimedCombatStartRequested OnRoomTimedCombatStartRequested;
+	/** A room-specific rule can install filters before newly registered monsters participate. */
+	FWHOnRoomMonsterRegistered OnRoomMonsterRegistered;
 
 	/** 서버 전용. 방 BP의 보상 기믹은 Result == Success일 때만 보상을 지급한다. */
 	UPROPERTY(BlueprintAssignable, Category = "WH|Room")

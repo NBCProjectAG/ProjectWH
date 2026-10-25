@@ -53,6 +53,7 @@ void UWHLootComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(UWHLootComponent, bLootable);
 	DOREPLIFETIME(UWHLootComponent, FinishedLooters);
 	DOREPLIFETIME(UWHLootComponent, bAllLooted);
+	DOREPLIFETIME(UWHLootComponent, bLootSuppressed);
 }
 
 void UWHLootComponent::BeginPlay()
@@ -124,7 +125,7 @@ void UWHLootComponent::HandleOwnerDeadTagChanged(const FGameplayTag Tag, int32 N
 
 void UWHLootComponent::BecomeLootable()
 {
-	if (bLootable)
+	if (bLootable || bLootSuppressed)
 	{
 		return;
 	}
@@ -138,7 +139,35 @@ void UWHLootComponent::BecomeLootable()
 bool UWHLootComponent::CanInteract(const APawn* Instigator) const
 {
 	const APlayerState* PS = Instigator ? Instigator->GetPlayerState() : nullptr;
-	return bLootable && PS && !FinishedLooters.Contains(PS);
+	return !bLootSuppressed && bLootable && PS && !FinishedLooters.Contains(PS);
+}
+
+void UWHLootComponent::SetLootSuppressed(bool bSuppressed)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
+	bLootSuppressed = bSuppressed;
+	if (bSuppressed)
+	{
+		bLootable = false;
+		if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(AutoLootTimerHandle);
+	}
+	GetOwner()->ForceNetUpdate();
+}
+
+bool UWHLootComponent::ActivateLootFromProfile(const FDataTableRowHandle& InProfile)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || bLootSuppressed || bLootable
+		|| bAllLooted || !PendingLoot.IsEmpty() || !FinishedLooters.IsEmpty()) return false;
+	const FDataTableRowHandle Previous = LootProfile;
+	LootProfile = InProfile;
+	FWHLootTableRowStruct Resolved;
+	if (!TryResolveLootProfile(Resolved))
+	{
+		LootProfile = Previous;
+		return false;
+	}
+	BecomeLootable();
+	return bLootable;
 }
 
 void UWHLootComponent::Interact(APawn* Instigator)

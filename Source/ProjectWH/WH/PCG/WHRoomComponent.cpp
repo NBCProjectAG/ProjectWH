@@ -82,6 +82,13 @@ void UWHRoomComponent::InitRoom(bool bInLockedRooms, const TArray<AActor*>& InMo
 	}
 }
 
+bool UWHRoomComponent::ConfigureManualClearRule()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || RoomState != EWHRoomStateType::Unvisited) return false;
+	ClearRule = NewObject<UWHRoomClearRule_Manual>(this);
+	return true;
+}
+
 void UWHRoomComponent::StartRoom()
 {
 	AActor* Owner = GetOwner();
@@ -212,6 +219,7 @@ void UWHRoomComponent::RegisterRoomMonster(AActor* Monster)
 
 	Monsters.AddUnique(Monster);
 	AddRoomActor(Monster);
+	OnRoomMonsterRegistered.Broadcast(Monster);
 	if (RoomState == EWHRoomStateType::Active && IsRoomMonsterAlive(Monster))
 	{
 		NotifyCombatStarted();
