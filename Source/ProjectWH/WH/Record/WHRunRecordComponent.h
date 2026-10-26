@@ -8,6 +8,7 @@
 #include "WHRunRecordComponent.generated.h"
 
 class APlayerState;
+class UWHRunSaveGame;
 struct FWHRoomMessageStruct;
 struct FWHRoomEnteredMessageStruct;
 
@@ -36,6 +37,12 @@ public:
 
 	/** 서버: 판 종료 → 결과 패킷을 각 클라에 */
 	void FinishRun(EWHRunOutcomeType Outcome);
+
+	/** 서버: 솔로 중단 저장에 지나온 층 미니맵을 담는다 (탐험 시간은 갱신해서 플레이어 통계에) */
+	void SaveRunState(UWHRunSaveGame& SaveGame) const;
+
+	/** 서버: 이어 하기. 탐험 시간을 이어 세고, 저장된 층은 이미 센 층이라 다음 층 진입 한 번은 층 수를 더하지 않는다 */
+	void LoadRunState(const UWHRunSaveGame& SaveGame);
 
 protected:
 	virtual void BeginPlay() override;
@@ -66,4 +73,7 @@ private:
 	double RunStartSeconds = -1.0;
 	int32 StartPartySize = 0;
 	bool bRunFinished = false;
+
+	/** 이어 하기로 저장된 층을 다시 여는 중 (그 층 진입은 이미 셌다) */
+	bool bResumingFloor = false;
 };

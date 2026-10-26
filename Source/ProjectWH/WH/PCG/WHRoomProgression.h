@@ -40,6 +40,12 @@ public:
 	/** 화톳불 방을 뺀 모든 방이 클리어됐을 때 한 번 */
 	FSimpleMulticastDelegate OnAllRoomsCleared;
 
+	/**
+	 * 이어 하기(화톳불 체크포인트): 살아 있는 전원을 화톳불 방 입구 안쪽에 세우고 그 방을 시작한다.
+	 * 시작과 함께 Bonfire로 전이하므로 부른 쪽(Floor 상태)은 그 뒤에 아무것도 하지 말 것. 화톳불 방이 없으면 false.
+	 */
+	bool StartAtBonfireRoom();
+
 private:
 	void HandleRoomStateChanged(UWHRoomComponent* Room);
 
@@ -56,6 +62,8 @@ private:
 	int32 CountPlayersAtDoor(const ADungeonDoor* Door, const TArray<AWHCharacter*>& Living) const;
 
 	void BeginAdvance(int32 ConnectionIndex);
+	/** 연결 입구에서 Target 방 안쪽으로 들어가 좌우로 나란히 세운다 */
+	void PlaceInsideRoom(const FDungeonConnectionStruct& Connection, const UWHRoomComponent* Target, const TArray<AWHCharacter*>& Characters) const;
 	void TeleportIntoTarget();
 	void FinishAdvance();
 	void ReleaseAdvancingPlayers(bool bClearFade);

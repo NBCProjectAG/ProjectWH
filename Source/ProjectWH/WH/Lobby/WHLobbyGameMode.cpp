@@ -111,7 +111,14 @@ void AWHLobbyGameMode::RequestStartRun(APlayerController* Requester)
 
 void AWHLobbyGameMode::StartRunTravel()
 {
-	if (RunServerAddresses.IsEmpty())
+	int32 ReadyCount = 0;
+	int32 PartySize = 0;
+	AWHLobbyPlayerState::CountReadyPlayers(this, ReadyCount, PartySize);
+
+	// 혼자면 런 서버 없이 이 머신에서 런 맵을 연다 (AWHGameMode가 ?Solo를 보고 런을 시작)
+	const bool bSolo = PartySize == 1 && !SoloRunMap.IsNull();
+	const TArray<FString> Destinations = bSolo ? TArray<FString>{ SoloRunMap.GetLongPackageName() } : RunServerAddresses;
+	if (Destinations.IsEmpty())
 	{
 		UE_LOG(LogGameMode, Error, TEXT("[WHLobbyGameMode] RunServerAddresses is empty. Set it in DefaultGame.ini."));
 		return;
@@ -121,10 +128,11 @@ void AWHLobbyGameMode::StartRunTravel()
 
 	// 런 서버(AWHGameMode)가 파티 인원을 알아야 "전원 로딩 완료"를 판단할 수 있다.
 	// 파티 ID로 런 서버가 이 파티만 받는다 (다른 파티는 거절 → 다음 서버).
-	int32 ReadyCount = 0;
-	int32 PartySize = 0;
-	AWHLobbyPlayerState::CountReadyPlayers(this, ReadyCount, PartySize);
 	FString Options = FString::Printf(TEXT("?PartySize=%d?Party=%s"), PartySize, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	if (bSolo)
+	{
+		Options += TEXT("?Solo");
+	}
 
 	// 각자 화면에 파티원 영웅도 나오므로 로딩화면에서 파티 전원 영웅을 미리 올리게 한다 (UWHLoadingSubsystem::ClientTravel).
 	// 내 영웅은 엔진이 로그인 옵션(?Hero=)으로 따로 붙인다.
@@ -148,8 +156,8 @@ void AWHLobbyGameMode::StartRunTravel()
 	{
 		Options += FString::Printf(TEXT("?Seed=%d"), SessionSubsystem->GetCustomRunSeed());
 	}
-	UE_LOG(LogGameMode, Log, TEXT("[WHLobbyGameMode] All ready. Sending party to run servers %s (%s)"),
-		*FString::Join(RunServerAddresses, TEXT(", ")), *Options);
+	UE_LOG(LogGameMode, Log, TEXT("[WHLobbyGameMode] All ready. Sending party to %s (%s)"),
+		*FString::Join(Destinations, TEXT(", ")), *Options);
 
 	AWHLobbyPlayerController* HostPC = nullptr;
 	TArray<FString> HostTravelURLs;
@@ -164,7 +172,7 @@ void AWHLobbyGameMode::StartRunTravel()
 		// 파티 자리 = 로비 입장 순서 (시드 난수를 플레이어별로 나누는 키)
 		const int32 Slot = GameState->PlayerArray.IndexOfByKey(LobbyPC->PlayerState);
 		TArray<FString> TravelURLs;
-		for (const FString& Address : RunServerAddresses)
+		for (const FString& Address : Destinations)
 		{
 			TravelURLs.Add(FString::Printf(TEXT("%s%s?Slot=%d"), *Address, *Options, FMath::Max(Slot, 0)));
 		}

@@ -298,6 +298,11 @@ void UWHRelicEntryWidget::NativeOnDragDetected(const FGeometry& InGeometry,	cons
 		UTextBlock* DragName = NewObject<UTextBlock>(Drag);
 
 		DragName->SetText(ItemNameText? ItemNameText->GetText()	: FText::FromName(CurrentEntry.DefinitionId));
+		if (ItemNameText)
+		{
+			// 슬롯 이름과 같은 글꼴로 (UI 본문 폰트)
+			DragName->SetFont(ItemNameText->GetFont());
+		}
 
 		DragName->SetVisibility(ESlateVisibility::HitTestInvisible);
 		Drag->DefaultDragVisual = DragName;

@@ -4,6 +4,7 @@
 #include "WH/Core/WHGameState.h"
 #include "WH/Core/WHPlayerController.h"
 #include "WH/Core/Flow/WHRunStateManagerComponent.h"
+#include "WH/Core/SaveGame/WHRunSaveGame.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Interaction/WHBonfirePortal.h"
 #include "WH/PCG/WHDungeonConfigData.h"
@@ -49,6 +50,40 @@ namespace
 	{
 		const TArray<UWHRoomSpotComponent*> Spots = UWHRoomSpotComponent::FindSpots(Room, Type);
 		return Spots.Num() > 0 ? Spots[0]->GetComponentTransform() : GetRoomCenter(Room);
+	}
+
+	/** 이번 장의 조명 환경만 남긴다. 다른 장의 환경은 지우고, 없으면 스폰한다 */
+	void ApplyChapterLighting(UWorld* World, const UWHDungeonConfigData& Config, const FWHChapterConfig* Chapter)
+	{
+		TSet<UClass*> EnvironmentClasses;
+		for (const FWHChapterConfig& Each : Config.Chapters)
+		{
+			if (Each.LightingEnvironmentClass)
+			{
+				EnvironmentClasses.Add(Each.LightingEnvironmentClass);
+			}
+		}
+
+		UClass* Wanted = Chapter ? Chapter->LightingEnvironmentClass.Get() : nullptr;
+		bool bHasWanted = false;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!EnvironmentClasses.Contains(It->GetClass()))
+			{
+				continue;
+			}
+			if (!bHasWanted && It->GetClass() == Wanted)
+			{
+				bHasWanted = true;
+				continue;
+			}
+			It->Destroy();
+		}
+
+		if (Wanted && !bHasWanted)
+		{
+			World->SpawnActor<AActor>(Wanted);
+		}
 	}
 }
 
@@ -117,16 +152,17 @@ void UWHRunState_Floor::BeginFloorTransition()
 	AWHGameState* GS = GetGameState();
 	SetMoveInputBlocked(true);
 
-	// 2층부터: 화톳불 방 포탈로 들어가는 컷신이 끝난 뒤 생성 (컷신 중에 방이 사라지지 않게)
-	const float EnterSeconds = GS->GetCurrentFloor() > 1 ? GetSequenceSeconds(Config->PortalEnterSequence) : 0.f;
+	// 2층부터: 화톳불 방 포탈로 들어가는 컷신이 끝난 뒤 생성 (컷신 중에 방이 사라지지 않게).
+	// 포탈이 없으면(이어 하기로 중간 층부터 시작) 들어가는 컷신 없이 바로.
+	TActorIterator<AWHBonfirePortal> Portal(GS->GetWorld());
+	const float EnterSeconds = GS->GetCurrentFloor() > 1 && Portal ? GetSequenceSeconds(Config->PortalEnterSequence) : 0.f;
 	if (EnterSeconds <= 0.f)
 	{
 		GenerateFloor();
 		return;
 	}
 
-	TActorIterator<AWHBonfirePortal> Portal(GS->GetWorld());
-	PlayCutsceneForAll(EWHBonfireCutsceneType::PortalEnter, Config->PortalEnterSequence, Portal ? Portal->GetActorTransform() : FTransform::Identity);
+	PlayCutsceneForAll(EWHBonfireCutsceneType::PortalEnter, Config->PortalEnterSequence, Portal->GetActorTransform());
 	GS->GetWorldTimerManager().SetTimer(TransitionTimerHandle, this, &UWHRunState_Floor::GenerateFloor, EnterSeconds, false);
 }
 
@@ -160,6 +196,7 @@ void UWHRunState_Floor::GenerateFloor()
 	const int32 FloorsPerChapter = GameMode ? GameMode->GetFloorsPerChapter() : 3;
 	const FWHChapterConfig* Chapter = Config->GetChapterForFloor(GS->GetCurrentFloor(), FloorsPerChapter);
 	const FWHFloorModeEntry* Entry = Config->GetEntryForFloor(GS->GetCurrentFloor(), FloorsPerChapter, SelectedEntryIndex);
+	ApplyChapterLighting(GS->GetWorld(), *Config, Chapter);
 	Gen->GenerateWithLayout(Config->MakeLayout(GS->GetCurrentFloorMode(), Chapter, Entry), DungeonSeed);
 }
 
@@ -184,6 +221,12 @@ void UWHRunState_Floor::HandleDungeonGenerated(bool bSuccess)
 	// 위치 보정을 버리고, 남의 캐릭터가 계속 떨어지는 것으로 보인다.
 	bAwaitingFloorReady = true;
 	FloorReadyPlayers.Reset();
+
+	// 한 명이 느리거나 끊겨도 나머지가 암전 속에 갇히지 않게.
+	// 로컬 플레이어(스탠드얼론/리슨)는 아래 SetFloorStartRoom 안에서 바로 응답해 끝내므로, 그 전에 걸어야 끝날 때 같이 풀린다.
+	constexpr float FloorReadyTimeoutSeconds = 5.0f;
+	GS->GetWorldTimerManager().SetTimer(TransitionTimerHandle, this, &UWHRunState_Floor::FinishFloorTransition, FloorReadyTimeoutSeconds, false);
+
 	for (FConstPlayerControllerIterator It = GS->GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		if (AWHPlayerController* PC = Cast<AWHPlayerController>(It->Get()))
@@ -191,10 +234,6 @@ void UWHRunState_Floor::HandleDungeonGenerated(bool bSuccess)
 			PC->SetFloorStartRoom(StartRoom);
 		}
 	}
-
-	// 한 명이 느리거나 끊겨도 나머지가 암전 속에 갇히지 않게
-	constexpr float FloorReadyTimeoutSeconds = 5.0f;
-	GS->GetWorldTimerManager().SetTimer(TransitionTimerHandle, this, &UWHRunState_Floor::FinishFloorTransition, FloorReadyTimeoutSeconds, false);
 	TryFinishFloorTransition();
 }
 
@@ -213,6 +252,12 @@ void UWHRunState_Floor::OnFloorReady(APlayerController* Player, AActor* StartRoo
 
 void UWHRunState_Floor::TryFinishFloorTransition()
 {
+	// 로컬 플레이어(스탠드얼론/리슨)는 SetFloorStartRoom 도중에 바로 응답해서 이미 끝났을 수 있다
+	if (!bAwaitingFloorReady)
+	{
+		return;
+	}
+
 	for (FConstPlayerControllerIterator It = GetGameState()->GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		if (!FloorReadyPlayers.Contains(It->Get()))
@@ -254,6 +299,13 @@ void UWHRunState_Floor::FinishFloorTransition()
 	Progression->OnAllRoomsCleared.AddUObject(this, &UWHRunState_Floor::HandleAllRoomsCleared);
 	Progression->Start(Gen, GS->GetCurrentFloorMode(), Config);
 
+	// 이어 하기(화톳불 체크포인트): 시작 방 대신 화톳불 방에서. 방이 시작되면 바로 Bonfire로 넘어가 이 상태는 끝난다
+	AWHGameMode* GameMode = GS->GetWorld()->GetAuthGameMode<AWHGameMode>();
+	if (GameMode && GameMode->ConsumeResumeAtBonfire() && Progression->StartAtBonfireRoom())
+	{
+		return;
+	}
+
 	if (UWHRoomComponent* StartRoomComponent = StartRoom ? StartRoom->FindComponentByClass<UWHRoomComponent>() : nullptr)
 	{
 		StartRoomComponent->StartRoom();
@@ -265,6 +317,12 @@ void UWHRunState_Floor::FinishFloorTransition()
 	if (StartRoom)
 	{
 		PlayCutsceneForAll(EWHBonfireCutsceneType::PortalExit, Config->PortalExitSequence, GetSpotOrCenter(StartRoom, EWHRoomSpotType::PortalExit));
+	}
+
+	// 솔로 중단 저장: 이어 하면 같은 시드로 이 층을 다시 만들어 시작 방부터
+	if (GameMode)
+	{
+		GameMode->SaveRunCheckpoint(EWHRunCheckpointType::FloorStart);
 	}
 }
 

@@ -2,6 +2,7 @@
 #include "WHGameMode.h"
 #include "Loading/WHLoadingSubsystem.h"
 #include "Session/WHSessionSubsystem.h"
+#include "SaveGame/WHRunSaveSubsystem.h"
 #include "DefaultLevelSequenceInstanceData.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
@@ -265,5 +266,14 @@ void AWHPlayerController::Debug_TravelToRunServer(const FString& URL)
 	if (UWHSessionSubsystem* SessionSubsystem = GetGameInstance()->GetSubsystem<UWHSessionSubsystem>())
 	{
 		SessionSubsystem->TravelToRunServer(URLs);
+	}
+}
+
+void AWHPlayerController::Debug_ResumeRun()
+{
+	UWHRunSaveSubsystem* RunSave = GetGameInstance()->GetSubsystem<UWHRunSaveSubsystem>();
+	if (!RunSave || !RunSave->ResumeSuspendedRun())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHPlayerController] No suspended run to resume"));
 	}
 }

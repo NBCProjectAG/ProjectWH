@@ -71,6 +71,10 @@ public:
 	UFUNCTION(Exec, Category = "WH|Debug")
 	void Debug_TravelToRunServer(const FString& URL);
 
+	/** 테스트용: 솔로 중단 저장을 이어 한다 (허브 비석 UI 전까지). 콘솔: Debug_ResumeRun */
+	UFUNCTION(Exec, Category = "WH|Debug")
+	void Debug_ResumeRun();
+
 	/**
 	 * 화톳불 방 컷신 (UWHRunState_Bonfire가 호출). 이 클라 화면에서만 재생, 서버 진행은 멈추지 않는다.
 	 * 시퀀스는 AWHBonfire의 ReviveSequence/CollapseSequence. 비어 있으면 아무것도 안 한다.

@@ -26,6 +26,7 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UPointLightComponent;
 class UTexture;
 class UWHWeaponVisualDataAsset;
 class UWHHeroData;
@@ -319,6 +320,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Element")
 	TObjectPtr<UNiagaraComponent> AuraComponent;
+
+	/** 캐릭터 보조광. 캐릭터 위에서 캐릭터(조명 채널 2)만 비춰 어두운 곳에서도 형태가 보이게 한다. 세기·거리·색·위치는 BP에서 정한다 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Lighting")
+	TObjectPtr<UPointLightComponent> CharacterFillLight;
 
 	/** PIE 테스트: 이 화면에서만 잔상 속성을 바꾼다 (Debug_GhostElement Cosmic, 빈 값이면 해제) */
 	UFUNCTION(Exec, BlueprintCallable, Category = "WH|Debug")

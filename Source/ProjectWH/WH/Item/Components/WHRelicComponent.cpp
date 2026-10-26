@@ -20,6 +20,7 @@
 #include "WH/Item/Data/WHItemDefinitionDataAsset.h"
 #include "WH/Item/Fragments/Relic/WHItemRelicEffectFragment.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
+#include "WH/Core/SaveGame/WHRunSaveGame.h"
 
 UWHRelicComponent::UWHRelicComponent()
 {
@@ -1001,4 +1002,35 @@ void UWHRelicComponent::OnRep_BonusRelicSlotUnlocked()
 	// 유물 목록과 해금 상태 중 어느 쪽이 먼저 복제되어도
 	// 각각의 알림에서 UI를 다시 갱신합니다.
 	OnRelicsChanged.Broadcast();
+}
+
+void UWHRelicComponent::SaveRunState(FWHRunSavePlayerStruct& OutState) const
+{
+	OutState.Relics = Relics;
+	OutState.bBonusRelicSlotUnlocked = bBonusRelicSlotUnlocked;
+}
+
+void UWHRelicComponent::LoadRunState(const FWHRunSavePlayerStruct& InState)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+
+	bBonusRelicSlotUnlocked = InState.bBonusRelicSlotUnlocked;
+	Relics.Reset();
+	for (const FWHRelicEntry& Saved : InState.Relics)
+	{
+		// 패치로 정의가 사라진 유물은 버린다. 잠긴 칸에 있던 유물은 보관함으로
+		if (!Saved.InstanceId.IsValid() || !IsRelicDefinition(Saved.DefinitionId))
+		{
+			continue;
+		}
+		FWHRelicEntry& Entry = Relics.Add_GetRef(Saved);
+		if (!IsRelicEquipSlotUnlocked(Entry.EquippedSlotIndex))
+		{
+			Entry.EquippedSlotIndex = INDEX_NONE;
+		}
+	}
+	BroadcastRelicsChanged();
 }

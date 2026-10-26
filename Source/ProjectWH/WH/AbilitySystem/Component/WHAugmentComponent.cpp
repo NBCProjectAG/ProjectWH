@@ -8,6 +8,7 @@
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/WHGameState.h"
+#include "WH/Core/SaveGame/WHRunSaveGame.h"
 #include "GameFramework/Pawn.h"
 #include "Net/UnrealNetwork.h"
 #include "WH/AbilitySystem/Ability/WHGameplayAbility.h"
@@ -88,7 +89,8 @@ void UWHAugmentComponent::OnAugmentSelectedMessage(FGameplayTag Channel, const F
 	// otherwise this is a client and the pick has to cross the network via RPC.
 	if (GetOwner() && GetOwner()->HasAuthority())
 	{
-		TryApplyAugmentNode(Message.NodeID);
+		// RPC와 같은 경로 (제시한 카드인지 확인 + 제시 목록 정리)
+		Server_TryApplyAugmentNode_Implementation(Message.NodeID);
 	}
 	else
 	{
@@ -589,4 +591,32 @@ bool UWHAugmentComponent::DevApplyNode(FName NodeID)
 	const bool bApplied = TryApplyAugmentNode(NodeID);
 	bDevApplying = false;
 	return bApplied;
+}
+
+void UWHAugmentComponent::LoadRunState(const FWHRunSavePlayerStruct& InState)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || InState.StartingElement.IsNone())
+	{
+		return;
+	}
+
+	const UEnum* ElementEnum = StaticEnum<EWHElementType>();
+	for (int32 Index = 0; Index < ElementEnum->NumEnums() - 1; ++Index)
+	{
+		const EWHElementType Element = static_cast<EWHElementType>(ElementEnum->GetValueByIndex(Index));
+		if (InState.StartingElement == GetElementName(Element))
+		{
+			Server_SelectStartingElement_Implementation(Element);
+			break;
+		}
+	}
+
+	// 시작 원소 노드는 위에서 이미 적용됐다. 패치로 사라졌거나 고를 수 없게 된 노드는 TryApplyAugmentNode가 거른다
+	for (const FName NodeID : InState.PickedAugments)
+	{
+		if (!HasAppliedNode(NodeID))
+		{
+			TryApplyAugmentNode(NodeID);
+		}
+	}
 }

@@ -11,6 +11,7 @@
 #include "GridInventoryComponent.h"
 #include "GridInventoryItem.h"
 #include "GridInventoryTypes.h"
+#include "WH/Core/SaveGame/WHRunSaveGame.h"
 
 namespace WHItemStatsCreation
 {
@@ -588,4 +589,18 @@ UWHItemInstanceStatsComponent::GetStatDisplay(FGuid InstanceId) const
 	}
 
 	return Result;
+}
+
+void UWHItemInstanceStatsComponent::SaveRunState(FWHRunSavePlayerStruct& OutState) const
+{
+	OutState.ItemStats = Entries;
+}
+
+void UWHItemInstanceStatsComponent::LoadRunState(const FWHRunSavePlayerStruct& InState)
+{
+	for (const FWHItemInstanceStatsStruct& Saved : InState.ItemStats)
+	{
+		// 인벤토리에서 빠진 장비(정의가 사라진 아이템 등)는 RegisterItemStats가 거른다
+		RegisterItemStats(Saved.InstanceId, Saved.Rolls);
+	}
 }

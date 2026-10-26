@@ -13,6 +13,7 @@
 #include "WH/Item/Data/WHItemDefinitionDataAsset.h"
 #include "WH/Item/Fragments/WHItemUseEffectFragment.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
+#include "WH/Core/SaveGame/WHRunSaveGame.h"
 
 UWHQuickSlotComponent::UWHQuickSlotComponent()
 {
@@ -363,5 +364,24 @@ void UWHQuickSlotComponent::HandleInventoryChanged()
 		}
 	}
 
+	OnQuickSlotChanged.Broadcast();
+}
+void UWHQuickSlotComponent::SaveRunState(FWHRunSavePlayerStruct& OutState) const
+{
+	OutState.QuickSlotItemIds = RegisteredItemIds;
+}
+
+void UWHQuickSlotComponent::LoadRunState(const FWHRunSavePlayerStruct& InState)
+{
+	if (!IsLocalOwner())
+	{
+		return;
+	}
+
+	// 초기 등록값과 같이 ID만 넣는다. 사용할 때 실제 보유 스택을 다시 찾는다
+	for (int32 Index = 0; Index < RegisteredItemIds.Num(); ++Index)
+	{
+		RegisteredItemIds[Index] = InState.QuickSlotItemIds.IsValidIndex(Index) ? InState.QuickSlotItemIds[Index] : NAME_None;
+	}
 	OnQuickSlotChanged.Broadcast();
 }
