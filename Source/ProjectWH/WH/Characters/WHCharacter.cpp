@@ -7,6 +7,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -94,6 +95,20 @@ AWHCharacter::AWHCharacter(const FObjectInitializer& ObjectInitializer)
 	AuraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("AuraComponent"));
 	AuraComponent->SetupAttachment(RootComponent);
 	AuraComponent->bAutoActivate = false;
+
+	// 보조광은 조명 채널 2만 비추고, 캐릭터 메시·무기만 채널 2를 같이 받는다 (바닥·벽은 안 밝힌다)
+	CharacterFillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CharacterFillLight"));
+	CharacterFillLight->SetupAttachment(RootComponent);
+	CharacterFillLight->SetCastShadows(false);
+	CharacterFillLight->SetLightingChannels(false, false, true);
+	GetMesh()->LightingChannels.bChannel2 = true;
+	WeaponMeshComponent->LightingChannels.bChannel2 = true;
+
+	// 캐릭터 픽셀 표시 (스텐실 1). 카메라 후처리가 이 영역만 불빛 색 물듦을 줄인다
+	GetMesh()->SetRenderCustomDepth(true);
+	GetMesh()->SetCustomDepthStencilValue(1);
+	WeaponMeshComponent->SetRenderCustomDepth(true);
+	WeaponMeshComponent->SetCustomDepthStencilValue(1);
 
 	// Ability System Setup
 	AbilitySystemComponent = CreateDefaultSubobject<UWHAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
