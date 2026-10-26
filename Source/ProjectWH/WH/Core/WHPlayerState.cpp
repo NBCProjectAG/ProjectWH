@@ -340,6 +340,7 @@ void AWHPlayerState::SaveRunState(FWHRunSavePlayerStruct& OutState) const
 	OutState.StartingElement = StartingElement;
 	OutState.PickedAugments = PickedAugmentHistory;
 	OutState.Gold = Gold;
+	FillRunResult(OutState.Record);
 
 	if (const AWHCharacter* Character = GetPawn<AWHCharacter>())
 	{
@@ -397,13 +398,33 @@ void AWHPlayerState::LoadRunState(const FWHRunSavePlayerStruct& InState)
 	}
 
 	AWHCharacter* Character = GetPawn<AWHCharacter>();
+	if (UWHAugmentComponent* Augments = Character ? Character->FindComponentByClass<UWHAugmentComponent>() : nullptr)
+	{
+		Augments->LoadRunState(InState);
+	}
+
+	// 한 판 기록은 증강을 다시 건 뒤에 덮는다 (다시 걸면서 고른 증강 수가 한 번 더 세지므로)
+	const FWHPlayerRunResultStruct& Record = InState.Record;
+	for (int32 Index = 0; Index < FMath::Min(Record.Stats.Num(), RunStats.Num()); ++Index)
+	{
+		RunStats[Index] = Record.Stats[Index];
+	}
+	ChosenAugments = Record.ChosenAugments;
+	AcquiredItems.Reset();
+	for (const FWHItemCountStruct& Item : Record.AcquiredItems)
+	{
+		AcquiredItems.Add(Item.ItemId, Item.Count);
+	}
+	MonsterKills.Reset();
+	for (const FWHTagCountStruct& Kill : Record.MonsterKills)
+	{
+		MonsterKills.Add(Kill.Tag, Kill.Count);
+	}
+	DeathCauses = Record.DeathCauses;
+
 	if (!Character)
 	{
 		return;
-	}
-	if (UWHAugmentComponent* Augments = Character->FindComponentByClass<UWHAugmentComponent>())
-	{
-		Augments->LoadRunState(InState);
 	}
 
 	// 아이템·유물·증강이 다 걸려 최대값이 정해진 뒤에 현재 값 (최대값을 넘으면 잘린다)

@@ -71,6 +71,7 @@ void AWHGameState::SaveRunState(UWHRunSaveGame& SaveGame) const
 	SaveGame.bCustomSeed = bCustomSeed;
 	SaveGame.Floor = CurrentFloor;
 	SaveGame.ContentIndices = FloorStartContentIndices;
+	RunRecordComponent->SaveRunState(SaveGame);
 }
 
 void AWHGameState::LoadRunState(const UWHRunSaveGame& SaveGame)
@@ -84,6 +85,7 @@ void AWHGameState::LoadRunState(const UWHRunSaveGame& SaveGame)
 	bCustomSeed = SaveGame.bCustomSeed;
 	CurrentFloor = FMath::Max(SaveGame.Floor - 1, 0);
 	ContentIndices = SaveGame.ContentIndices;
+	RunRecordComponent->LoadRunState(SaveGame);
 	UE_LOG(LogTemp, Log, TEXT("[WHGameState] Resuming run seed %d at floor %d"), RunSeed, SaveGame.Floor);
 }
 

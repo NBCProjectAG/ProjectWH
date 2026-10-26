@@ -6,6 +6,7 @@
 #include "GridInventoryTypes.h"
 #include "WH/Item/Types/WHItemStatTypes.h"
 #include "WH/Item/Components/WHRelicComponent.h"
+#include "WH/Record/WHRecordTypes.h"
 #include "WHRunSaveGame.generated.h"
 
 /** 어느 체크포인트에서 저장했는지. 이어 하면 이 지점부터 다시 시작한다 */
@@ -62,6 +63,10 @@ struct PROJECTWH_API FWHRunSavePlayerStruct
 	/** 퀵슬롯 칸별 아이템 (빈 칸 = None) */
 	UPROPERTY()
 	TArray<FName> QuickSlotItemIds;
+
+	/** 한 판 기록 (통계, 획득 아이템, 고른 증강, 처치, 사망 원인). 이어 하면 이어서 세고, 포기하면 이걸로 "이탈" 판을 남긴다 */
+	UPROPERTY()
+	FWHPlayerRunResultStruct Record;
 };
 
 /**
@@ -100,6 +105,10 @@ public:
 	/** 그 층을 생성하기 직전의 콘텐츠 순번 (상자/상인 내용이 같게 나오도록) */
 	UPROPERTY()
 	TMap<FName, int32> ContentIndices;
+
+	/** 지나온 층 미니맵 (결과 화면/시드 이력) */
+	UPROPERTY()
+	TArray<FWHFloorMapStruct> FloorMaps;
 
 	UPROPERTY()
 	FWHRunSavePlayerStruct Player;

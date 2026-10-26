@@ -2,6 +2,7 @@
 #include "WH/Core/WHGameState.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/WHPlayerController.h"
+#include "WH/Core/SaveGame/WHRunSaveGame.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/PCG/WHFloorModeData.h"
@@ -155,11 +156,13 @@ void UWHRunRecordComponent::HandleFloorAdvanced()
 
 	for (APlayerState* Player : GS->PlayerArray)
 	{
-		if (AWHPlayerState* PS = Cast<AWHPlayerState>(Player))
+		AWHPlayerState* PS = Cast<AWHPlayerState>(Player);
+		if (PS && !bResumingFloor)
 		{
 			PS->AddStat(EWHStatType::FloorsReached);
 		}
 	}
+	bResumingFloor = false;
 	FloorModes.Add(GS->GetCurrentFloor(), GS->GetCurrentFloorMode() ? GS->GetCurrentFloorMode()->GetFName() : NAME_None);
 
 	// 층이 바뀌면 이전 층 방은 사라진다
@@ -274,4 +277,23 @@ void UWHRunRecordComponent::FinishRun(EWHRunOutcomeType Outcome)
 
 	UE_LOG(LogTemp, Log, TEXT("[WHRunRecord] Run finished: %s, floor %d, %d players, %d floor maps"),
 		*UEnum::GetValueAsString(Result.Outcome), Result.FloorReached, Players.Num(), FloorMaps.Num());
+}
+
+void UWHRunRecordComponent::SaveRunState(UWHRunSaveGame& SaveGame) const
+{
+	UpdatePlaySeconds();
+	SaveGame.FloorMaps = FloorMaps;
+}
+
+void UWHRunRecordComponent::LoadRunState(const UWHRunSaveGame& SaveGame)
+{
+	FloorMaps = SaveGame.FloorMaps;
+	StartPartySize = 1;
+
+	// 저장 때까지 흐른 탐험 시간만큼 앞당겨 시작한 것으로 친다 (저장 뒤 끄기 전까지는 체크포인트라 버려진다)
+	const TArray<int64>& Stats = SaveGame.Player.Record.Stats;
+	const int32 PlaySecondsIndex = static_cast<int32>(EWHStatType::PlaySeconds);
+	const int64 PlaySeconds = Stats.IsValidIndex(PlaySecondsIndex) ? Stats[PlaySecondsIndex] : 0;
+	RunStartSeconds = GetWorld()->GetTimeSeconds() - static_cast<double>(PlaySeconds);
+	bResumingFloor = true;
 }

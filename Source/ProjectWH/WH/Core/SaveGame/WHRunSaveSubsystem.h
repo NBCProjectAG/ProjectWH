@@ -32,6 +32,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|RunSave")
 	bool ResumeSuspendedRun();
 
+	/** 이어 하지 않고 버린다: 저장된 한 판 기록을 "이탈"로 남기고 저장을 지운다 */
+	UFUNCTION(BlueprintCallable, Category = "WH|RunSave")
+	void AbandonSuspendedRun();
+
 private:
 	static const FString SaveSlotName;
 	static constexpr int32 UserIndex = 0;

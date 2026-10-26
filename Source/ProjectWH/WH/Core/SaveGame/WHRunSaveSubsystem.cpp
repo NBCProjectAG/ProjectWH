@@ -1,6 +1,7 @@
 #include "WHRunSaveSubsystem.h"
 #include "WHRunSaveGame.h"
 #include "WH/Core/Loading/WHLoadingSubsystem.h"
+#include "WH/Record/WHRecordSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 
 const FString UWHRunSaveSubsystem::SaveSlotName = TEXT("WHRunSuspend");
@@ -59,4 +60,29 @@ bool UWHRunSaveSubsystem::ResumeSuspendedRun()
 	UE_LOG(LogTemp, Log, TEXT("[WHRunSave] Resuming floor %d: %s"), SaveGame->Floor, *URL);
 	Loading->ClientTravel(URL, true);
 	return true;
+}
+
+void UWHRunSaveSubsystem::AbandonSuspendedRun()
+{
+	const UWHRunSaveGame* SaveGame = LoadSuspendedRun();
+	if (!SaveGame)
+	{
+		return;
+	}
+
+	// 런이 끝날 때(UWHRunRecordComponent::FinishRun) 만드는 결과와 같은 모양으로
+	FWHRunResultStruct Result;
+	Result.FloorReached = SaveGame->Floor;
+	Result.Seed = SaveGame->RunSeed;
+	Result.bCustomSeed = SaveGame->bCustomSeed;
+	Result.PartySize = 1;
+	Result.Party.Add(SaveGame->Player.Record);
+	Result.FloorMaps = SaveGame->FloorMaps;
+	if (UWHRecordSubsystem* Records = GetGameInstance()->GetSubsystem<UWHRecordSubsystem>())
+	{
+		Records->RecordAbandonedRun(Result);
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[WHRunSave] Abandoned suspended run (floor %d)"), SaveGame->Floor);
+	DeleteSuspendedRun();
 }
