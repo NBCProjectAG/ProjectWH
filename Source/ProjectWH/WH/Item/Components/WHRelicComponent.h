@@ -14,6 +14,7 @@ class UAbilitySystemComponent;
 class UWHItemRelicEffectFragment;
 class UWHRelicRuntimeComponent;
 struct FWHRunPlayerMessageStruct;
+struct FWHRunSavePlayerStruct;
 
 	// 유물 한 개의 런타임 상태.
 	// RemainingActivations가 -1이면 발동 횟수 제한이 없음.
@@ -144,6 +145,10 @@ public:
 		// 횟수 제한형 유물은 남은 횟수를 1 감소, 0이 될 시 유물을 제거.
 	UFUNCTION(	BlueprintCallable,	BlueprintAuthorityOnly,	Category = "WH|Relic")
 	bool RecordSuccessfulActivation(FGuid InstanceId);
+
+	// 서버: 런 중단 저장. 불러오면 보유 유물과 보너스칸을 통째로 바꾸고 효과를 다시 건다.
+	void SaveRunState(FWHRunSavePlayerStruct& OutState) const;
+	void LoadRunState(const FWHRunSavePlayerStruct& InState);
 	
 protected:
 	virtual void BeginPlay() override;

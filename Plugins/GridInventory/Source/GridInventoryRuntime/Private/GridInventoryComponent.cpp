@@ -450,6 +450,59 @@ void UGridInventoryComponent::ClearInventory()
     CommitChange();
 }
 
+TArray<FGridInventorySavedSlot> UGridInventoryComponent::ExportSlots() const
+{
+    TArray<FGridInventorySavedSlot> SavedSlots;
+    for (const FGridInventorySlot& Slot : SlotList.Slots)
+    {
+        if (!Slot.Item) continue;
+        FGridInventorySavedSlot& Saved = SavedSlots.AddDefaulted_GetRef();
+        Saved.InstanceId = Slot.InstanceId;
+        Saved.DefinitionId = Slot.Item->GetDefinitionId();
+        Saved.Quantity = Slot.Item->GetQuantity();
+        Saved.TopLeft = Slot.TopLeft;
+        Saved.bRotated = Slot.bRotated;
+        Saved.bDetached = Slot.bDetached;
+        Saved.EquippedSlot = Slot.EquippedSlot;
+    }
+    return SavedSlots;
+}
+
+void UGridInventoryComponent::ImportSlots(const TArray<FGridInventorySavedSlot>& SavedSlots)
+{
+    if (!HasServerAuthority()) return;
+    for (int32 Index = SlotList.Slots.Num() - 1; Index >= 0; --Index) EraseSlot(Index);
+    for (const FGridInventorySavedSlot& Saved : SavedSlots)
+    {
+        FGridItemDefinition Def;
+        if (!Saved.InstanceId.IsValid() || Saved.Quantity <= 0 || !ResolveDefinition(Saved.DefinitionId, Def)
+            || !IsValidGrid(Def.Size) || Def.MaxStackSize <= 0 || FindIndex(Saved.InstanceId) != INDEX_NONE)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[GridInventory] Dropped saved item %s (%s)"), *Saved.DefinitionId.ToString(), *Saved.InstanceId.ToString());
+            continue;
+        }
+        const bool bRotated = Saved.bRotated && Def.bCanRotate;
+        const FIntPoint OccupiedSize = bRotated ? FIntPoint(Def.Size.Y, Def.Size.X) : Def.Size;
+        const bool bEquipped = Saved.EquippedSlot != EGridEquipmentSlot::None;
+        const bool bPlaceable = bEquipped
+            ? Saved.EquippedSlot == Def.EquipmentType && IsEquipmentSlotEnabled(Saved.EquippedSlot) && !GetEquippedItem(Saved.EquippedSlot).IsValid()
+            : Saved.bDetached || IsRoomAvailable(Saved.TopLeft, OccupiedSize);
+        if (!bPlaceable)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[GridInventory] Saved item %s no longer fits"), *Saved.DefinitionId.ToString());
+            continue;
+        }
+        FGridInventorySlot& Slot = CreateSlot(Saved.DefinitionId, FMath::Min(Saved.Quantity, Def.MaxStackSize), Def.MaxStackSize,
+            Def.Size, Def.bCanRotate, Saved.TopLeft, bRotated);
+        Slot.InstanceId = Saved.InstanceId;
+        Slot.EquipmentType = Def.EquipmentType;
+        Slot.bDetached = bEquipped || Saved.bDetached;
+        Slot.EquippedSlot = Saved.EquippedSlot;
+        SlotList.MarkItemDirty(Slot);
+    }
+    CommitChange();
+}
+
 FGuid UGridInventoryComponent::GetEquippedItem(EGridEquipmentSlot EquipmentSlot) const
 {
     if (EquipmentSlot == EGridEquipmentSlot::None) return FGuid();

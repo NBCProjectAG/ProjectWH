@@ -9,6 +9,12 @@
 #include "WH/Record/WHRecordTypes.h"
 #include "WH/Record/WHRecordSubsystem.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Core/SaveGame/WHRunSaveGame.h"
+#include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "WH/AbilitySystem/Component/WHAugmentComponent.h"
+#include "WH/Item/Components/WHItemInstanceStatsComponent.h"
+#include "WH/Item/Components/WHQuickSlotComponent.h"
+#include "AbilitySystemComponent.h"
 
 AWHPlayerState::AWHPlayerState()
 {
@@ -326,4 +332,85 @@ void AWHPlayerState::Client_NotifyInventoryFull_Implementation(FName ItemId)
 	FWHInventoryFullMessageStruct Message;
 	Message.ItemId = ItemId;
 	WHMessageTags::Broadcast(this, WHMessageTags::Inventory_Full, Message);
+}
+
+void AWHPlayerState::SaveRunState(FWHRunSavePlayerStruct& OutState) const
+{
+	OutState.HeroId = HeroId;
+	OutState.StartingElement = StartingElement;
+	OutState.PickedAugments = PickedAugmentHistory;
+	OutState.Gold = Gold;
+
+	if (const AWHCharacter* Character = GetPawn<AWHCharacter>())
+	{
+		const UAbilitySystemComponent* ASC = Character->GetAbilitySystemComponent();
+		OutState.Health = ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute());
+		OutState.Mana = ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetManaAttribute());
+	}
+
+	if (const UGridInventoryComponent* Inventory = FindComponentByClass<UGridInventoryComponent>())
+	{
+		OutState.InventorySlots = Inventory->ExportSlots();
+	}
+	if (const UWHItemInstanceStatsComponent* ItemStats = FindComponentByClass<UWHItemInstanceStatsComponent>())
+	{
+		ItemStats->SaveRunState(OutState);
+	}
+	if (const UWHRelicComponent* Relics = FindComponentByClass<UWHRelicComponent>())
+	{
+		Relics->SaveRunState(OutState);
+	}
+	const APlayerController* PC = GetPlayerController();
+	if (const UWHQuickSlotComponent* QuickSlots = PC ? PC->FindComponentByClass<UWHQuickSlotComponent>() : nullptr)
+	{
+		QuickSlots->SaveRunState(OutState);
+	}
+}
+
+void AWHPlayerState::LoadRunState(const FWHRunSavePlayerStruct& InState)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	Gold = InState.Gold;
+	BroadcastGoldChanged();
+
+	// 인벤토리를 먼저: 장비 능력치·퀵슬롯이 InstanceId/아이템으로 거기에 붙는다
+	if (UGridInventoryComponent* Inventory = FindComponentByClass<UGridInventoryComponent>())
+	{
+		Inventory->ImportSlots(InState.InventorySlots);
+	}
+	if (UWHItemInstanceStatsComponent* ItemStats = FindComponentByClass<UWHItemInstanceStatsComponent>())
+	{
+		ItemStats->LoadRunState(InState);
+	}
+	if (UWHRelicComponent* Relics = FindComponentByClass<UWHRelicComponent>())
+	{
+		Relics->LoadRunState(InState);
+	}
+	const APlayerController* PC = GetPlayerController();
+	if (UWHQuickSlotComponent* QuickSlots = PC ? PC->FindComponentByClass<UWHQuickSlotComponent>() : nullptr)
+	{
+		QuickSlots->LoadRunState(InState);
+	}
+
+	AWHCharacter* Character = GetPawn<AWHCharacter>();
+	if (!Character)
+	{
+		return;
+	}
+	if (UWHAugmentComponent* Augments = Character->FindComponentByClass<UWHAugmentComponent>())
+	{
+		Augments->LoadRunState(InState);
+	}
+
+	// 아이템·유물·증강이 다 걸려 최대값이 정해진 뒤에 현재 값 (최대값을 넘으면 잘린다)
+	UAbilitySystemComponent* ASC = Character->GetAbilitySystemComponent();
+	if (InState.Health > 0.f)
+	{
+		ASC->SetNumericAttributeBase(UWHCharacterAttributeSet::GetHealthAttribute(), InState.Health);
+	}
+	ASC->SetNumericAttributeBase(UWHCharacterAttributeSet::GetManaAttribute(), InState.Mana);
 }

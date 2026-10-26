@@ -13,6 +13,7 @@ class UDataTable;
 class UGameplayEffect;
 class UWHGameplayAbility;
 struct FStreamableHandle;
+struct FWHRunSavePlayerStruct;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnAugmentOfferReceived, const TArray<FName>&, CandidateNodeIDs);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnElementSelectionPrompted);
@@ -151,6 +152,12 @@ public:
 	/** 서버, 개발 도구 전용: 원소 선택 + 노드 적용. 판 기록에 남기지 않는다 */
 	void DevSelectElement(EWHElementType Element);
 	bool DevApplyNode(FName NodeID);
+
+	/**
+	 * 서버: 런 중단 저장 불러오기. 원소를 고른 뒤 저장된 순서대로 노드를 다시 적용한다.
+	 * 저장할 값(원소, 적용 순서)은 PlayerState에 있어 저장은 AWHPlayerState가 하고, 다시 적용하면서 PlayerState 이력도 다시 쌓인다.
+	 */
+	void LoadRunState(const FWHRunSavePlayerStruct& InState);
 
 protected:
 	/** Table of FWHAugmentNodeRow entries (RowName = NodeID) this character can select from. */

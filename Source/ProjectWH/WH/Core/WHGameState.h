@@ -8,6 +8,7 @@
 class UWHRunStateManagerComponent;
 class UWHRunRecordComponent;
 class UWHFloorModeData;
+class UWHRunSaveGame;
 
 UCLASS()
 class PROJECTWH_API AWHGameState : public AGameState
@@ -61,6 +62,12 @@ public:
 	/** 서버: 시드로 내용을 정하는 콘텐츠(상자/상인)가 스폰 순서대로 받아 가는 순번. 같은 시드면 같은 액터가 같은 순번. */
 	int32 ClaimContentIndex(FName ContentType);
 
+	/** 서버: 중단 저장에 시드/층/콘텐츠 순번을 담는다 (층 시작 체크포인트) */
+	void SaveRunState(UWHRunSaveGame& SaveGame) const;
+
+	/** 서버: 이어 하기. 저장된 층 직전으로 되돌려 두면 다음 Floor 진입이 같은 시드로 그 층을 다시 만든다 */
+	void LoadRunState(const UWHRunSaveGame& SaveGame);
+
 protected:
 	virtual void PostInitializeComponents() override;
 
@@ -84,4 +91,7 @@ private:
 	bool bCustomSeed = false;
 
 	TMap<FName, int32> ContentIndices;
+
+	/** 지금 층을 생성하기 직전의 ContentIndices (저장용) */
+	TMap<FName, int32> FloorStartContentIndices;
 };

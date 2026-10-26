@@ -8,6 +8,7 @@
 #include "WHItemInstanceStatsComponent.generated.h"
 
 class UGridInventoryComponent;
+struct FWHRunSavePlayerStruct;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHItemStatsChangedDelegate);
 
@@ -72,6 +73,10 @@ public:
 	// 값을 생성하거나 변경하지 않습니다.
 	UFUNCTION(BlueprintPure, Category = "WH|Item Stats")
 	TArray<FWHItemStatDisplayStruct> GetStatDisplay(FGuid InstanceId) const;
+
+	// 서버: 런 중단 저장. 불러오기는 인벤토리를 먼저 되살린 뒤에 (같은 InstanceId에 다시 붙는다).
+	void SaveRunState(FWHRunSavePlayerStruct& OutState) const;
+	void LoadRunState(const FWHRunSavePlayerStruct& InState);
 
 protected:
 	virtual void BeginPlay() override;
