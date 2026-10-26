@@ -61,6 +61,10 @@ struct PROJECTWH_API FWHChapterConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
 	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
 
+	/** 이 장의 조명 환경 (스카이라이트·노출 BP). 층을 만들 때 서버가 스폰하고, 장이 바뀌면 교체한다 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Lighting")
+	TSubclassOf<AActor> LightingEnvironmentClass;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes")
 	TArray<FWHFloorModeEntry> NormalFloorRooms;
 

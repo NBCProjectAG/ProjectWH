@@ -50,6 +50,40 @@ namespace
 		const TArray<UWHRoomSpotComponent*> Spots = UWHRoomSpotComponent::FindSpots(Room, Type);
 		return Spots.Num() > 0 ? Spots[0]->GetComponentTransform() : GetRoomCenter(Room);
 	}
+
+	/** 이번 장의 조명 환경만 남긴다. 다른 장의 환경은 지우고, 없으면 스폰한다 */
+	void ApplyChapterLighting(UWorld* World, const UWHDungeonConfigData& Config, const FWHChapterConfig* Chapter)
+	{
+		TSet<UClass*> EnvironmentClasses;
+		for (const FWHChapterConfig& Each : Config.Chapters)
+		{
+			if (Each.LightingEnvironmentClass)
+			{
+				EnvironmentClasses.Add(Each.LightingEnvironmentClass);
+			}
+		}
+
+		UClass* Wanted = Chapter ? Chapter->LightingEnvironmentClass.Get() : nullptr;
+		bool bHasWanted = false;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!EnvironmentClasses.Contains(It->GetClass()))
+			{
+				continue;
+			}
+			if (!bHasWanted && It->GetClass() == Wanted)
+			{
+				bHasWanted = true;
+				continue;
+			}
+			It->Destroy();
+		}
+
+		if (Wanted && !bHasWanted)
+		{
+			World->SpawnActor<AActor>(Wanted);
+		}
+	}
 }
 
 void UWHRunState_Floor::OnEnterState(AWHGameState* InGameState)
@@ -160,6 +194,7 @@ void UWHRunState_Floor::GenerateFloor()
 	const int32 FloorsPerChapter = GameMode ? GameMode->GetFloorsPerChapter() : 3;
 	const FWHChapterConfig* Chapter = Config->GetChapterForFloor(GS->GetCurrentFloor(), FloorsPerChapter);
 	const FWHFloorModeEntry* Entry = Config->GetEntryForFloor(GS->GetCurrentFloor(), FloorsPerChapter, SelectedEntryIndex);
+	ApplyChapterLighting(GS->GetWorld(), *Config, Chapter);
 	Gen->GenerateWithLayout(Config->MakeLayout(GS->GetCurrentFloorMode(), Chapter, Entry), DungeonSeed);
 }
 
