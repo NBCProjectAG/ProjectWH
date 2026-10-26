@@ -37,6 +37,10 @@ protected:
 	UPROPERTY(Config, EditDefaultsOnly, Category = "WH|Lobby")
 	TArray<FString> RunServerAddresses;
 
+	/** 혼자 출발하면 런 서버 대신 이 맵을 이 머신에서 연다 (솔로 런, ?Solo). DefaultGame.ini SoloRunMap= */
+	UPROPERTY(Config, EditDefaultsOnly, Category = "WH|Lobby")
+	TSoftObjectPtr<UWorld> SoloRunMap;
+
 	/** 원격 클라이언트에 이동 RPC가 전달될 시간을 벌기 위해 호스트는 이만큼 늦게 떠난다 (호스트가 떠나면 리슨서버가 닫힘) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Lobby")
 	float HostTravelDelaySeconds = 1.0f;
