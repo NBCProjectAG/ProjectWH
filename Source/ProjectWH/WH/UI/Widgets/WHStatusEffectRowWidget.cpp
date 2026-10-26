@@ -8,6 +8,7 @@
 #include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/GameStateBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -81,6 +82,10 @@ UWHStatusEffectRowWidget::FWHStatusIconSlotStruct UWHStatusEffectRowWidget::Make
 
 	IconSlot.Count = WidgetTree->ConstructWidget<UTextBlock>();
 	FSlateFontInfo Font = IconSlot.Count->GetFont();
+	if (const UFont* CountFont = Style.CountFont.LoadSynchronous())
+	{
+		Font.FontObject = CountFont;
+	}
 	Font.Size = Style.CountFontSize;
 	Font.TypefaceFontName = TEXT("Bold");
 	Font.OutlineSettings.OutlineSize = Style.CountOutlineSize;
