@@ -6,6 +6,7 @@
 #include "WHUISettings.generated.h"
 
 class UInputAction;
+class UFont;
 class UMaterialInterface;
 class UTexture2D;
 class UUserWidget;
@@ -161,6 +162,10 @@ struct FWHStatusIconSettingsStruct
 	/** 버프/디버프 구분 테두리 두께 */
 	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "0.0"))
 	float FrameThickness = 1.5f;
+
+	/** 스택 숫자 글꼴 (굵기는 Bold로 쓴다). 비워 두면 엔진 기본 글꼴 */
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	TSoftObjectPtr<UFont> CountFont;
 
 	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "1"))
 	int32 CountFontSize = 10;

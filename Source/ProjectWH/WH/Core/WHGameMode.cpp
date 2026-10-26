@@ -47,13 +47,19 @@ UWHRunStateBase* AWHGameMode::GetCurrentRunState() const
 	return Manager ? Manager->GetCurrentStateInstance() : nullptr;
 }
 
+void AWHGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	bSoloRun = GetNetMode() == NM_Standalone && UGameplayStatics::HasOption(Options, TEXT("Solo"));
+}
+
 void AWHGameMode::StartPlay()
 {
 	Super::StartPlay();
 
-	// Hub 등 로컬 레벨도 이 GameMode를 쓰므로, 런은 데디서버에서만 시작한다.
+	// Hub 등 로컬 레벨도 이 GameMode를 쓰므로, 런은 데디서버나 솔로 런(?Solo)에서만 시작한다.
 	// (에디터 PIE "Play As Client"도 데디서버로 뜨므로 그대로 테스트 가능)
-	if (bStartRunFlow && GetNetMode() == NM_DedicatedServer)
+	if (bStartRunFlow && (GetNetMode() == NM_DedicatedServer || bSoloRun))
 	{
 		ChangeRunPhase(UWHRunState_Staging::StaticClass());
 	}

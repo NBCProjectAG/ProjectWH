@@ -219,6 +219,12 @@ void UWHRunState_Floor::HandleDungeonGenerated(bool bSuccess)
 	// 위치 보정을 버리고, 남의 캐릭터가 계속 떨어지는 것으로 보인다.
 	bAwaitingFloorReady = true;
 	FloorReadyPlayers.Reset();
+
+	// 한 명이 느리거나 끊겨도 나머지가 암전 속에 갇히지 않게.
+	// 로컬 플레이어(스탠드얼론/리슨)는 아래 SetFloorStartRoom 안에서 바로 응답해 끝내므로, 그 전에 걸어야 끝날 때 같이 풀린다.
+	constexpr float FloorReadyTimeoutSeconds = 5.0f;
+	GS->GetWorldTimerManager().SetTimer(TransitionTimerHandle, this, &UWHRunState_Floor::FinishFloorTransition, FloorReadyTimeoutSeconds, false);
+
 	for (FConstPlayerControllerIterator It = GS->GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		if (AWHPlayerController* PC = Cast<AWHPlayerController>(It->Get()))
@@ -226,10 +232,6 @@ void UWHRunState_Floor::HandleDungeonGenerated(bool bSuccess)
 			PC->SetFloorStartRoom(StartRoom);
 		}
 	}
-
-	// 한 명이 느리거나 끊겨도 나머지가 암전 속에 갇히지 않게
-	constexpr float FloorReadyTimeoutSeconds = 5.0f;
-	GS->GetWorldTimerManager().SetTimer(TransitionTimerHandle, this, &UWHRunState_Floor::FinishFloorTransition, FloorReadyTimeoutSeconds, false);
 	TryFinishFloorTransition();
 }
 
@@ -248,6 +250,12 @@ void UWHRunState_Floor::OnFloorReady(APlayerController* Player, AActor* StartRoo
 
 void UWHRunState_Floor::TryFinishFloorTransition()
 {
+	// 로컬 플레이어(스탠드얼론/리슨)는 SetFloorStartRoom 도중에 바로 응답해서 이미 끝났을 수 있다
+	if (!bAwaitingFloorReady)
+	{
+		return;
+	}
+
 	for (FConstPlayerControllerIterator It = GetGameState()->GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		if (!FloorReadyPlayers.Contains(It->Get()))

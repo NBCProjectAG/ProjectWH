@@ -75,7 +75,10 @@ public:
 	/** 관전 중인 플레이어의 카메라를 다음 살아있는 팀원으로 넘긴다 (AWHPlayerController::Server_SpectateNextTarget). 살아있으면 무시. */
 	void CycleSpectateTarget(APlayerController* Spectator);
 
-	/** 데디서버(런 서버)면 런 FSM을 Staging부터 시작 */
+	/** 솔로 런인지 (?Solo, AWHLobbyGameMode가 혼자 출발할 때 붙인다) */
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+
+	/** 데디서버(런 서버)나 솔로 런(로컬)이면 런 FSM을 Staging부터 시작 */
 	virtual void StartPlay() override;
 
 	/** 데디서버: 다른 파티(로비가 붙인 ?Party=)가 이 서버를 쓰고 있으면 "Run.Busy"로 거절. 로비 쪽이 다음 서버로 간다 */
@@ -157,6 +160,9 @@ private:
 
 	/** 지금 보고 있는(블렌드 중이면 가고 있는) 대상 */
 	static AActor* GetSpectateTarget(const APlayerController* Spectator);
+
+	/** 솔로 런: 데디서버 없이 이 머신에서 혼자 (허브 등 같은 GameMode를 쓰는 로컬 레벨과 구분) */
+	bool bSoloRun = false;
 
 	/** 로비가 ClientTravel URL에 붙여 보낸 ?PartySize=N. 없으면(에디터 직접 실행 등) 현재 접속 인원 기준. */
 	int32 ExpectedPartySize = 0;

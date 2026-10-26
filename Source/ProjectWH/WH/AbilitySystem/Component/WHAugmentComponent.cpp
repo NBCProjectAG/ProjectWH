@@ -88,7 +88,8 @@ void UWHAugmentComponent::OnAugmentSelectedMessage(FGameplayTag Channel, const F
 	// otherwise this is a client and the pick has to cross the network via RPC.
 	if (GetOwner() && GetOwner()->HasAuthority())
 	{
-		TryApplyAugmentNode(Message.NodeID);
+		// RPC와 같은 경로 (제시한 카드인지 확인 + 제시 목록 정리)
+		Server_TryApplyAugmentNode_Implementation(Message.NodeID);
 	}
 	else
 	{
