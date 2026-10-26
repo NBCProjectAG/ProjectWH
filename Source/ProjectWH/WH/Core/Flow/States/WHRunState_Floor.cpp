@@ -299,6 +299,13 @@ void UWHRunState_Floor::FinishFloorTransition()
 	Progression->OnAllRoomsCleared.AddUObject(this, &UWHRunState_Floor::HandleAllRoomsCleared);
 	Progression->Start(Gen, GS->GetCurrentFloorMode(), Config);
 
+	// 이어 하기(화톳불 체크포인트): 시작 방 대신 화톳불 방에서. 방이 시작되면 바로 Bonfire로 넘어가 이 상태는 끝난다
+	AWHGameMode* GameMode = GS->GetWorld()->GetAuthGameMode<AWHGameMode>();
+	if (GameMode && GameMode->ConsumeResumeAtBonfire() && Progression->StartAtBonfireRoom())
+	{
+		return;
+	}
+
 	if (UWHRoomComponent* StartRoomComponent = StartRoom ? StartRoom->FindComponentByClass<UWHRoomComponent>() : nullptr)
 	{
 		StartRoomComponent->StartRoom();
@@ -313,7 +320,7 @@ void UWHRunState_Floor::FinishFloorTransition()
 	}
 
 	// 솔로 중단 저장: 이어 하면 같은 시드로 이 층을 다시 만들어 시작 방부터
-	if (AWHGameMode* GameMode = GS->GetWorld()->GetAuthGameMode<AWHGameMode>())
+	if (GameMode)
 	{
 		GameMode->SaveRunCheckpoint(EWHRunCheckpointType::FloorStart);
 	}

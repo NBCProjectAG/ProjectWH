@@ -32,7 +32,7 @@ void UWHRunSaveSubsystem::SaveSuspendedRun(UWHRunSaveGame* SaveGame)
 {
 	if (SaveGame && UGameplayStatics::SaveGameToSlot(SaveGame, SaveSlotName, UserIndex))
 	{
-		UE_LOG(LogTemp, Log, TEXT("[WHRunSave] Saved floor %d checkpoint"), SaveGame->Floor);
+		UE_LOG(LogTemp, Log, TEXT("[WHRunSave] Saved floor %d %s checkpoint"), SaveGame->Floor, *UEnum::GetValueAsString(SaveGame->Checkpoint));
 	}
 }
 

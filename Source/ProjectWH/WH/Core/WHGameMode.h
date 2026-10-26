@@ -83,6 +83,9 @@ public:
 	/** 솔로 런: 런이 끝났으니(클리어/전멸) 중단 저장을 지운다 */
 	void ClearRunCheckpoint();
 
+	/** 이어 하기가 화톳불 체크포인트면 첫 층 생성 때 한 번만 true (UWHRunState_Floor가 시작 방 대신 화톳불 방에서 시작) */
+	bool ConsumeResumeAtBonfire();
+
 	/** 솔로 런인지 (?Solo, AWHLobbyGameMode가 혼자 출발할 때 붙인다) */
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 
@@ -181,6 +184,8 @@ private:
 	/** 이어 하기(?Resume)로 열린 솔로 런의 저장. 플레이어 상태를 넣고 나면 비운다 (그 전엔 체크포인트 저장을 막는다) */
 	UPROPERTY(Transient)
 	TObjectPtr<UWHRunSaveGame> ResumeSave;
+
+	bool bResumeAtBonfire = false;
 
 	/** 이어 하기: 폰과 컴포넌트가 준비된 플레이어에 저장된 상태를 넣고 ResumeSave를 비운다 */
 	void RestoreResumedPlayer(AController* NewPlayer);

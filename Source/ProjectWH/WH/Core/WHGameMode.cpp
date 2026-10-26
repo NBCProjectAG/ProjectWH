@@ -57,6 +57,7 @@ void AWHGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	if (bSoloRun && UGameplayStatics::HasOption(Options, TEXT("Resume")))
 	{
 		ResumeSave = GetGameInstance()->GetSubsystem<UWHRunSaveSubsystem>()->LoadSuspendedRun();
+		bResumeAtBonfire = ResumeSave && ResumeSave->Checkpoint == EWHRunCheckpointType::Bonfire;
 		if (!ResumeSave)
 		{
 			UE_LOG(LogGameMode, Warning, TEXT("[WHGameMode] ?Resume without a suspended run. Starting a new run."));
@@ -441,6 +442,13 @@ void AWHGameMode::SaveRunCheckpoint(EWHRunCheckpointType Checkpoint)
 	WHGameState->SaveRunState(*SaveGame);
 	WHPS->SaveRunState(SaveGame->Player);
 	GetGameInstance()->GetSubsystem<UWHRunSaveSubsystem>()->SaveSuspendedRun(SaveGame);
+}
+
+bool AWHGameMode::ConsumeResumeAtBonfire()
+{
+	const bool bResult = bResumeAtBonfire;
+	bResumeAtBonfire = false;
+	return bResult;
 }
 
 void AWHGameMode::ClearRunCheckpoint()
