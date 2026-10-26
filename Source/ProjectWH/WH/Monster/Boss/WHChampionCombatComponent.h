@@ -6,16 +6,19 @@
 #include "WHChampionCombatComponent.generated.h"
 
 class UGameplayAbility;
+class UGameplayEffect;
 class UAbilitySystemComponent;
 class AWHChampionArena;
 class UAnimSequence;
 class UAnimMontage;
 
-// 이번 돌진이 끝난 이유. 피해를 줬는지가 아니라 실제 종료 원인으로 후속 동작을 선택
+// 이번 돌진의 종료 결과로 후속 동작 선택. 적중 없이 시간이 끝나면 발구르기 생략
 UENUM(BlueprintType)
 enum class EWHChampionChargeResult : uint8
 {
-    None, TimedOut, SolidWall, BrokenWall, Interrupted
+    None, TimedOut, SolidWall, BrokenWall, Interrupted,
+    // 기존 결과 값은 유지. 회피 무적으로 지나간 경우도 빗나감으로 처리
+    Missed
 };
 
 // 늦게 화면에 들어온 클라이언트도 입장 연출의 현재 시점부터 재생하도록 상태 전달
@@ -27,6 +30,8 @@ struct FWHChampionEntranceState
     UPROPERTY() double StartedAt = 0.;
 };
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHChampionPhaseTwoEvent);
+
 // 챔피언의 돌진, 후속 공격, 간보기 설정을 모아 둔 컴포넌트
 // 챔피언 블루프린트에 추가한 뒤 기본값에서 거리와 시간, 사용할 능력을 지정
 // 행동 판단은 챔피언 전용 컨트롤러와 전투 태스크에서 처리하므로 이것만 붙여서는 공격하지 않음
@@ -37,6 +42,135 @@ class PROJECTWH_API UWHChampionCombatComponent : public UActorComponent
 	GENERATED_BODY()
 public:
 	UWHChampionCombatComponent();
+
+    // 체력 비율이 이 값 이하가 되면 2페이즈 예약. 현재 공격 연계와 기상이 끝난 뒤 대포효 시작
+    // 0.5는 최대 체력의 50%. 체력이 회복돼도 이미 예약한 전환은 유지
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2", meta=(ClampMin="0.01", ClampMax="1"))
+    float PhaseTwoHealthRatio = .5f;
+    // 기존 포효·발구르기와 분리한 전환용 몽타주. 비어 있으면 전환을 시작하지 않음
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2")
+    TSoftObjectPtr<UAnimMontage> PhaseTwoRoarMontage;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2", meta=(ClampMin="0.1"))
+    float PhaseTwoRoarPlayRate = 1.f;
+    // 전진 접근 속도 배율. 1.5면 기존보다 50% 빠름. 좌우 간보기와 돌진 기술 속도는 별도
+    // 현재 이동 속도 능력치에도 같은 배율을 적용하므로 감속 효과는 유지
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2", meta=(ClampMin="1"))
+    float PhaseTwoApproachSpeedMultiplier = 1.5f;
+    UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Replicated, Category="Monster|Boss|Phase2")
+    bool bPhaseTwo = false;
+    // 맵 기믹은 추후 여기에 연결. 서버에서 대포효 시작 / 정상 완료 시 한 번씩 알림
+    UPROPERTY(BlueprintAssignable, Category="Monster|Boss|Phase2")
+    FWHChampionPhaseTwoEvent OnPhaseTwoRoarStarted;
+    UPROPERTY(BlueprintAssignable, Category="Monster|Boss|Phase2")
+    FWHChampionPhaseTwoEvent OnPhaseTwoStarted;
+    void UpdatePhaseTwoRequest();
+    bool IsPhaseTwoPending() const { return bPhaseTwoPending && !bPhaseTwo; }
+    void CompletePhaseTwo();
+    FGameplayAbilitySpecHandle GetPhaseTwoHandle(UAbilitySystemComponent* ASC);
+
+
+    // 2페이즈 공중 내려찍기. 상승 중 대상 위치를 따라가고 최고점에서 착지 지점을 고정
+    // 착지 한 번에만 피해를 적용하며, 끝나면 돌진으로 연계. 일반 몬스터에는 사용하지 않음
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam")
+    bool bEnableJumpSlam = true;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam")
+    TSoftObjectPtr<UAnimMontage> JumpSlamMontage;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam")
+    TSoftClassPtr<UGameplayEffect> JumpSlamDamageEffect;
+    // 경고 원과 착지 피해가 공유하는 반경. 300이면 반경 3m, 직경 6m
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="1", Units="cm"))
+    float JumpSlamRadius = 300.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0"))
+    float JumpSlamDamageMultiplier = 1.5f;
+    // 캡슐의 실제 도약 높이. 포즈에 남아 있는 무릎 접기는 별도로 유지
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="1", Units="cm"))
+    float JumpSlamHeight = 300.f;
+    // 아래 시각은 몽타주 원본 초 기준. 재생 속도를 바꾸면 이동과 피해 시각도 같이 조절
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0"))
+    float JumpSlamTakeoffTime = .5f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0"))
+    float JumpSlamApexTime = 1.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0"))
+    float JumpSlamLandingTime = 1.55f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0.1"))
+    float JumpSlamPlayRate = 1.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0", Units="s"))
+    float JumpSlamCooldown = 12.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0", Units="cm"))
+    float JumpSlamMinDistance = 350.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="1", Units="cm"))
+    float JumpSlamMaxDistance = 2500.f;
+    // 중간 거리에서의 공중 시간 기준. 최소~중간~최대 거리 사이를 연속 보간
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="1", Units="cm"))
+    float JumpSlamReferenceDistance = 1500.f;
+    // 준비와 회복을 제외한 공중 시간. 발동 시 거리로 한 번 결정해서 비행 중 속도가 튀지 않게 함
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0.1", Units="s"))
+    float JumpSlamNearFlightTime = .85f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0.1", Units="s"))
+    float JumpSlamReferenceFlightTime = 1.05f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0.1", Units="s"))
+    float JumpSlamFarFlightTime = 1.575f;
+    // 돌진과 공중 내려찍기가 모두 가능할 때 내려찍기를 고를 확률
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0", ClampMax="1"))
+    float JumpSlamSelectionChance = .5f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam")
+    bool bJumpSlamFollowWithCharge = true;
+    FGameplayAbilitySpecHandle GetJumpSlamHandle(UAbilitySystemComponent* ASC);
+    // 피해 없는 착지 충격파. 경고 원 없이 착지 순간 바깥으로 퍼지며 한 번만 비틀거리게 함
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0", Units="cm"))
+    float JumpShockwaveRadius = 900.f;
+    // 중심에서 최대 반경까지 퍼지는 실제 시간
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0.05", Units="s"))
+    float JumpShockwaveTravelTime = .35f;
+    // 기존 경직 효과에 전달할 지속시간. 충격파는 체력을 깎지 않음
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0", Units="s"))
+    float JumpShockwaveStaggerTime = .65f;
+    double NextJumpSlamTime = 0.;
+
+    // 검→발차기→돌진 연계. GA 근접 패턴의 SwordKickCharge 항목에서 선택 확률 조절
+    // 끄면 해당 연계를 선택하지 않으며 기존 근접 공격과 단독 돌진은 그대로 사용
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|PushKick")
+    bool bEnablePushKickCombo = true;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|PushKick")
+    TSubclassOf<UGameplayAbility> PushKickAbilityClass;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|PushKick")
+    TSoftObjectPtr<UAnimMontage> PushKickMontage;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|PushKick", meta=(ClampMin="0.1"))
+    float PushKickPlayRate = 1.15f;
+    // 검 공격 종료 시 이 거리 밖으로 빠졌으면 발차기 연계 중단. 실제 타격은 발 상자와의 접촉으로 판정
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|PushKick", meta=(ClampMin="0", Units="cm"))
+    float PushKickMaxDistance = 230.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|PushKick")
+    FName PushKickBone = TEXT("ankle_r");
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|PushKick")
+    FVector PushKickOffset = FVector::ZeroVector;
+    // 반쪽 크기. 회피 가능한 발 주변 범위만 잡고 몸통 전체를 감싸지 않음
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|PushKick")
+    FVector PushKickExtent = FVector(25.f, 22.f, 25.f);
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|PushKick")
+    bool bDrawPushKickHitbox = false;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|PushKick")
+    TSoftClassPtr<UGameplayEffect> PushKickDamageEffect;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|PushKick", meta=(ClampMin="0"))
+    float PushKickDamageMultiplier = 1.f;
+    // 도착 거리는 ApproachMinDistance를 공유. 이 값은 그 거리까지 밀려나는 속도만 조절
+    // 회피 무적이면 피해와 밀어내기 모두 제외. 장애물은 관통하지 않음
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|PushKick", meta=(ClampMin="0", Units="cm/s"))
+    float PushKickSpeed = 850.f;
+    // 이전 Launch 방식의 호환용 값. 현재 지면 밀어내기에는 사용하지 않음
+    UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="지면 밀어내기로 교체되어 사용하지 않음"))
+    float PushKickLift = 150.f;
+    FGameplayAbilitySpecHandle GetPushKickHandle(UAbilitySystemComponent* ASC);
+    // 이번 돌진 발동에서만 소비하는 서버 예약. 실패해도 태스크에서 즉시 해제
+    bool bKickChargeRequested = false;
+    // 점프 후속 돌진만 준비 완료 후 피격 해제·회피 여유를 기다림. 발차기 연계와 구분
+    bool bJumpChargeRequested = false;
+    double JumpLandedAt = 0.;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0", Units="s"))
+    float JumpFollowupPrepareDelay = .25f;
+    // 충격파 피격 상태가 끝난 후 실제 돌진 출발까지 남기는 회피 여유
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam", meta=(ClampMin="0", Units="s"))
+    float JumpFollowupDodgeGrace = .25f;
 
     // 맵에 배치한 보스방 상자 지정. 지정하지 않으면 전투를 시작하지 않음
     // 블루프린트 기본값이 아니라 맵에 배치한 챔피언의 컴포넌트에서 선택
@@ -176,6 +310,7 @@ public:
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
+    bool bPhaseTwoPending = false;
     UPROPERTY(ReplicatedUsing=OnRep_EntranceState)
     FWHChampionEntranceState EntranceState;
     UPROPERTY(Transient)

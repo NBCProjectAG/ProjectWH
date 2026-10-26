@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "CoreMinimal.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
 #include "WHChampionMeleeAbility.generated.h"
@@ -24,8 +24,35 @@ public:
     UFUNCTION()
     void ApplySwordHit(const FHitResult& Hit);
 
+    // 일반 근접 공격이 정상 종료된 직후에만 행동 트리에서 호출
+    // 사거리·측후방 각도·전용 쿨타임을 만족하면 다음 발동을 빠른 단타로 예약
+    bool RequestQuickTurnFollowup(AWHMonsterCharacterBase* Monster, AActor* Target);
+    // 발동 실패 시 예약이 다음 일반 공격까지 남지 않도록 반드시 해제
+    bool ShouldFollowWithKick() const { return bKickComboActive; }
+    void ClearQuickTurnRequest() { bQuickTurnRequested = false; }
+
+
 protected:
-    // 이 이름의 패턴만 연격 사이에 방향 보정. 단타는 기존처럼 방향 고정
+    // 빠른 단타 이름. 이 패턴만 준비 구간에 방향을 맞추고 베기 시작부터 고정
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Attack|QuickTurn")
+    FName QuickTurnPattern = TEXT("QuickTurnStrike");
+    // 몽타주 시간 기준. 판정 시작보다 앞에 두어 검을 내릴 때는 더 이상 추적하지 않음
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Attack|QuickTurn", meta=(ClampMin="0.0", Units="s"))
+    float QuickTurnEndTime = .6f;
+    // 실제 시간 1초에 회전할 각도. 순간 회전 대신 준비 자세 안에서 빠르게 방향 전환
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Attack|QuickTurn", meta=(ClampMin="0.0"))
+    float QuickTurnSpeed = 540.f;
+    // 빠른 단타 시작부터 다음 사용까지의 시간. 무작위 선택과 즉시 연계가 같은 쿨타임을 공유
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Attack|QuickTurn", meta=(ClampMin="0.0", Units="s"))
+    float QuickTurnCooldown = 3.f;
+    // 공격 종료 시 중심 사이 거리. 패턴의 Start Distance보다 멀면 발동하지 않음
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Attack|QuickTurn", meta=(ClampMin="0.0", Units="cm"))
+    float QuickTurnFollowupDistance = 120.f;
+    // 정면을 0도로 보고 이 각도 밖의 옆·뒤만 대응. 기본은 좌우 60도 밖
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Attack|QuickTurn", meta=(ClampMin="0.0", ClampMax="180.0", Units="deg"))
+    float QuickTurnFollowupAngle = 60.f;
+
+    // 이 이름의 패턴은 연격 사이에 방향 보정. 빠른 단타는 위 QuickTurn 설정 사용
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Attack|ComboTracking")
     FName ComboTrackingPattern = TEXT("SwingAndSlam");
 
@@ -54,7 +81,21 @@ private:
     TWeakObjectPtr<AActor> ComboTarget;
     TWeakObjectPtr<UAnimMontage> ComboMontage;
     float ComboStartYaw = 0.f;
+    // 이번 공격에서 사용할 구간과 속도. 기존 연격 설정과 빠른 단타 설정을 분리
+    float ActiveTrackingStart = 0.f;
+    float ActiveTrackingEnd = 0.f;
+    float ActiveTrackingAngle = 0.f;
+    float ActiveTrackingSpeed = 0.f;
+    // 이번 검 공격이 발차기 연계용 패턴인지 종료 뒤 태스크에 전달
+    bool bKickComboActive = false;
+    bool bQuickTurnActive = false;
+    bool bQuickTurnRequested = false;
+    // 능력 인스턴스별로 보관하므로 보스끼리 쿨타임이 섞이지 않음
+    double NextQuickTurnTime = 0.;
     double LastComboTrackingTime = 0.0;
+    // 검의 타격이 끝난 블렌드 아웃에서 유효한 근거리 대상에게만 발차기를 연결
+    // Idle까지 전부 돌아온 뒤 다시 준비하는 공백을 줄임
+    UFUNCTION() void BlendIntoKick();
     UFUNCTION() void FinishSwordAttack();
     UFUNCTION() void CancelSwordAttack();
     TWeakObjectPtr<UWHMonsterWeaponHitbox> SwordHitbox;

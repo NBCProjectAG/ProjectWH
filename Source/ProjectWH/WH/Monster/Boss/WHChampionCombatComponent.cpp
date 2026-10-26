@@ -1,4 +1,9 @@
-#include "WHChampionCombatComponent.h"
+﻿#include "WHChampionCombatComponent.h"
+#include "WHChampionKickAbility.h"
+#include "WHChampionJumpSlamAbility.h"
+#include "WHChampionPhaseTwoAbility.h"
+#include "AbilitySystemGlobals.h"
+#include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
 #include "Animation/AnimInstance.h"
@@ -13,6 +18,12 @@ UWHChampionCombatComponent::UWHChampionCombatComponent()
 {
 	// 설정만 보관하고 행동 판단은 전투 태스크에서 처리
     PrimaryComponentTick.bCanEverTick = false;
+    PhaseTwoRoarMontage = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Phase2/AM_Champion_GrandRoar.AM_Champion_GrandRoar")));
+    JumpSlamMontage = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Phase2/AM_Champion_JumpSlam.AM_Champion_JumpSlam")));
+    JumpSlamDamageEffect = TSoftClassPtr<UGameplayEffect>(FSoftObjectPath(TEXT("/Game/WH/AbilitySystem/GE_WHBasicDamage.GE_WHBasicDamage_C")));
+    PushKickAbilityClass = UWHChampionKickAbility::StaticClass();
+    PushKickMontage = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Melee/AM_Champion_PushKick.AM_Champion_PushKick")));
+    PushKickDamageEffect = TSoftClassPtr<UGameplayEffect>(FSoftObjectPath(TEXT("/Game/WH/AbilitySystem/GE_WHBasicDamage.GE_WHBasicDamage_C")));
     SetIsReplicatedByDefault(true);
     ChargeStompAnimation = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Charge/AS_Champion_Stomp.AS_Champion_Stomp")));
     ChargeWallFallAnimation = TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Charge/AS_Champion_ChargeWallImpact.AS_Champion_ChargeWallImpact")));
@@ -53,6 +64,7 @@ void UWHChampionCombatComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProp
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(UWHChampionCombatComponent, EntranceState);
+    DOREPLIFETIME(UWHChampionCombatComponent, bPhaseTwo);
 }
 
 void UWHChampionCombatComponent::BeginEntrance()
@@ -97,4 +109,37 @@ void UWHChampionCombatComponent::OnRep_EntranceState()
     if (Position >= Animation->GetPlayLength()) return;
     EntranceMontage = Anim->PlaySlotAnimationAsDynamicMontage(Animation, EntranceSlot, .2f, .2f,
         FMath::Max(.1f, EntrancePlayRate), 1, -1.f, Position);
+}
+
+FGameplayAbilitySpecHandle UWHChampionCombatComponent::GetPushKickHandle(UAbilitySystemComponent* ASC)
+{
+    return bEnablePushKickCombo ? GetOrGrant(ASC, PushKickAbilityClass) : FGameplayAbilitySpecHandle();
+}
+
+void UWHChampionCombatComponent::UpdatePhaseTwoRequest()
+{
+    if (!GetOwner()->HasAuthority() || bPhaseTwo) return;
+    const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+    if (!ASC) return;
+    const float Health = ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute());
+    const float MaxHealth = ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
+    if (Health > 0.f && MaxHealth > 0.f && Health <= MaxHealth * FMath::Clamp(PhaseTwoHealthRatio, .01f, 1.f))
+        bPhaseTwoPending = true;
+}
+FGameplayAbilitySpecHandle UWHChampionCombatComponent::GetPhaseTwoHandle(UAbilitySystemComponent* ASC)
+{
+    return GetOrGrant(ASC, UWHChampionPhaseTwoAbility::StaticClass());
+}
+void UWHChampionCombatComponent::CompletePhaseTwo()
+{
+    if (!GetOwner()->HasAuthority() || bPhaseTwo) return;
+    bPhaseTwo = true;
+    bPhaseTwoPending = false;
+    GetOwner()->ForceNetUpdate();
+    OnPhaseTwoStarted.Broadcast();
+}
+
+FGameplayAbilitySpecHandle UWHChampionCombatComponent::GetJumpSlamHandle(UAbilitySystemComponent* ASC)
+{
+    return bEnableJumpSlam && bPhaseTwo ? GetOrGrant(ASC, UWHChampionJumpSlamAbility::StaticClass()) : FGameplayAbilitySpecHandle();
 }

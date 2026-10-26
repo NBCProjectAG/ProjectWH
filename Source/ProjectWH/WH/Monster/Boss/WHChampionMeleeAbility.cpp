@@ -1,4 +1,5 @@
-#include "WHChampionMeleeAbility.h"
+﻿#include "WHChampionMeleeAbility.h"
+#include "WHChampionCombatComponent.h"
 #include "WH/Monster/Hitbox/WHMonsterWeaponHitbox.h"
 #include "Engine/World.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
@@ -17,6 +18,10 @@
 void UWHChampionMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
     const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
+    // 예약은 이번 발동에서만 소비. 실패나 취소 뒤에 일반 공격까지 바꾸지 않음
+    bKickComboActive = false;
+    const bool bForceQuickTurn = bQuickTurnRequested;
+    bQuickTurnRequested = false;
     // 부모의 전방 구체 타격 이벤트는 등록하지 않고 검 판정으로만 공격
     UGameplayAbility::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
     auto* Monster = ActorInfo ? Cast<AWHMonsterCharacterBase>(ActorInfo->AvatarActor.Get()) : nullptr;
@@ -32,8 +37,15 @@ void UWHChampionMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
     const float Distance = FVector::Dist2D(Monster->GetActorLocation(), Target->GetActorLocation());
     TArray<const FWHMonsterMeleePattern*> Candidates;
     float Total = 0.f;
+    const auto* Combat = Monster->FindComponentByClass<UWHChampionCombatComponent>();
+    const bool bCanKickCombo = Combat && Combat->bEnablePushKickCombo && Combat->PushKickAbilityClass
+        && Combat->ApproachAbilityClass && GetWorld()->GetTimeSeconds() >= Combat->NextApproachTime;
     for (const auto& Pattern : AttackPatterns)
-        if (Pattern.Montage && Pattern.SelectionWeight > 0.f && Distance <= Pattern.StartDistance)
+        if (Pattern.Montage && Pattern.SelectionWeight > 0.f && Distance <= Pattern.StartDistance
+            // 방향전환 단타는 일반 근접 종료 후 측후방 대응으로 예약된 경우에만 선택
+            && (bForceQuickTurn ? Pattern.PatternName == QuickTurnPattern : Pattern.PatternName != QuickTurnPattern)
+            && (Pattern.PatternName != TEXT("SwordKickCharge") || bCanKickCombo)
+            && (Pattern.PatternName != QuickTurnPattern || GetWorld()->GetTimeSeconds() >= NextQuickTurnTime))
         {
             Candidates.Add(&Pattern);
             Total += Pattern.SelectionWeight;
@@ -50,6 +62,9 @@ void UWHChampionMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
         Roll -= Pattern->SelectionWeight;
         if (Roll < 0.f) { Selected = Pattern; break; }
     }
+    // 방향 전환 단타도 가까이 남아 있는 상대에게 발차기 후속타 가능
+    // 돌진 쿨타임이 남았으면 기존 단타 종료/간보기 흐름 유지
+    bKickComboActive = bCanKickCombo && (Selected->PatternName == TEXT("SwordKickCharge") || Selected->PatternName == QuickTurnPattern);
     Attacker = Monster;
     SwordHitbox = Hitbox;
     Hitbox->OnWeaponContact.AddUniqueDynamic(this, &ThisClass::ApplySwordHit);
@@ -66,17 +81,28 @@ void UWHChampionMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
     Movement->bUseControllerDesiredRotation = false;
     Movement->bOrientRotationToMovement = false;
     // 공격 시작 시 바라보기. 실제 베기는 고정하고, 연격 준비 구간에서만 아래 타이머로 보정
-    Monster->SetActorRotation(FRotator(0.f, (Target->GetActorLocation() - Monster->GetActorLocation()).Rotation().Yaw, 0.f));
+    const bool bQuickTurn = Selected->PatternName == QuickTurnPattern;
+    if (bQuickTurn)
+        NextQuickTurnTime = GetWorld()->GetTimeSeconds() + FMath::Max(0.f, QuickTurnCooldown);
+    // 빠른 단타는 현재 방향에서 출발. 준비 중에만 회전해서 시작 순간의 방향 튐 방지
+    if (!bQuickTurn)
+        Monster->SetActorRotation(FRotator(0.f, (Target->GetActorLocation() - Monster->GetActorLocation()).Rotation().Yaw, 0.f));
     auto* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, TEXT("ChampionMelee"), Selected->Montage,
         FMath::Max(.1f, Selected->PlayRate), NAME_None, true);
     if (!Task) { CancelSwordAttack(); return; }
     Task->OnCompleted.AddDynamic(this, &ThisClass::FinishSwordAttack);
+    Task->OnBlendOut.AddDynamic(this, &ThisClass::BlendIntoKick);
     Task->OnInterrupted.AddDynamic(this, &ThisClass::CancelSwordAttack);
     Task->OnCancelled.AddDynamic(this, &ThisClass::CancelSwordAttack);
     UE_LOG(LogTemp, Log, TEXT("[ChampionMelee] Pattern=%s Montage=%s"), *Selected->PatternName.ToString(), *GetNameSafe(Selected->Montage.Get()));
     Task->ReadyForActivation();
-    if (IsActive() && Selected->PatternName == ComboTrackingPattern
-        && ComboTrackingEndTime > ComboTrackingStartTime && ComboTrackingMaxAngle > 0.f && ComboTrackingTurnSpeed > 0.f)
+    bQuickTurnActive = bQuickTurn;
+    ActiveTrackingStart = bQuickTurn ? 0.f : ComboTrackingStartTime;
+    ActiveTrackingEnd = bQuickTurn ? QuickTurnEndTime : ComboTrackingEndTime;
+    ActiveTrackingAngle = bQuickTurn ? 180.f : ComboTrackingMaxAngle;
+    ActiveTrackingSpeed = bQuickTurn ? QuickTurnSpeed : ComboTrackingTurnSpeed;
+    if (IsActive() && (bQuickTurn || Selected->PatternName == ComboTrackingPattern)
+        && ActiveTrackingEnd > ActiveTrackingStart && ActiveTrackingAngle > 0.f && ActiveTrackingSpeed > 0.f)
     {
         ComboTarget = Target;
         ComboMontage = Selected->Montage;
@@ -134,6 +160,51 @@ void UWHChampionMeleeAbility::EndAbility(const FGameplayAbilitySpecHandle Handle
     UGameplayAbility::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
+bool UWHChampionMeleeAbility::RequestQuickTurnFollowup(AWHMonsterCharacterBase* Monster, AActor* Target)
+{
+    bQuickTurnRequested = false;
+    // 빠른 단타 뒤에는 재연계하지 않고 간보기. 취소된 공격은 행동 트리에서 이 함수를 호출하지 않음
+    if (IsActive() || bQuickTurnActive || bKickComboActive || !IsValid(Monster) || !Monster->HasAuthority() || Monster->IsDead()
+        || !IsValid(Target) || !GetWorld() || GetWorld()->GetTimeSeconds() < NextQuickTurnTime) return false;
+    auto* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
+    if (!TargetASC || TargetASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) return false;
+    const FVector Direction = Target->GetActorLocation() - Monster->GetActorLocation();
+    if (Direction.SizeSquared2D() <= KINDA_SMALL_NUMBER
+        || Direction.Size2D() > FMath::Max(0.f, QuickTurnFollowupDistance)) return false;
+    const float Angle = FMath::Abs(FMath::FindDeltaAngleDegrees(Monster->GetActorRotation().Yaw, Direction.Rotation().Yaw));
+    if (Angle <= FMath::Clamp(QuickTurnFollowupAngle, 0.f, 180.f)) return false;
+    // 공용 근접 거리 검사가 높이와 벽 차단도 확인. 다른 패턴의 긴 사거리로 단타를 허용하지 않음
+    for (const auto& Pattern : AttackPatterns)
+    {
+        if (Pattern.PatternName == QuickTurnPattern && Pattern.Montage && Pattern.SelectionWeight > 0.f
+            && Direction.Size2D() <= FMath::Max(0.f, Pattern.StartDistance)
+            && CanStartMeleeAttack(Monster, Target))
+        {
+            bQuickTurnRequested = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+void UWHChampionMeleeAbility::BlendIntoKick()
+{
+    if (!IsActive() || !bKickComboActive) return;
+    auto* Monster = Cast<AWHMonsterCharacterBase>(Attacker.Get());
+    auto* Settings = Monster ? Monster->FindComponentByClass<UWHChampionCombatComponent>() : nullptr;
+    auto* AI = Monster ? Cast<AAIController>(Monster->GetController()) : nullptr;
+    auto* Target = AI && AI->GetBlackboardComponent() ? Cast<AActor>(AI->GetBlackboardComponent()->GetValueAsObject(TEXT("TargetActor"))) : nullptr;
+    if (!Settings || !IsValid(Target)) { bKickComboActive = false; return; }
+    const FVector ToTarget = Target->GetActorLocation() - Monster->GetActorLocation();
+    // 공격 뒤 멀리 빠지거나 등 뒤로 회피한 상대를 억지로 따라 차지 않음
+    if (ToTarget.Size2D() > Settings->PushKickMaxDistance || FMath::Abs(ToTarget.Z) > 100.f
+        || FMath::Abs(FMath::FindDeltaAngleDegrees(Monster->GetActorRotation().Yaw, ToTarget.Rotation().Yaw)) > 45.f
+        || !AI->LineOfSightTo(Target)) { bKickComboActive = false; return; }
+    // 검 판정이 아직 열려 있으면 종료 시점까지 기다려 타격 구간을 자르지 않음
+    if (SwordHitbox.IsValid() && SwordHitbox->IsHitWindowOpen()) return;
+    FinishSwordAttack();
+}
+
 void UWHChampionMeleeAbility::FinishSwordAttack()
 {
     if (IsActive()) EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
@@ -170,8 +241,10 @@ void UWHChampionMeleeAbility::UpdateComboTracking()
     const float DeltaTime = FMath::Clamp(static_cast<float>(Now - LastComboTrackingTime), 0.f, .1f);
     LastComboTrackingTime = Now;
     const float Position = Anim->Montage_GetPosition(Montage);
-    if (Position >= ComboTrackingEndTime) { StopComboTracking(); return; }
-    if (Position < ComboTrackingStartTime || !SwordHitbox.IsValid() || SwordHitbox->IsHitWindowOpen()) return;
+    // 단타는 타격 노티파이가 앞당겨져도 판정이 열린 순간부터 방향 고정
+    if (Position >= ActiveTrackingEnd || (bQuickTurnActive && SwordHitbox.IsValid() && SwordHitbox->IsHitWindowOpen()))
+    { StopComboTracking(); return; }
+    if (Position < ActiveTrackingStart || !SwordHitbox.IsValid() || SwordHitbox->IsHitWindowOpen()) return;
     auto* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
     if (TargetASC && TargetASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"))))
     {
@@ -185,7 +258,7 @@ void UWHChampionMeleeAbility::UpdateComboTracking()
     const FVector Direction = Target->GetActorLocation() - Monster->GetActorLocation();
     if (Direction.SizeSquared2D() <= KINDA_SMALL_NUMBER) return;
     const float Yaw = CalculateTrackingYaw(ComboStartYaw, Monster->GetActorRotation().Yaw,
-        Direction.Rotation().Yaw, ComboTrackingMaxAngle, ComboTrackingTurnSpeed * DeltaTime);
+        Direction.Rotation().Yaw, ActiveTrackingAngle, ActiveTrackingSpeed * DeltaTime);
     Monster->SetActorRotation(FRotator(0.f, Yaw, 0.f));
 }
 

@@ -50,6 +50,15 @@ void UWHChampionChargeAbility::ActivateAbility(const FGameplayAbilitySpecHandle 
     Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
     Monster = ActorInfo ? Cast<AWHMonsterCharacterBase>(ActorInfo->AvatarActor.Get()) : nullptr;
     auto* M = Monster.Get();
+    auto* KickSettings = M ? M->FindComponentByClass<UWHChampionCombatComponent>() : nullptr;
+    const bool bFromKick = KickSettings && KickSettings->bKickChargeRequested;
+    bJumpFollowup = KickSettings && KickSettings->bJumpChargeRequested;
+    bHoldingJumpPreparation = false; JumpTargetFreeSince = -1.;
+    JumpLaunchNotBefore = bJumpFollowup ? KickSettings->JumpLandedAt
+        + FMath::Max(0.f,KickSettings->JumpShockwaveTravelTime)
+        + FMath::Max(0.f,KickSettings->JumpShockwaveStaggerTime)
+        + FMath::Max(0.f,KickSettings->JumpFollowupDodgeGrace) : 0.;
+    if (KickSettings) KickSettings->bKickChargeRequested = false;
     auto* AI = M ? Cast<AAIController>(M->GetController()) : nullptr;
     Target = AI && AI->GetBlackboardComponent() ? Cast<AActor>(AI->GetBlackboardComponent()->GetValueAsObject(TEXT("TargetActor"))) : nullptr;
     if (!M || !M->HasAuthority() || M->IsDead() || !Target.IsValid() || !M->GetMesh()->GetAnimInstance()
@@ -71,14 +80,15 @@ void UWHChampionChargeAbility::ActivateAbility(const FGameplayAbilitySpecHandle 
     M->bUseControllerRotationYaw = false;
     Movement->bUseControllerDesiredRotation = false;
     Movement->bOrientRotationToMovement = false;
-    Stage = EStage::Roar;
+    Stage = bFromKick ? EStage::Prepare : EStage::Roar;
     StompTransitionAt = StompImpactAt = 0.;
     ChargeHitActors.Reset();
+    bChargeHitPlayer = false;
     if (auto* Settings = M->FindComponentByClass<UWHChampionCombatComponent>())
         Settings->LastChargeResult = EWHChampionChargeResult::None;
     LastUpdateAt = GetWorld()->GetTimeSeconds();
     GetWorld()->GetTimerManager().SetTimer(UpdateTimer, this, &ThisClass::UpdateCharge, .016f, true);
-    if (!PlayStage(RoarMontage.Get())) CancelCharge();
+    if (!PlayStage(bFromKick ? StartMontage.Get() : RoarMontage.Get())) CancelCharge();
 }
 
 bool UWHChampionChargeAbility::PlayStage(UAnimMontage* Montage, float Rate)
@@ -128,7 +138,17 @@ void UWHChampionChargeAbility::OnStageFinished()
         Stage = EStage::Prepare;
         if (!PlayStage(StartMontage.Get())) CancelCharge();
     }
-    else if (Stage == EStage::Prepare) StartCharge();
+    else if (Stage == EStage::Prepare)
+    {
+        if (bJumpFollowup && !CanLaunchJumpFollowup())
+        {
+            // 준비가 끝났어도 곧바로 달려들지 않음. 완성된 돌진 자세를 유지하며 해제 시점을 기다림
+            bHoldingJumpPreparation = true;
+            if (!PlayStage(LoopMontage.Get())) { CancelCharge(); return; }
+            GetAbilitySystemComponentFromActorInfo()->CurrentMontageSetPlayRate(0.f);
+        }
+        else StartCharge();
+    }
     else if (Stage == EStage::Charge) FinishChargeMovement();
     else if (Stage == EStage::Recover)
     {
@@ -151,6 +171,7 @@ void UWHChampionChargeAbility::StartCharge()
         CancelCharge();
         return;
     }
+    bHoldingJumpPreparation = false;
     Stage = EStage::Charge;
     bChargeDirectionLocked = false;
     if (!PlayStage(LoopMontage.Get(), ChargePlayRate)) { CancelCharge(); return; }
@@ -207,6 +228,11 @@ void UWHChampionChargeAbility::UpdateCharge()
             Settings->NextApproachTime += FMath::Max(0., Now - LastUpdateAt);
     LastUpdateAt = Now;
     auto* Settings = M->FindComponentByClass<UWHChampionCombatComponent>();
+    if (Stage == EStage::Prepare && bJumpFollowup)
+    {
+        const bool bCanLaunch = CanLaunchJumpFollowup();
+        if (bHoldingJumpPreparation && bCanLaunch) { StartCharge(); return; }
+    }
     // 회복의 끝까지 기다리지 않고 제동 자세에서 발을 드는 동작으로 바로 연결
     if (Stage == EStage::Recover && StompTransitionAt > 0. && Now >= StompTransitionAt)
         StartStomp();
@@ -242,7 +268,23 @@ void UWHChampionChargeAbility::UpdateCharge()
     if (Stage == EStage::Roar || Stage == EStage::Prepare || bBlendIntoStomp)
     {
         const float Wanted = (Target->GetActorLocation() - M->GetActorLocation()).Rotation().Yaw;
-        const float Yaw = FMath::FixedTurn(M->GetActorRotation().Yaw, Wanted, FMath::Max(0.f, PreparationTurnSpeed) * Dt);
+        float TurnSpeed = FMath::Max(0.f, PreparationTurnSpeed);
+        if (Stage == EStage::Prepare && ActiveMontage && !bHoldingJumpPreparation)
+        {
+            // 슬램·발차기 연계는 포효 없이 짧은 준비만 재생하므로 기존 90도/초로는 뒤쪽 상대를 못 봄
+            // 블렌드 아웃 전에 남은 각도를 소화하도록 회전 속도를 보정. 순간 회전은 하지 않음
+            if (const auto* Anim = M->GetMesh()->GetAnimInstance())
+            {
+                const float Rate = FMath::Max(.1f, FMath::Abs(Anim->Montage_GetPlayRate(ActiveMontage)));
+                const float BlendTrigger = ActiveMontage->BlendOutTriggerTime >= 0.f
+                    ? ActiveMontage->BlendOutTriggerTime : ActiveMontage->BlendOut.GetBlendTime();
+                const float Remaining = FMath::Max(.016f,
+                    (ActiveMontage->GetPlayLength() - Anim->Montage_GetPosition(ActiveMontage) - BlendTrigger) / Rate - .05f);
+                const float Angle = FMath::Abs(FMath::FindDeltaAngleDegrees(M->GetActorRotation().Yaw, Wanted));
+                TurnSpeed = FMath::Max(TurnSpeed, FMath::Min(540.f, Angle / Remaining));
+            }
+        }
+        const float Yaw = FMath::FixedTurn(M->GetActorRotation().Yaw, Wanted, TurnSpeed * Dt);
         M->SetActorRotation(FRotator(0.f, Yaw, 0.f));
     }
     else if (Stage == EStage::Charge)
@@ -313,7 +355,8 @@ void UWHChampionChargeAbility::BeginRecovery(bool bBlocked, const FHitResult* Wa
     }
     if (Settings) Settings->LastChargeResult = bWall
         ? (bBroken ? EWHChampionChargeResult::BrokenWall : EWHChampionChargeResult::SolidWall)
-        : (bBlocked ? EWHChampionChargeResult::Interrupted : EWHChampionChargeResult::TimedOut);
+        : (bBlocked ? EWHChampionChargeResult::Interrupted
+            : (bChargeHitPlayer ? EWHChampionChargeResult::TimedOut : EWHChampionChargeResult::Missed));
     // 피해 이벤트가 능력을 취소한 경우 EndAbility에서 이미 붙잡기와 이동을 정리함
     if (!IsActive()) return;
     // 잡은 대상을 놓은 뒤에는 감속 이동으로 다시 밀지 않도록 즉시 정지
@@ -343,7 +386,7 @@ void UWHChampionChargeAbility::BeginRecovery(bool bBlocked, const FHitResult* Wa
         }
         return;
     }
-    // 벽 충돌 회복은 유지. 시간 종료 후 발구르기로 이어질 때만 회복을 빠르게 재생
+    // 적중 후 시간 종료된 경우에만 발구르기 연계. 빗나가면 경고 원 없이 회복만 재생
     const bool bFollowStomp = Settings && Settings->LastChargeResult == EWHChampionChargeResult::TimedOut
         && !Settings->ChargeFollowupAbilityClass;
     const float RecoveryRate = bFollowStomp ? 1.3f : 1.f;
@@ -416,6 +459,8 @@ void UWHChampionChargeAbility::ApplyChargeHit(const FHitResult& Hit)
         || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) return;
     auto Spec = MakeOutgoingGameplayEffectSpec(ChargeDamageEffect.Get());
     if (!Spec.IsValid()) return;
+    // 단순 겹침이나 회피 무적은 적중으로 세지 않음. 빗나간 돌진에는 발구르기를 붙이지 않음
+    bChargeHitPlayer = true;
     // 챔피언 본체의 공격력은 바꾸지 않고 이번 돌진 피해에만 배율 전달
     // 컴포넌트가 없는 경우에는 기존처럼 1배. 0일 때는 최소 피해도 발생하지 않도록 생략
     const auto* Combat = M->FindComponentByClass<UWHChampionCombatComponent>();
@@ -639,3 +684,19 @@ void UWHChampionChargeAbility::ApplyStompDamage()
 }
 
 
+
+// 상태가 실제로 해제된 때부터 유예를 계산. 경직 중 돌진 확정타가 되는 것을 막음
+bool UWHChampionChargeAbility::CanLaunchJumpFollowup()
+{
+    if (!bJumpFollowup) return true;
+    if (!Target.IsValid() || !Monster.IsValid() || !GetWorld()) return false;
+    const double Now=GetWorld()->GetTimeSeconds();
+    const auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target.Get());
+    const bool bReacting=ASC && (ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.HitReact")))
+        || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Staggered"))));
+    if (bReacting) { JumpTargetFreeSince=-1.; return false; }
+    if (JumpTargetFreeSince<0.) JumpTargetFreeSince=Now;
+    const auto* Settings=Monster->FindComponentByClass<UWHChampionCombatComponent>();
+    const float Grace=Settings ? FMath::Max(0.f,Settings->JumpFollowupDodgeGrace) : .25f;
+    return Now>=JumpLaunchNotBefore && Now-JumpTargetFreeSince>=Grace;
+}
