@@ -99,6 +99,11 @@ protected:
     bool bDrawChargeHitbox = false;
 
 private:
+    bool bJumpFollowup = false;
+    bool bHoldingJumpPreparation = false;
+    double JumpLaunchNotBefore = 0.;
+    double JumpTargetFreeSince = -1.;
+    bool CanLaunchJumpFollowup();
     enum class EStage : uint8 { Roar, Prepare, Charge, Recover, Stomp, Fall, Down, GetUp };
     bool PlaySequence(UAnimSequence* Sequence, bool bHoldLastPose = false);
     void StartStomp();
@@ -156,4 +161,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UWHMonsterWeaponHitbox> ChargeHitbox;
     // 돌진 루프가 반복돼도 같은 대상에게는 한 돌진당 한 번만 처리
     TSet<TWeakObjectPtr<AActor>> ChargeHitActors;
+    // 이번 돌진에서 무적이 아닌 플레이어를 실제로 맞혔는지 기억
+    // 붙잡기가 풀리거나 대상이 사망해도 적중 기록은 돌진 종료까지 유지
+    bool bChargeHitPlayer = false;
 };
