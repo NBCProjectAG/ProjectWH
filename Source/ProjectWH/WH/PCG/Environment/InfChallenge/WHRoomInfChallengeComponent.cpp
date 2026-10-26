@@ -2,6 +2,7 @@
 #include "WHInfChallengeActors.h"
 #include "WHInfChallengePlayerComponent.h"
 #include "WHInfChallengeParticipantComponent.h"
+#include "WHInfVillageExitComponent.h"
 #include "WH/PCG/WHRoomComponent.h"
 #include "WH/PCG/WHRoomMonsterSpawnerComponent.h"
 #include "WH/PCG/Orb/Lighting/WHRoomLightController.h"
@@ -129,6 +130,12 @@ bool UWHRoomInfChallengeComponent::ValidateSettings(FString& Reason) const
 		|| !FMath::IsFinite(LiftHeight) || LiftHeight<0.f || !FMath::IsFinite(VoteTimeout) || VoteTimeout<=0.f
 		|| (bUseTimeLimit && (!FMath::IsFinite(TimeLimit) || TimeLimit<=0.f))) return Fail(TEXT("시간/웨이브/승강 설정 오류"));
 	const auto* Base=Cast<ADungeonRoomBase>(GetOwner());
+	if (bSpawnFromVillages)
+	{
+		const auto Exits=GetVillageExits();
+		if (Exits.IsEmpty()) return Fail(TEXT("움막 출현 지점(InfVillageExit) 누락"));
+		for (auto* Exit:Exits) if (!FMath::IsFinite(Exit->SpawnInterval) || Exit->SpawnInterval<.1f || !FMath::IsFinite(Exit->EmergenceDuration) || Exit->EmergenceDuration<.1f || !FMath::IsFinite(Exit->ReleaseDistance) || Exit->ReleaseDistance<100.f) return Fail(TEXT("움막 출현 간격/거리 설정 오류"));
+	}
 	for (const auto& Wave:Waves)
 	{
 		if (Wave.SpawnerComponentNames.IsEmpty()) return Fail(TEXT("빈 웨이브"));
@@ -146,7 +153,7 @@ bool UWHRoomInfChallengeComponent::ValidateSettings(FString& Reason) const
 			bool bZone=false;
 			if (Base) for (auto* Zone:Base->GetContentZones(EDungeonContentCategoryType::Monster))
 				if (Zone && (S->ZoneTag.IsNone() || Zone->ComponentHasTag(S->ZoneTag)) && (S->ZoneComponentName.IsNone() || Zone->GetFName()==S->ZoneComponentName)) bZone=true;
-			if (!bZone) return Fail(TEXT("사용 가능한 Monster Zone 없음"));
+			if (!bSpawnFromVillages && !bZone) return Fail(TEXT("사용 가능한 Monster Zone 없음"));
 		}
 	}
 	if (RewardRules.IsEmpty()) return Fail(TEXT("보상 규칙 없음"));
@@ -252,12 +259,68 @@ void UWHRoomInfChallengeComponent::BeginWave()
 {
 	if (State!=EWHInfChallengeStateType::Combat || CurrentWave>=Waves.Num()) return;
 	LastWaveTime=InfServerTime(this); PendingSpawners=Waves[CurrentWave].SpawnerComponentNames; SpawnAttempt=0;
+	ExpectedCounts[CurrentWave]=GetWaveTargetCount(CurrentWave);
 	++CurrentWave;
-	for (FName N:PendingSpawners) if (auto* S=FindInfSpawner(GetOwner(),N)) ExpectedCounts[CurrentWave-1]+=S->MinSpawnCount;
+	if (bSpawnFromVillages)
+	{
+		PendingVillageSpawns.Reset(); NextVillageSpawnTimes.Reset();
+		for (auto* Exit:GetVillageExits()) for (FName Name:PendingSpawners)
+		{
+			if (auto* S=FindInfSpawner(GetOwner(),Name)) PendingVillageSpawns.Add({Name,Exit,S->MinSpawnCount,0});
+		}
+		PendingSpawners.Reset();
+		UE_LOG(LogTemp,Log,TEXT("[InfChallenge] Wave %d: %d villages, %d monsters total"),CurrentWave,GetVillageExits().Num(),ExpectedCounts[CurrentWave-1]);
+	}
 	SpawnPending();
+}
+TArray<UWHInfVillageExitComponent*> UWHRoomInfChallengeComponent::GetVillageExits() const
+{
+	TArray<UWHInfVillageExitComponent*> Result;
+	if (GetOwner()) GetOwner()->GetComponents<UWHInfVillageExitComponent>(Result);
+	Result.Sort([](const auto& A,const auto& B){return A.GetFName().LexicalLess(B.GetFName());});
+	return Result;
+}
+int32 UWHRoomInfChallengeComponent::GetWaveTargetCount(int32 WaveIndex) const
+{
+	if (!Waves.IsValidIndex(WaveIndex)) return 0;
+	int32 PerVillage=0;
+	for (FName Name:Waves[WaveIndex].SpawnerComponentNames) if (auto* S=FindInfSpawner(GetOwner(),Name)) PerVillage+=S->MinSpawnCount;
+	return PerVillage*(bSpawnFromVillages?GetVillageExits().Num():1);
+}
+bool UWHRoomInfChallengeComponent::ShouldAdvanceWave(EWHInfWaveAdvanceType Mode,bool bClear,bool bTimer)
+{
+	return (Mode!=EWHInfWaveAdvanceType::OnTimer && bClear) || (Mode!=EWHInfWaveAdvanceType::OnClear && bTimer);
+}
+void UWHRoomInfChallengeComponent::SpawnVillagePending()
+{
+	const float Now=InfServerTime(this);
+	for (int32 I=0;I<PendingVillageSpawns.Num();)
+	{
+		auto& Request=PendingVillageSpawns[I];
+		auto* Exit=Request.Exit.Get(); auto* S=FindInfSpawner(GetOwner(),Request.Spawner);
+		if (!Exit || !S || !S->MonsterSet || S->MonsterSet->Entries.IsEmpty()) { FinishCombat(true); return; }
+		auto& Next=NextVillageSpawnTimes.FindOrAdd(Exit);
+		if (Now<Next) { ++I; continue; }
+		const TSubclassOf<AWHMonsterCharacterBase> Class=S->MonsterSet->Entries[0].ContentClass.Get();
+		CurrentSpawningWave=CurrentWave-1;
+		auto* Monster=Exit->SpawnMonster(Class);
+		if (Monster) Room->RegisterRoomMonster(Monster);
+		CurrentSpawningWave=INDEX_NONE;
+		Next=Now+Exit->SpawnInterval;
+		if (Monster) { --Request.Remaining; Request.Attempts=0; }
+		else if (++Request.Attempts>=40)
+		{
+			// Structural failures must not be silently counted as a completed wave.
+			UE_LOG(LogTemp,Error,TEXT("[InfChallenge] %s could not release %s after 40 attempts"),*Exit->GetName(),*Request.Spawner.ToString());
+			FinishCombat(true); return;
+		}
+		if (Request.Remaining<=0) PendingVillageSpawns.RemoveAt(I); else ++I;
+	}
+	NextSpawnRetry=Now+.1f;
 }
 void UWHRoomInfChallengeComponent::SpawnPending()
 {
+	if (bSpawnFromVillages) { SpawnVillagePending(); return; }
 	TArray<FName> Failed; ++SpawnAttempt;
 	for (FName N:PendingSpawners)
 	{
@@ -318,7 +381,7 @@ void UWHRoomInfChallengeComponent::FinishCombat(bool bAbort)
 	if (State!=EWHInfChallengeStateType::Combat) return;
 	UpdateCompleted(); bResultFrozen=true; bChallengeAborted=bAbort;
 	CompletionElapsed=GetElapsedSeconds(); if (bUseTimeLimit) CompletionElapsed=FMath::Min(CompletionElapsed,TimeLimit);
-	PendingSpawners.Reset();
+	PendingSpawners.Reset(); PendingVillageSpawns.Reset(); NextVillageSpawnTimes.Reset();
 	TInlineComponentArray<UWHRoomMonsterSpawnerComponent*> Spawners(GetOwner()); for (auto* S:Spawners) S->StopSpawning();
 	for (auto M:SpawnedMonsters) if (M.IsValid()) if (auto* Monster=Cast<AWHMonsterCharacterBase>(M.Get())) if (!Monster->IsDead()) Monster->Destroy();
 	FWHInfRewardStruct Selected; if (SelectReward(Selected)) RewardGrade=Selected.Grade;
@@ -458,12 +521,12 @@ void UWHRoomInfChallengeComponent::TickComponent(float Delta,ELevelTick Type,FAc
 		UpdateCompleted();
 		if (bAllWavesCleared) { FinishCombat(); return; }
 		if (bUseTimeLimit && GetElapsedSeconds()>=TimeLimit) { FinishCombat(); return; }
-		if (!PendingSpawners.IsEmpty()) { if (InfServerTime(this)>=NextSpawnRetry) SpawnPending(); return; }
+		if (!PendingSpawners.IsEmpty() || !PendingVillageSpawns.IsEmpty()) { if (InfServerTime(this)>=NextSpawnRetry) SpawnPending(); return; }
 		bool bAlive=false; for (auto M:SpawnedMonsters) if (auto* Monster=Cast<AWHMonsterCharacterBase>(M.Get())) if (!Monster->IsDead()) bAlive=true;
 		const bool bClear=!bAlive;
 		if (CurrentWave==Waves.Num() && bClear) { FinishCombat(); return; }
 		const bool bTimer=InfServerTime(this)>=LastWaveTime+WaveInterval;
-		if (CurrentWave<Waves.Num() && ((AdvanceType!=EWHInfWaveAdvanceType::OnTimer && bClear) || (AdvanceType!=EWHInfWaveAdvanceType::OnClear && bTimer))) BeginWave();
+		if (CurrentWave<Waves.Num() && ShouldAdvanceWave(AdvanceType,bClear,bTimer)) BeginWave();
 	}
 	if (State==EWHInfChallengeStateType::Lowering)
 	{

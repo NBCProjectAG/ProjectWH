@@ -14,6 +14,15 @@ class UWHInfChallengeHUDWidget;
 class UWHInfChallengeChoiceWidget;
 class UAudioComponent;
 class USoundBase;
+class UWHInfVillageExitComponent;
+
+struct FWHInfVillageSpawnRequest
+{
+	FName Spawner;
+	TWeakObjectPtr<UWHInfVillageExitComponent> Exit;
+	int32 Remaining = 0;
+	int32 Attempts = 0;
+};
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FWHInfChallengeFinished, int32, ClearedWaves, bool, bAllWavesCleared, float, ElapsedSeconds, FName, Grade);
 
@@ -43,6 +52,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WH|Inf|Choice") TSubclassOf<UWHInfChallengeChoiceWidget> ChoiceWidgetClass;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WH|Inf|HUD") TSubclassOf<UWHInfChallengeHUDWidget> HUDWidgetClass;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WH|Inf|Waves") TArray<FWHInfWaveStruct> Waves;
+	/** Each configured spawner's fixed count is applied once at EACH village exit. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WH|Inf|Waves") bool bSpawnFromVillages = true;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WH|Inf|Waves") EWHInfWaveAdvanceType AdvanceType = EWHInfWaveAdvanceType::ClearOrTimer;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WH|Inf|Waves") EWHInfClearedCountType ClearedCountType = EWHInfClearedCountType::EachWave;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WH|Inf|Waves", meta=(ClampMin="0.1")) float WaveInterval = 10.f;
@@ -90,6 +101,9 @@ public:
 	UFUNCTION(BlueprintPure) float GetRemainingSeconds() const;
 	UFUNCTION(BlueprintPure) float GetLiftHeight() const;
 	UFUNCTION(BlueprintPure) bool IsLocalViewerInRoom(const APawn* Pawn) const;
+	/** Zero-based wave index. Includes every village and the spawner's per-village count. */
+	UFUNCTION(BlueprintPure, Category="WH|Inf|Waves") int32 GetWaveTargetCount(int32 WaveIndex) const;
+	static bool ShouldAdvanceWave(EWHInfWaveAdvanceType Mode, bool bClear, bool bTimer);
 	UFUNCTION(BlueprintImplementableEvent) void OnCombatMusicChanged(bool bCombat);
 	bool ValidateSettings(FString& Reason) const;
 	bool SelectReward(FWHInfRewardStruct& Out) const;
@@ -106,6 +120,8 @@ private:
 	void BeginCombat();
 	void BeginWave();
 	void SpawnPending();
+	void SpawnVillagePending();
+	TArray<UWHInfVillageExitComponent*> GetVillageExits() const;
 	void UpdateCompleted();
 	void FinishCombat(bool bAbort = false);
 	void FinishLanding();
@@ -129,6 +145,8 @@ private:
 	TArray<int32> ExpectedCounts, SpawnedCounts, DefeatedCounts;
 	TArray<bool> CompletedWaves, InvalidWaves;
 	TArray<FName> PendingSpawners;
+	TArray<FWHInfVillageSpawnRequest> PendingVillageSpawns;
+	TMap<TWeakObjectPtr<UWHInfVillageExitComponent>,float> NextVillageSpawnTimes;
 	TMap<TWeakObjectPtr<APlayerController>, TWeakObjectPtr<UWHInfChallengeHUDWidget>> LocalHUDs;
 	int32 CurrentSpawningWave = INDEX_NONE;
 	int32 SpawnAttempt = 0;
