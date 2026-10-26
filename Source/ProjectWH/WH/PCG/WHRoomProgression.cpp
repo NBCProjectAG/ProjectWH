@@ -302,17 +302,8 @@ void UWHRoomProgression::BeginAdvance(int32 ConnectionIndex)
 	GetWorld()->GetTimerManager().SetTimer(AdvanceTimerHandle, this, &UWHRoomProgression::TeleportIntoTarget, FMath::Max(FadeSeconds, KINDA_SMALL_NUMBER), false);
 }
 
-void UWHRoomProgression::TeleportIntoTarget()
+void UWHRoomProgression::PlaceInsideRoom(const FDungeonConnectionStruct& Connection, const UWHRoomComponent* Target, const TArray<AWHCharacter*>& Characters) const
 {
-	const FDungeonConnectionStruct& Connection = Connections[AdvancingConnection];
-	const UWHRoomComponent* Target = AdvanceTarget.Get();
-	if (!Target)
-	{
-		ReleaseAdvancingPlayers(true);
-		AdvancingConnection = INDEX_NONE;
-		return;
-	}
-
 	// Opening은 FromRoom → ToRoom 방향. 반대로 가는 거면 뒤집는다
 	FVector Forward = Connection.Opening.GetRotation().GetForwardVector();
 	if (Target->GetOwner() != Connection.ToRoom)
@@ -325,14 +316,8 @@ void UWHRoomProgression::TeleportIntoTarget()
 	const FVector Base = Connection.Opening.GetLocation() + Forward * EntryDistance;
 
 	int32 Index = 0;
-	for (const TWeakObjectPtr<AWHCharacter>& WeakCharacter : AdvancingCharacters)
+	for (AWHCharacter* Character : Characters)
 	{
-		AWHCharacter* Character = WeakCharacter.Get();
-		if (!Character)
-		{
-			continue;
-		}
-
 		const FVector Location = Base + Right * GetSideOffset(Index++)
 			+ FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 		if (!Character->TeleportTo(Location, Facing))
@@ -343,6 +328,62 @@ void UWHRoomProgression::TeleportIntoTarget()
 		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
 		{
 			PC->ClientSetRotation(Facing);
+		}
+	}
+}
+
+bool UWHRoomProgression::StartAtBonfireRoom()
+{
+	for (const TWeakObjectPtr<UWHRoomComponent>& WeakRoom : Rooms)
+	{
+		UWHRoomComponent* Room = WeakRoom.Get();
+		if (!Room || Room->GetRoomType() != EWHRoomType::Bonfire)
+		{
+			continue;
+		}
+
+		const FDungeonConnectionStruct* Entrance = Connections.FindByPredicate([Room](const FDungeonConnectionStruct& Connection)
+		{
+			return Connection.ToRoom == Room->GetOwner() || Connection.FromRoom == Room->GetOwner();
+		});
+		if (!Entrance)
+		{
+			return false;
+		}
+
+		PlaceInsideRoom(*Entrance, Room, GetLivingCharacters());
+		// 시작하면 HandleRoomStateChanged → 층 클리어 → Bonfire 전이
+		Room->StartRoom();
+		return true;
+	}
+	return false;
+}
+
+void UWHRoomProgression::TeleportIntoTarget()
+{
+	const FDungeonConnectionStruct& Connection = Connections[AdvancingConnection];
+	const UWHRoomComponent* Target = AdvanceTarget.Get();
+	if (!Target)
+	{
+		ReleaseAdvancingPlayers(true);
+		AdvancingConnection = INDEX_NONE;
+		return;
+	}
+
+	TArray<AWHCharacter*> Characters;
+	for (const TWeakObjectPtr<AWHCharacter>& WeakCharacter : AdvancingCharacters)
+	{
+		if (AWHCharacter* Character = WeakCharacter.Get())
+		{
+			Characters.Add(Character);
+		}
+	}
+	PlaceInsideRoom(Connection, Target, Characters);
+
+	for (const AWHCharacter* Character : Characters)
+	{
+		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+		{
 			PC->ClientSetCameraFade(true, FColor::Black, FVector2D(1.f, 0.f), FadeSeconds, false, false);
 		}
 	}

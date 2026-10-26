@@ -8,6 +8,8 @@
 #include "Flow/WHRunStateManagerComponent.h"
 #include "Flow/WHRunStateBase.h"
 #include "Flow/States/WHRunState_Staging.h"
+#include "SaveGame/WHRunSaveGame.h"
+#include "SaveGame/WHRunSaveSubsystem.h"
 #include "WH/PCG/WHDungeonConfigData.h"
 #include "Kismet/GameplayStatics.h"
 #include "Camera/PlayerCameraManager.h"
@@ -51,6 +53,27 @@ void AWHGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	bSoloRun = GetNetMode() == NM_Standalone && UGameplayStatics::HasOption(Options, TEXT("Solo"));
+
+	if (bSoloRun && UGameplayStatics::HasOption(Options, TEXT("Resume")))
+	{
+		ResumeSave = GetGameInstance()->GetSubsystem<UWHRunSaveSubsystem>()->LoadSuspendedRun();
+		bResumeAtBonfire = ResumeSave && ResumeSave->Checkpoint == EWHRunCheckpointType::Bonfire;
+		if (!ResumeSave)
+		{
+			UE_LOG(LogGameMode, Warning, TEXT("[WHGameMode] ?Resume without a suspended run. Starting a new run."));
+		}
+	}
+}
+
+void AWHGameMode::InitGameState()
+{
+	Super::InitGameState();
+
+	// 이어 하기: 시드/층은 다른 액터의 BeginPlay보다 먼저 맞춘다 (GameState는 InitGame 뒤에 생긴다)
+	if (ResumeSave)
+	{
+		GetGameState<AWHGameState>()->LoadRunState(*ResumeSave);
+	}
 }
 
 void AWHGameMode::StartPlay()
@@ -257,7 +280,8 @@ FString AWHGameMode::InitNewPlayer(APlayerController* NewPlayerController, const
 		WHPS->SetPartySlot(UGameplayStatics::GetIntOption(Options, TEXT("Slot"), GetNumPlayers()));
 
 		// 클라가 보낸 영웅(UWHLocalPlayer가 붙임)은 등록된 것만. 로드가 끝나야 스폰된다 (PlayerCanRestart).
-		const FPrimaryAssetId HeroId = UWHHeroData::MakeValidHeroId(UGameplayStatics::ParseOption(Options, TEXT("Hero")));
+		// 이어 하기면 저장된 영웅으로
+		const FPrimaryAssetId HeroId = UWHHeroData::MakeValidHeroId(ResumeSave ? ResumeSave->Player.HeroId.PrimaryAssetName.ToString() : UGameplayStatics::ParseOption(Options, TEXT("Hero")));
 		WHPS->SetHeroId(HeroId);
 		if (HeroId.IsValid())
 		{
@@ -355,6 +379,84 @@ APawn* AWHGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* NewP
 	Character->SetHeroData(HeroData);
 	Character->FinishSpawning(SpawnTransform);
 	return Character;
+}
+
+void AWHGameMode::FinishRestartPlayer(AController* NewPlayer, const FRotator& StartRotation)
+{
+	Super::FinishRestartPlayer(NewPlayer, StartRotation);
+
+	// 경기 시작 때 스폰은 BeginPlay 전이라 HandleMatchHasStarted가 맡는다. 여기선 그 뒤 스폰(영웅 로드가 늦은 경우)만
+	if (GetWorld()->HasBegunPlay())
+	{
+		RestoreResumedPlayer(NewPlayer);
+	}
+}
+
+void AWHGameMode::HandleMatchHasStarted()
+{
+	// 엔진이 전원을 스폰(RestartPlayer)한 다음 BeginPlay를 돌린다
+	Super::HandleMatchHasStarted();
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		RestoreResumedPlayer(It->Get());
+	}
+}
+
+void AWHGameMode::RestoreResumedPlayer(AController* NewPlayer)
+{
+	// 빙의가 끝나야 영웅 능력치·스킬이 들어가 있고, BeginPlay가 지나야 증강·퀵슬롯·장비 효과 컴포넌트가 준비된다
+	AWHPlayerState* WHPS = ResumeSave && NewPlayer ? NewPlayer->GetPlayerState<AWHPlayerState>() : nullptr;
+	if (WHPS && NewPlayer->GetPawn())
+	{
+		WHPS->LoadRunState(ResumeSave->Player);
+		UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] Restored %s from the floor %d checkpoint"), *WHPS->GetPlayerName(), ResumeSave->Floor);
+		ResumeSave = nullptr;
+	}
+}
+
+void AWHGameMode::SaveRunCheckpoint(EWHRunCheckpointType Checkpoint)
+{
+	if (!bSoloRun)
+	{
+		return;
+	}
+
+	// 아직 저장된 상태를 넣기 전이면 빈 상태로 덮어쓰게 된다
+	if (ResumeSave)
+	{
+		UE_LOG(LogGameMode, Warning, TEXT("[WHGameMode] Skipped checkpoint: resumed player state isn't restored yet"));
+		return;
+	}
+
+	const AWHGameState* WHGameState = GetGameState<AWHGameState>();
+	const AWHPlayerState* WHPS = WHGameState && WHGameState->PlayerArray.Num() > 0 ? Cast<AWHPlayerState>(WHGameState->PlayerArray[0]) : nullptr;
+	if (!WHPS)
+	{
+		return;
+	}
+
+	UWHRunSaveGame* SaveGame = NewObject<UWHRunSaveGame>(this);
+	SaveGame->RunMap = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
+	SaveGame->Checkpoint = Checkpoint;
+	WHGameState->SaveRunState(*SaveGame);
+	WHPS->SaveRunState(SaveGame->Player);
+	GetGameInstance()->GetSubsystem<UWHRunSaveSubsystem>()->SaveSuspendedRun(SaveGame);
+}
+
+bool AWHGameMode::ConsumeResumeAtBonfire()
+{
+	const bool bResult = bResumeAtBonfire;
+	bResumeAtBonfire = false;
+	return bResult;
+}
+
+void AWHGameMode::ClearRunCheckpoint()
+{
+	if (bSoloRun)
+	{
+		GetGameInstance()->GetSubsystem<UWHRunSaveSubsystem>()->DeleteSuspendedRun();
+	}
 }
 
 void AWHGameMode::NotifyPlayerLoaded(APlayerController* Player)

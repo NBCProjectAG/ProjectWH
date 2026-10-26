@@ -2,6 +2,7 @@
 #include "Flow/WHRunStateManagerComponent.h"
 #include "WH/Record/WHRunRecordComponent.h"
 #include "WH/PCG/WHFloorModeData.h"
+#include "SaveGame/WHRunSaveGame.h"
 #include "Net/UnrealNetwork.h"
 
 AWHGameState::AWHGameState()
@@ -64,6 +65,30 @@ int32 AWHGameState::ClaimContentIndex(FName ContentType)
 	return ContentIndices.FindOrAdd(ContentType)++;
 }
 
+void AWHGameState::SaveRunState(UWHRunSaveGame& SaveGame) const
+{
+	SaveGame.RunSeed = RunSeed;
+	SaveGame.bCustomSeed = bCustomSeed;
+	SaveGame.Floor = CurrentFloor;
+	SaveGame.ContentIndices = FloorStartContentIndices;
+	RunRecordComponent->SaveRunState(SaveGame);
+}
+
+void AWHGameState::LoadRunState(const UWHRunSaveGame& SaveGame)
+{
+	if (!HasAuthority() || CurrentFloor > 0)
+	{
+		return;
+	}
+
+	RunSeed = SaveGame.RunSeed;
+	bCustomSeed = SaveGame.bCustomSeed;
+	CurrentFloor = FMath::Max(SaveGame.Floor - 1, 0);
+	ContentIndices = SaveGame.ContentIndices;
+	RunRecordComponent->LoadRunState(SaveGame);
+	UE_LOG(LogTemp, Log, TEXT("[WHGameState] Resuming run seed %d at floor %d"), RunSeed, SaveGame.Floor);
+}
+
 int32 AWHGameState::AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& ModeCandidates)
 {
 	if (!HasAuthority())
@@ -77,6 +102,7 @@ int32 AWHGameState::AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& Mod
 	}
 
 	++CurrentFloor;
+	FloorStartContentIndices = ContentIndices;
 
 	const FRandomStream ModeStream = MakeRunStream(TEXT("FloorMode"), CurrentFloor);
 	const int32 SelectedIndex = ModeCandidates.IsEmpty() ? INDEX_NONE : ModeStream.RandRange(0, ModeCandidates.Num() - 1);

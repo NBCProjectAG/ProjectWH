@@ -125,6 +125,27 @@ struct GRIDINVENTORYRUNTIME_API FGridInventorySlot : public FFastArraySerializer
     FIntPoint GetOccupiedSize() const { return bRotated ? FIntPoint(Size.Y, Size.X) : Size; }
 };
 
+/** Saved copy of one slot. InstanceId is kept so per-instance data (rolled stats etc.) still matches after a restore. */
+USTRUCT()
+struct GRIDINVENTORYRUNTIME_API FGridInventorySavedSlot
+{
+    GENERATED_BODY()
+    UPROPERTY()
+    FGuid InstanceId;
+    UPROPERTY()
+    FName DefinitionId;
+    UPROPERTY()
+    int32 Quantity = 0;
+    UPROPERTY()
+    FIntPoint TopLeft = FIntPoint::ZeroValue;
+    UPROPERTY()
+    bool bRotated = false;
+    UPROPERTY()
+    bool bDetached = false;
+    UPROPERTY()
+    EGridEquipmentSlot EquippedSlot = EGridEquipmentSlot::None;
+};
+
 USTRUCT()
 struct GRIDINVENTORYRUNTIME_API FGridInventoryList : public FFastArraySerializer
 {

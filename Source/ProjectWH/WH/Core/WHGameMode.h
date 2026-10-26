@@ -10,6 +10,8 @@ class AWHCharacter;
 class AWHBonfire;
 class UWHDungeonConfigData;
 class UWHHeroData;
+class UWHRunSaveGame;
+enum class EWHRunCheckpointType : uint8;
 
 UCLASS()
 class PROJECTWH_API AWHGameMode : public AGameMode
@@ -75,8 +77,20 @@ public:
 	/** 관전 중인 플레이어의 카메라를 다음 살아있는 팀원으로 넘긴다 (AWHPlayerController::Server_SpectateNextTarget). 살아있으면 무시. */
 	void CycleSpectateTarget(APlayerController* Spectator);
 
+	/** 솔로 런: 지금 상태를 중단 저장에 쓴다 (체크포인트마다 런 상태가 호출). 파티 런에선 무시 */
+	void SaveRunCheckpoint(EWHRunCheckpointType Checkpoint);
+
+	/** 솔로 런: 런이 끝났으니(클리어/전멸) 중단 저장을 지운다 */
+	void ClearRunCheckpoint();
+
+	/** 이어 하기가 화톳불 체크포인트면 첫 층 생성 때 한 번만 true (UWHRunState_Floor가 시작 방 대신 화톳불 방에서 시작) */
+	bool ConsumeResumeAtBonfire();
+
 	/** 솔로 런인지 (?Solo, AWHLobbyGameMode가 혼자 출발할 때 붙인다) */
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+
+	/** 이어 하기(?Resume)면 GameState에 저장된 시드/층을 넣는다 */
+	virtual void InitGameState() override;
 
 	/** 데디서버(런 서버)나 솔로 런(로컬)이면 런 FSM을 Staging부터 시작 */
 	virtual void StartPlay() override;
@@ -94,6 +108,9 @@ public:
 	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* InController) override;
 	/** 폰이 클라에 처음 복제될 때 영웅 정의가 같이 가도록, 스폰을 마치기 전에 넣는다 */
 	virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
+	/** 이어 하기: 폰을 받은 직후 저장된 플레이어 상태(아이템/증강/체력 ...)를 넣는다 */
+	virtual void FinishRestartPlayer(AController* NewPlayer, const FRotator& StartRotation) override;
+	virtual void HandleMatchHasStarted() override;
 
 protected:
 	/** 누가 로딩에 실패해도 나머지가 로딩화면에 갇히지 않도록, 첫 접속부터 이 시간이 지나면 강제로 출발 */
@@ -163,6 +180,15 @@ private:
 
 	/** 솔로 런: 데디서버 없이 이 머신에서 혼자 (허브 등 같은 GameMode를 쓰는 로컬 레벨과 구분) */
 	bool bSoloRun = false;
+
+	/** 이어 하기(?Resume)로 열린 솔로 런의 저장. 플레이어 상태를 넣고 나면 비운다 (그 전엔 체크포인트 저장을 막는다) */
+	UPROPERTY(Transient)
+	TObjectPtr<UWHRunSaveGame> ResumeSave;
+
+	bool bResumeAtBonfire = false;
+
+	/** 이어 하기: 폰과 컴포넌트가 준비된 플레이어에 저장된 상태를 넣고 ResumeSave를 비운다 */
+	void RestoreResumedPlayer(AController* NewPlayer);
 
 	/** 로비가 ClientTravel URL에 붙여 보낸 ?PartySize=N. 없으면(에디터 직접 실행 등) 현재 접속 인원 기준. */
 	int32 ExpectedPartySize = 0;

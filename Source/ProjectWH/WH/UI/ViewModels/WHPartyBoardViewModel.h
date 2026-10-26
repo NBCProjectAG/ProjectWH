@@ -84,6 +84,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	void Join();
 
+	/** 멈춘 솔로 런 이어 하기 (보드를 닫고 저장된 런 맵으로) */
+	UFUNCTION(BlueprintCallable, Category = "WH|UI")
+	void ResumeRun();
+
+	/** 멈춘 솔로 런 포기 ("이탈"로 기록하고 저장 삭제). 그 뒤엔 평소 보드 */
+	UFUNCTION(BlueprintCallable, Category = "WH|UI")
+	void AbandonRun();
+
 protected:
 	/** 왼쪽 목록 줄 (패널 Set Items) */
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
@@ -119,6 +127,15 @@ protected:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
 	FText StatusText;
 
+	// --- 멈춘 솔로 런 (중단 저장) ---
+	/** 저장이 있으면 보드를 열 때 "이어 하기 / 포기" 창을 먼저 보인다 */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	ESlateVisibility SuspendedRunVisibility = ESlateVisibility::Collapsed;
+
+	/** "2층 화톳불에서 멈춘 등반이 있습니다" */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	FText SuspendedRunText;
+
 private:
 	void HandleBoardOpened(FGameplayTag Channel, const FWHPartyBoardOpenedMessageStruct& Message);
 
@@ -135,6 +152,7 @@ private:
 	void RebuildSessionEntries();
 	void ShowSelected();
 	void SetStatus(const FText& Text);
+	void RefreshSuspendedRun();
 	void BindSessionEvents(bool bBind);
 	UWHSessionSubsystem* GetSessions() const;
 

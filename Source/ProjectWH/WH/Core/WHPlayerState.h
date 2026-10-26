@@ -10,6 +10,7 @@
 
 class UWHMerchantComponent;
 struct FWHPlayerRunResultStruct;
+struct FWHRunSavePlayerStruct;
 
 /** GMR payload: Message.Gold.Changed (본인 클라이언트에서만 발행) */
 USTRUCT(BlueprintType)
@@ -121,6 +122,12 @@ public:
 
 	/** 서버: 결과 패킷에 들어갈 이 플레이어의 한 판 결과 */
 	void FillRunResult(FWHPlayerRunResultStruct& OutResult) const;
+
+	/** 서버: 솔로 런 중단 저장. 영웅/원소/증강/골드/체력·마나 + 인벤/장비 능력치/유물/퀵슬롯 */
+	void SaveRunState(FWHRunSavePlayerStruct& OutState) const;
+
+	/** 서버: 이어 하기. 폰을 받은 직후에 부른다 (증강·체력은 캐릭터에 건다). 영웅은 접속할 때 저장된 것으로 맞춰 둔다 */
+	void LoadRunState(const FWHRunSavePlayerStruct& InState);
 
 	/** 이번 런에서 적용된 증강 노드 (DT_WHAugmentNodes RowName). 결과 화면 "이번 런에 탄 테크트리" 표시용. 본인에게만 복제된다. */
 	UFUNCTION(BlueprintPure, Category = "WH|Augment")

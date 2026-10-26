@@ -148,6 +148,13 @@ void UWHRecordSubsystem::CommitAbandonedRun()
 	CommitRun(Abandoned);
 }
 
+void UWHRecordSubsystem::RecordAbandonedRun(const FWHRunResultStruct& Result)
+{
+	FWHRunResultStruct Abandoned = Result;
+	Abandoned.Outcome = EWHRecordOutcomeType::Abandoned;
+	CommitRun(Abandoned);
+}
+
 void UWHRecordSubsystem::HandleRunResult(const FWHRunResultStruct& Result)
 {
 	LastResult = CommitRun(Result);

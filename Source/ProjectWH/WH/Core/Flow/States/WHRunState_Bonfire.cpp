@@ -5,6 +5,7 @@
 #include "WH/Core/WHGameState.h"
 #include "WH/Core/WHPlayerController.h"
 #include "WH/Core/Flow/WHRunStateManagerComponent.h"
+#include "WH/Core/SaveGame/WHRunSaveGame.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/AbilitySystem/Component/WHAugmentComponent.h"
 #include "WH/Record/WHRunRecordComponent.h"
@@ -49,6 +50,12 @@ void UWHRunState_Bonfire::BeginRoom(const AActor* FirstEntrant, AWHBonfire* InBo
 	if (GameMode && GameMode->RejoinDeadPlayers(FirstEntrant) > 0)
 	{
 		PlayCutsceneForAll(EWHBonfireCutsceneType::Revive);
+	}
+
+	// 솔로 중단 저장: 부활 뒤, 휴식·증강 선택 전. 후보는 시드로 뽑아 이어 해도 같은 카드
+	if (GameMode)
+	{
+		GameMode->SaveRunCheckpoint(EWHRunCheckpointType::Bonfire);
 	}
 }
 

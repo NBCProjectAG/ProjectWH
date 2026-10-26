@@ -11,6 +11,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHQuickSlotMenuRequestedDelegate);
 
 class UWHQuickSlotHUDWidget;
 class UGridInventoryComponent;
+struct FWHRunSavePlayerStruct;
 
 UCLASS(ClassGroup = (WH), meta = (BlueprintSpawnableComponent))
 class PROJECTWH_API UWHQuickSlotComponent : public UActorComponent
@@ -62,6 +63,10 @@ public:
 	FName GetRegisteredItemId(int32 Index) const;
 	int32 GetSelectedIndex() const;
 	bool SelectSlot(int32 Index);
+
+	// 런 중단 저장 (칸별 아이템 ID). 불러오기는 인벤토리를 되살린 뒤에.
+	void SaveRunState(FWHRunSavePlayerStruct& OutState) const;
+	void LoadRunState(const FWHRunSavePlayerStruct& InState);
 
 protected:
 	virtual void BeginPlay() override;

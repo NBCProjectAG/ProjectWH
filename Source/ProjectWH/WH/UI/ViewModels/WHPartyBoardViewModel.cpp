@@ -4,6 +4,8 @@
 #include "GameFramework/PlayerController.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Core/Session/WHSessionSubsystem.h"
+#include "WH/Core/SaveGame/WHRunSaveGame.h"
+#include "WH/Core/SaveGame/WHRunSaveSubsystem.h"
 #include "WH/UI/Core/WHUISettings.h"
 
 #define LOCTEXT_NAMESPACE "WHParty"
@@ -104,6 +106,7 @@ void UWHPartyBoardViewModel::HandleBoardOpened(FGameplayTag Channel, const FWHPa
 	BindSessionEvents(true);
 	RebuildSessionEntries();
 	ShowSelected();
+	RefreshSuspendedRun();
 	SetVisible(true);
 	Refresh();
 }
@@ -285,6 +288,47 @@ void UWHPartyBoardViewModel::HandleJoinFailed(const FText& FailureReason)
 void UWHPartyBoardViewModel::SetStatus(const FText& Text)
 {
 	UE_MVVM_SET_PROPERTY_VALUE(StatusText, Text);
+}
+
+void UWHPartyBoardViewModel::RefreshSuspendedRun()
+{
+	const APlayerController* PC = GetController();
+	UWHRunSaveSubsystem* RunSave = PC ? PC->GetGameInstance()->GetSubsystem<UWHRunSaveSubsystem>() : nullptr;
+	const UWHRunSaveGame* SaveGame = RunSave ? RunSave->LoadSuspendedRun() : nullptr;
+	if (!SaveGame)
+	{
+		UE_MVVM_SET_PROPERTY_VALUE(SuspendedRunVisibility, ESlateVisibility::Collapsed);
+		return;
+	}
+
+	const FText Text = SaveGame->Checkpoint == EWHRunCheckpointType::Bonfire
+		? FText::Format(LOCTEXT("SuspendedAtBonfire", "{0}층 화톳불에서 멈춘 등반이 있습니다."), SaveGame->Floor)
+		: FText::Format(LOCTEXT("SuspendedAtFloorStart", "{0}층 입구에서 멈춘 등반이 있습니다."), SaveGame->Floor);
+	UE_MVVM_SET_PROPERTY_VALUE(SuspendedRunText, Text);
+	UE_MVVM_SET_PROPERTY_VALUE(SuspendedRunVisibility, ESlateVisibility::Visible);
+}
+
+void UWHPartyBoardViewModel::ResumeRun()
+{
+	const APlayerController* PC = GetController();
+	UWHRunSaveSubsystem* RunSave = PC ? PC->GetGameInstance()->GetSubsystem<UWHRunSaveSubsystem>() : nullptr;
+	if (RunSave && RunSave->ResumeSuspendedRun())
+	{
+		Close();
+		return;
+	}
+	// 저장이 그새 못 쓰게 됐으면(버전 불일치 등 — 불러오며 지워진다) 평소 보드로
+	RefreshSuspendedRun();
+}
+
+void UWHPartyBoardViewModel::AbandonRun()
+{
+	const APlayerController* PC = GetController();
+	if (UWHRunSaveSubsystem* RunSave = PC ? PC->GetGameInstance()->GetSubsystem<UWHRunSaveSubsystem>() : nullptr)
+	{
+		RunSave->AbandonSuspendedRun();
+	}
+	RefreshSuspendedRun();
 }
 
 #undef LOCTEXT_NAMESPACE

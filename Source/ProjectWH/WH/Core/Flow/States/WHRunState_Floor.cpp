@@ -4,6 +4,7 @@
 #include "WH/Core/WHGameState.h"
 #include "WH/Core/WHPlayerController.h"
 #include "WH/Core/Flow/WHRunStateManagerComponent.h"
+#include "WH/Core/SaveGame/WHRunSaveGame.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Interaction/WHBonfirePortal.h"
 #include "WH/PCG/WHDungeonConfigData.h"
@@ -151,16 +152,17 @@ void UWHRunState_Floor::BeginFloorTransition()
 	AWHGameState* GS = GetGameState();
 	SetMoveInputBlocked(true);
 
-	// 2층부터: 화톳불 방 포탈로 들어가는 컷신이 끝난 뒤 생성 (컷신 중에 방이 사라지지 않게)
-	const float EnterSeconds = GS->GetCurrentFloor() > 1 ? GetSequenceSeconds(Config->PortalEnterSequence) : 0.f;
+	// 2층부터: 화톳불 방 포탈로 들어가는 컷신이 끝난 뒤 생성 (컷신 중에 방이 사라지지 않게).
+	// 포탈이 없으면(이어 하기로 중간 층부터 시작) 들어가는 컷신 없이 바로.
+	TActorIterator<AWHBonfirePortal> Portal(GS->GetWorld());
+	const float EnterSeconds = GS->GetCurrentFloor() > 1 && Portal ? GetSequenceSeconds(Config->PortalEnterSequence) : 0.f;
 	if (EnterSeconds <= 0.f)
 	{
 		GenerateFloor();
 		return;
 	}
 
-	TActorIterator<AWHBonfirePortal> Portal(GS->GetWorld());
-	PlayCutsceneForAll(EWHBonfireCutsceneType::PortalEnter, Config->PortalEnterSequence, Portal ? Portal->GetActorTransform() : FTransform::Identity);
+	PlayCutsceneForAll(EWHBonfireCutsceneType::PortalEnter, Config->PortalEnterSequence, Portal->GetActorTransform());
 	GS->GetWorldTimerManager().SetTimer(TransitionTimerHandle, this, &UWHRunState_Floor::GenerateFloor, EnterSeconds, false);
 }
 
@@ -297,6 +299,13 @@ void UWHRunState_Floor::FinishFloorTransition()
 	Progression->OnAllRoomsCleared.AddUObject(this, &UWHRunState_Floor::HandleAllRoomsCleared);
 	Progression->Start(Gen, GS->GetCurrentFloorMode(), Config);
 
+	// 이어 하기(화톳불 체크포인트): 시작 방 대신 화톳불 방에서. 방이 시작되면 바로 Bonfire로 넘어가 이 상태는 끝난다
+	AWHGameMode* GameMode = GS->GetWorld()->GetAuthGameMode<AWHGameMode>();
+	if (GameMode && GameMode->ConsumeResumeAtBonfire() && Progression->StartAtBonfireRoom())
+	{
+		return;
+	}
+
 	if (UWHRoomComponent* StartRoomComponent = StartRoom ? StartRoom->FindComponentByClass<UWHRoomComponent>() : nullptr)
 	{
 		StartRoomComponent->StartRoom();
@@ -308,6 +317,12 @@ void UWHRunState_Floor::FinishFloorTransition()
 	if (StartRoom)
 	{
 		PlayCutsceneForAll(EWHBonfireCutsceneType::PortalExit, Config->PortalExitSequence, GetSpotOrCenter(StartRoom, EWHRoomSpotType::PortalExit));
+	}
+
+	// 솔로 중단 저장: 이어 하면 같은 시드로 이 층을 다시 만들어 시작 방부터
+	if (GameMode)
+	{
+		GameMode->SaveRunCheckpoint(EWHRunCheckpointType::FloorStart);
 	}
 }
 

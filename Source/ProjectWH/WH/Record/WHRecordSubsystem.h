@@ -35,6 +35,9 @@ public:
 	/** 본인 PlayerState의 한 판 통계가 복제됨 (AWHPlayerState::OnRep_RunStats) */
 	void UpdateRunInProgress(const AWHPlayerState* PlayerState);
 
+	/** 이어 하지 않고 버린 솔로 런 (중단 저장 포기, UWHRunSaveSubsystem) — "이탈" 판으로 남긴다 */
+	void RecordAbandonedRun(const FWHRunResultStruct& Result);
+
 	// --- 결과 화면 ---
 
 	/** 가장 최근 판 결과 화면 데이터. 없으면 false */

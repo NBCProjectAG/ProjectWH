@@ -84,6 +84,10 @@ public:
     EGridInventoryResult SetItemDetached(FGuid InstanceId, bool bDetached);
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Inventory|Server")
     void ClearInventory();
+    /** Copy of every slot for a save file. */
+    TArray<FGridInventorySavedSlot> ExportSlots() const;
+    /** Server: replace the whole inventory with saved slots (same InstanceIds and places). Slots whose definition no longer resolves or no longer fit are dropped. */
+    void ImportSlots(const TArray<FGridInventorySavedSlot>& SavedSlots);
 
     UFUNCTION(BlueprintPure, Category="Inventory|Equipment")
     FGuid GetEquippedItem(EGridEquipmentSlot EquipmentSlot) const;
