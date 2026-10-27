@@ -2,12 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "GameplayTagContainer.h"
 #include "WHRoomMonsterSpawnerComponent.generated.h"
 
 class UDungeonContentSet;
 class UDungeonContentZoneComponent;
 class UWHRoomComponent;
 class AWHMonsterCharacterBase;
+class UAbilitySystemComponent;
 
 UENUM(BlueprintType)
 enum class EWHMonsterSpawnRotationMode : uint8
@@ -49,6 +51,15 @@ public:
 	/** 지정하면 해당 이름의 Zone만 사용한다. 비우면 기존 방식으로 동작한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner")
 	FName ZoneComponentName = NAME_None;
+
+	/** Optional source spawned when this spawner starts. Destruction, or monster death, stops future waves. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Source")
+	TSubclassOf<AActor> SourceActorClass;
+
+	/** Spawn transform relative to the room actor. Set this for each source in the room BP. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Source",
+		meta = (EditCondition = "SourceActorClass != nullptr"))
+	FTransform SourceRelativeTransform = FTransform::Identity;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Wave", meta = (ClampMin = "0"))
 	int32 MinSpawnCount = 1;
@@ -101,8 +112,8 @@ public:
 	int32 GetSpawnerNumber() const { return SpawnerNumber; }
 	bool CanStartSpawning() const;
 
-	/** True while this spawner has another scheduled wave. Used by Kill All Monsters. */
-	bool HasPendingWaves() const { return bSpawning; }
+	/** Keep Kill All pending until both spawning and the configured source have ended. */
+	bool HasPendingWaves() const { return bSpawning || bSourceSpawnFailed || (IsValid(SpawnedSourceActor) && !bSourceDefeated); }
 	
 	/** 이 스포너가 생성한 몬스터 기록을 읽기 전용으로 반환한다. */
 	const TArray<TWeakObjectPtr<AWHMonsterCharacterBase>>& GetSpawnedMonsterRecords() const	{ return SpawnedMonsters; }
@@ -113,6 +124,10 @@ protected:
 
 private:
 	void HandleRoomStateChanged(UWHRoomComponent* Room);
+	UFUNCTION()
+	void HandleSourceActorDestroyed(AActor* DestroyedActor);
+	void HandleSourceDeadTag(FGameplayTag Tag, int32 Count);
+	void UnbindSourceDeath();
 	void SpawnTimedWave();
 	void SpawnSequenceWave();
 	TArray<UDungeonContentZoneComponent*> GetEligibleZones() const;
@@ -120,10 +135,17 @@ private:
 	bool CanSpawn() const;
 
 	TWeakObjectPtr<UWHRoomComponent> RoomComponent;
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> SpawnedSourceActor;
+	TWeakObjectPtr<UAbilitySystemComponent> SourceAbilitySystem;
+	FGameplayTag SourceDeadTag;
+	FDelegateHandle SourceDeadTagHandle;
 	TArray<TWeakObjectPtr<AWHMonsterCharacterBase>> SpawnedMonsters;
 	FRandomStream RandomStream;
 	FTimerHandle RepeatTimerHandle;
 	int32 CompletedWaveCount = 0;
 	bool bHasStarted = false;
 	bool bSpawning = false;
+	bool bSourceSpawnFailed = false;
+	bool bSourceDefeated = false;
 };
