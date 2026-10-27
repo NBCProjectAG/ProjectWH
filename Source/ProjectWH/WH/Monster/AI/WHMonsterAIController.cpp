@@ -1,7 +1,8 @@
-
+﻿
 
 
 #include "WHMonsterAIController.h"
+#include "WH/Monster/Archer/WHArcherArcComponent.h"
 
 #include "GameFramework/Pawn.h"
 #include "WH/Characters/WHCharacter.h"
@@ -623,6 +624,10 @@ bool AWHMonsterAIController::CanKeepCloseTarget(
 	{
 		return false;
 	}
+
+    // 곡사 컴포넌트가 있는 궁수만 최근에 보던 상대를 장애물 너머로 잠깐 유지.
+    // 다른 몬스터의 시야·추적 규칙에는 영향을 주지 않는다.
+    if (const auto* Arc=Monster->FindComponentByClass<UWHArcherArcComponent>(); Arc && Arc->CanKeepOccludedTarget(TargetActor)) return true;
 
 	// 조종 중인 몬스터의 설정 사용
 	const float KeepDistance =

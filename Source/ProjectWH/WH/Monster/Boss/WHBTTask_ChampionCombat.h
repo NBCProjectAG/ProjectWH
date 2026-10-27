@@ -11,7 +11,7 @@ class AAIController;
 struct FAbilityEndedData;
 
 UENUM()
-enum class EWHChampionCombatPhaseType : uint8 { Approach, ApproachSkill, ChargeFollowup, Melee, Watch, KickFollowup, PhaseTwoRoar, JumpSlam };
+enum class EWHChampionCombatPhaseType : uint8 { Approach, ApproachSkill, ChargeFollowup, Melee, Watch, KickFollowup, PhaseTwoRoar, JumpSlam, TripleStomp };
 
 // 대상과의 거리를 보고 접근, 근접 공격, 돌진, 발구르기, 간보기를 이어 주는 태스크
 // 가까우면 기존 근접 능력의 패턴 선택을 사용하고 멀면 조건에 맞춰 돌진

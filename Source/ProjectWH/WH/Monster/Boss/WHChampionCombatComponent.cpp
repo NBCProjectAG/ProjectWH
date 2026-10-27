@@ -1,4 +1,5 @@
 ﻿#include "WHChampionCombatComponent.h"
+#include "WHChampionTripleStompAbility.h"
 #include "WHChampionKickAbility.h"
 #include "WHChampionJumpSlamAbility.h"
 #include "WHChampionPhaseTwoAbility.h"
@@ -21,6 +22,8 @@ UWHChampionCombatComponent::UWHChampionCombatComponent()
     PhaseTwoRoarMontage = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Phase2/AM_Champion_GrandRoar.AM_Champion_GrandRoar")));
     JumpSlamMontage = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Phase2/AM_Champion_JumpSlam.AM_Champion_JumpSlam")));
     JumpSlamDamageEffect = TSoftClassPtr<UGameplayEffect>(FSoftObjectPath(TEXT("/Game/WH/AbilitySystem/GE_WHBasicDamage.GE_WHBasicDamage_C")));
+    TripleStompMontage = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Phase2/AM_Champion_TripleStomp.AM_Champion_TripleStomp")));
+    TripleStompDamageEffect = JumpSlamDamageEffect;
     PushKickAbilityClass = UWHChampionKickAbility::StaticClass();
     PushKickMontage = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Melee/AM_Champion_PushKick.AM_Champion_PushKick")));
     PushKickDamageEffect = TSoftClassPtr<UGameplayEffect>(FSoftObjectPath(TEXT("/Game/WH/AbilitySystem/GE_WHBasicDamage.GE_WHBasicDamage_C")));
@@ -142,4 +145,9 @@ void UWHChampionCombatComponent::CompletePhaseTwo()
 FGameplayAbilitySpecHandle UWHChampionCombatComponent::GetJumpSlamHandle(UAbilitySystemComponent* ASC)
 {
     return bEnableJumpSlam && bPhaseTwo ? GetOrGrant(ASC, UWHChampionJumpSlamAbility::StaticClass()) : FGameplayAbilitySpecHandle();
+}
+
+FGameplayAbilitySpecHandle UWHChampionCombatComponent::GetTripleStompHandle(UAbilitySystemComponent* ASC)
+{
+    return bEnableTripleStomp && bPhaseTwo ? GetOrGrant(ASC,UWHChampionTripleStompAbility::StaticClass()) : FGameplayAbilitySpecHandle();
 }

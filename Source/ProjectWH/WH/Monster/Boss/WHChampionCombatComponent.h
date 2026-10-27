@@ -69,6 +69,40 @@ public:
     FGameplayAbilitySpecHandle GetPhaseTwoHandle(UAbilitySystemComponent* ASC);
 
 
+    // 2페이즈 전용 광역 3연속 발구르기. 기존 돌진 후 단발 발구르기와 별개 패턴.
+    // 기본 모션 착지는 1.2 / 4.2 / 9.2초. 간격 3초·5초이며 재생속도는 고정.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp")
+    bool bEnableTripleStomp = true;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp")
+    TSoftObjectPtr<UAnimMontage> TripleStompMontage;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp")
+    TSoftClassPtr<UGameplayEffect> TripleStompDamageEffect;
+    // 능력 시작 기준 재사용 시간. 모션 10.6초가 포함되므로 기본값은 25초.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp", meta=(ClampMin="12", Units="s"))
+    float TripleStompCooldown = 25.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp", meta=(ClampMin="0", ClampMax="1"))
+    float TripleStompSelectionChance = .35f;
+    // 사용 거리 상한. 실제 선택은 1타 반경에서 1m 안쪽까지로 제한하고 발 위치 기준으로 확인.
+    // 반경을 변경하면 사용 가능 거리도 같이 줄어들며, 다른 공격 도중에는 끼워 넣지 않음.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp", meta=(ClampMin="1", Units="cm"))
+    float TripleStompStartDistance = 1800.f;
+    // 1·2타 반경(cm). 3타는 Combat Arena의 가장 먼 모서리까지 계산해 방 전체를 덮음.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp", meta=(ClampMin="1", Units="cm"))
+    float TripleStompFirstRadius = 600.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp", meta=(ClampMin="1", Units="cm"))
+    float TripleStompSecondRadius = 1200.f;
+    // X=1타, Y=2타, Z=3타. 몬스터 공격력에 각각 곱하는 배율.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp")
+    FVector TripleStompDamageMultipliers = FVector(1.f,1.25f,1.75f);
+    // 실제 판정과 시각 효과가 공유하는 전파 속도(cm/s). 순간 전체 피해가 아님.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp", meta=(ClampMin="100", Units="cm/s"))
+    float TripleStompWaveSpeed = 1200.f;
+    // 파동 도착 시 발이 바닥에서 이 높이 이상 떠 있으면 점프로 피함. 회피 무적도 그대로 적용.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp", meta=(ClampMin="1", Units="cm"))
+    float TripleStompJumpClearance = 40.f;
+    double NextTripleStompTime = 0.;
+    FGameplayAbilitySpecHandle GetTripleStompHandle(UAbilitySystemComponent* ASC);
+
     // 2페이즈 공중 내려찍기. 상승 중 대상 위치를 따라가고 최고점에서 착지 지점을 고정
     // 착지 한 번에만 피해를 적용하며, 끝나면 돌진으로 연계. 일반 몬스터에는 사용하지 않음
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|JumpSlam")
