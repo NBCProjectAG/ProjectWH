@@ -1,6 +1,7 @@
 #include "WHRoomClearRule.h"
 #include "WHRoomComponent.h"
 #include "WHRoomMonsterSpawnerComponent.h"
+#include "WHRoomSpotMonsterSpawnerComponent.h"
 #include "WHRoomSpotComponent.h"
 #include "Rooms/DungeonRoomBase.h"
 #include "WH/Core/WHGameMode.h"
@@ -74,6 +75,15 @@ void UWHRoomClearRule_KillAll::CheckMonsters()
 	for (const UWHRoomMonsterSpawnerComponent* Spawner : Spawners)
 	{
 		if (Spawner->HasPendingWaves())
+		{
+			return;
+		}
+	}
+	TArray<UWHRoomSpotMonsterSpawnerComponent*> SpotSpawners;
+	Room->GetOwner()->GetComponents<UWHRoomSpotMonsterSpawnerComponent>(SpotSpawners);
+	for (const UWHRoomSpotMonsterSpawnerComponent* Spawner : SpotSpawners)
+	{
+		if (IsValid(Spawner) && Spawner->HasPendingActivation())
 		{
 			return;
 		}
