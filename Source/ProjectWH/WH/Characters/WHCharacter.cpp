@@ -733,11 +733,11 @@ void AWHCharacter::AttachWeaponToHand()
 	WeaponMeshComponent->SetRelativeTransform(WeaponVisual->HandTransform);
 }
 
-void AWHCharacter::ServerPlayNonCombatStop_Implementation(bool bMirror, float PlayRate, float StartTime)
+void AWHCharacter::ServerPlayNonCombatStop_Implementation(bool bMirror, bool bSprint, float PlayRate, float StartTime)
 {
 	if (UWHAnimInstance* AnimInstance = Cast<UWHAnimInstance>(GetMesh()->GetAnimInstance()))
 	{
-		AnimInstance->PlayNonCombatStop(bMirror, PlayRate, StartTime);
+		AnimInstance->PlayNonCombatStop(bMirror, bSprint, PlayRate, StartTime);
 	}
 }
 
