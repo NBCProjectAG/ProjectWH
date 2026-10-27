@@ -160,7 +160,7 @@ public:
 
 	/** 본인 클라이언트가 고른 비전투 멈춤 몽타주를 서버도 같은 위치부터 튼다. 각자 고르면 루트 모션이 어긋나 위치 보정이 튄다 */
 	UFUNCTION(Server, Reliable)
-	void ServerPlayNonCombatStop(bool bMirror, float PlayRate, float StartTime);
+	void ServerPlayNonCombatStop(bool bMirror, bool bSprint, float PlayRate, float StartTime);
 
 	/**
 	 * 공격·스킬을 누른 순간의 방향(Yaw). 본인 클라이언트가 입력에서 정한다 (락온 대상 쪽, 아니면 이동 입력 방향, 입력이 없으면 몸 정면).

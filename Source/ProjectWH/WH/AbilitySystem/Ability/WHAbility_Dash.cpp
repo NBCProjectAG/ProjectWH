@@ -234,11 +234,12 @@ void UWHAbility_Dash::EndAbility(
 				}
 				ASC->CurrentMontageStop(0.1f);
 			}
-			// 착지를 이동 입력으로 끊으면(캐릭터가 질주를 먼저 켬) 착지에서 없앤 속도를 대쉬 방향 질주 속도로 되살려 바로 이어 달린다
-			const UWHCharacterMovementComponent* WHMove = Cast<UWHCharacterMovementComponent>(MoveComp);
-			if (Phase == EDashPhase::End && WHMove && WHMove->IsSprinting())
+			// 착지를 이동 입력으로 끊으면(캐릭터가 질주를 먼저 켬) 착지에서 없앤 속도를 대쉬 방향 질주 속도로 되살려 바로 이어 달린다.
+			// 본인 클라가 다음 이동에 실어 보내 서버도 같은 이동에서 올린다 (여기서 바로 올리면 서버는 0이라 보정으로 깎인다)
+			UWHCharacterMovementComponent* WHMove = Cast<UWHCharacterMovementComponent>(MoveComp);
+			if (Phase == EDashPhase::End && WHMove && WHMove->IsSprinting() && Character->IsLocallyControlled())
 			{
-				MoveComp->Velocity = Character->GetActorForwardVector() * MoveComp->GetMaxSpeed();
+				WHMove->SetSprintCarry(true);
 			}
 			MoveComp->Velocity = MoveComp->Velocity.GetClampedToMaxSize2D(MoveComp->GetMaxSpeed());
 		}

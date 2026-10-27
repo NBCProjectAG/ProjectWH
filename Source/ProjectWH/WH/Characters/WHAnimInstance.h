@@ -21,7 +21,7 @@ public:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
 	/** 비전투 멈춤 몽타주 재생. 본인 클라이언트가 고르고, 서버는 RPC로 받은 값 그대로 튼다 */
-	void PlayNonCombatStop(bool bMirror, float PlayRate, float StartTime);
+	void PlayNonCombatStop(bool bMirror, bool bSprint, float PlayRate, float StartTime);
 
 	/** 걷기/달리기 블렌드 입력. 수평 속도 / MaxWalkSpeed */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
@@ -46,9 +46,13 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
 	float StrideScale = 1.f;
 
-	/** 맨손 달리기 루프의 루트 이동 속도(cm/s). 전투·비전투, 달리기·질주 모두 같은 루프를 속도에 맞춰 돌린다 */
+	/** 맨손 달리기 루프의 루트 이동 속도(cm/s). 전투·비전투 달리기는 같은 루프를 속도에 맞춰 돌린다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
 	float NonCombatRunAnimSpeed = 320.f;
+
+	/** 질주 루프의 루트 이동 속도(cm/s). 질주 중(bSprinting)에는 이 속도를 기준으로 재생 속도·보폭을 맞춘다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatSprintAnimSpeed = 480.f;
 
 	/**
 	 * 비전투 멈춤 몽타주(원본 / 좌우 반전). 앞부분이 달리기 루프와 같은 동작이라, 이동 입력이 끊기면
@@ -67,6 +71,35 @@ public:
 	/** 이보다 늦은 지점은 달리기 자세와 어긋난다(감속 시작 0.93초). 이 안에서 가장 늦은 같은 자세 지점부터 튼다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
 	float NonCombatStopLatestEntry = 0.9f;
+
+	/**
+	 * 질주 멈춤 몽타주(L: 왼발 디딤 다음 오른발로 브레이크 / R: 반대). 앞부분 한 바퀴가 질주 루프와 같은 동작이라
+	 * 비전투 멈춤과 같은 방식으로 질주 자세 그대로 이어 튼다. 둘 다 있으면 질주 중(bSprinting) 멈출 때 쓴다
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	TObjectPtr<UAnimMontage> NonCombatSprintStopMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	TObjectPtr<UAnimMontage> NonCombatSprintStopRMontage;
+
+	/** 질주 멈춤 L/R의 t초 자세 = 질주 루프 (t × NonCombatSprintStopLeadRate + 이 값)초 자세 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	FVector2D NonCombatSprintStopPhase = FVector2D(4.f / 60.f, 20.f / 60.f);
+
+	/** 질주 멈춤 앞부분은 질주 루프를 이 재생 속도로(720cm/s 질주 때 루프 재생 속도) 튼 동작 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatSprintStopLeadRate = 1.2f;
+
+	/**
+	 * 질주 멈춤 앞부분(루프 한 바퀴)의 루트 이동 속도(cm/s). 질주 루프는 보폭 맞춤으로 실제 속도를 따라가지만 몽타주는 재생 속도만
+	 * 바뀌므로, 실제 속도 / 이 값으로 틀어야 들어갈 때 발이 미끄러지지 않는다 (게임 질주 속도와 같아 보통 1.0)
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatSprintStopLeadSpeed = 720.f;
+
+	/** 질주 멈춤 브레이크 시작(앞부분 루프 한 바퀴 끝, 몽타주 시간). 이 안에서 가장 늦은 같은 자세 지점부터 튼다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatSprintStopLatestEntry = 27.f / 60.f;
 
 	/** 멈추는 중 다시 이동 입력이 들어오면 멈춤 몽타주를 끊는 블렌드 시간 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
@@ -95,6 +128,10 @@ public:
 	/** 출발 모션 이 구간(초)에서 무릎 벌림 보정을 0 -> 1로 올린다. 끝은 루프와 같아지는 지점 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
 	FVector2D NonCombatRunStartKneeOutRange = FVector2D(0.2f, 0.533f);
+
+	/** 무릎 벌림 보정은 달리기 루프(Run01) 전용이라 질주 루프에선 끈다. ABP 질주 블렌드(SB_Blend)와 같은 시간에 걸쳐 내리고 올린다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float SprintKneeOutBlendTime = 0.2f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
 	FVector2D RunPlayRateRange = FVector2D(0.85f, 1.2f);
@@ -251,5 +288,10 @@ private:
 	float RightFootOffset = 0.f;
 	float PrevSpeed = 0.f;
 	bool bPrevHasAcceleration = false;
+	/** 직전 프레임 bSprinting. 입력을 뗀 프레임엔 최고 속도가 달리기로 내려가 이미 속도가 깎여 있다 */
+	bool bPrevSprinting = false;
+	/** 수평 속도(cm/s) 이번 / 직전 프레임. 질주 멈춤 재생 속도용 (입력을 뗀 프레임엔 이미 깎여 있다) */
+	float GroundSpeedCm = 0.f;
+	float PrevGroundSpeed = 0.f;
 	bool bSkipRunStart = false;
 };

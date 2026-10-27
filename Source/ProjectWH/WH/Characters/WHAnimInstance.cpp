@@ -22,12 +22,15 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	}
 
 	const FVector Velocity = Movement->Velocity;
-	Speed = Movement->MaxWalkSpeed > 0.f ? Velocity.Size2D() / Movement->MaxWalkSpeed : 0.f;
+	PrevGroundSpeed = GroundSpeedCm;
+	GroundSpeedCm = Velocity.Size2D();
+	Speed =Movement->MaxWalkSpeed > 0.f ? Velocity.Size2D() / Movement->MaxWalkSpeed : 0.f;
 
 	bHasAcceleration = Character->GetLocalRole() == ROLE_SimulatedProxy
 		? Speed > KINDA_SMALL_NUMBER && Speed >= PrevSpeed - KINDA_SMALL_NUMBER
 		: !Movement->GetCurrentAcceleration().IsNearlyZero();
 	PrevSpeed = Speed;
+	bPrevSprinting = bSprinting;
 	bSprinting = Speed > SprintSpeedThreshold;
 
 	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Character);
@@ -89,9 +92,9 @@ void UWHAnimInstance::UpdateNonCombatStop(float DeltaSeconds, const ACharacter* 
 	// 다시 누른 순간에만 끊는다. 서버는 RPC가 입력 끊긴 이동보다 먼저 올 수 있어 가속 중이라는 것만으로 끊으면 안 된다
 	if (bJustPressed)
 	{
-		for (UAnimMontage* Montage : { NonCombatStopMontage.Get(), NonCombatStopMirrorMontage.Get() })
+		for (UAnimMontage* Montage : { NonCombatStopMontage.Get(), NonCombatStopMirrorMontage.Get(), NonCombatSprintStopMontage.Get(), NonCombatSprintStopRMontage.Get() })
 		{
-			if (Montage_IsPlaying(Montage))
+			if (Montage && Montage_IsPlaying(Montage))
 			{
 				Montage_Stop(NonCombatStopCancelBlend, Montage);
 			}
@@ -135,23 +138,29 @@ void UWHAnimInstance::UpdateNonCombatStop(float DeltaSeconds, const ACharacter* 
 		return;
 	}
 
-	// 이번 프레임만큼 진행한 달리기 위치와 같은 자세인 지점 중 감속에 가장 가까운 곳. 반전본은 반 바퀴 어긋난 자세
+	// 이번 프레임만큼 진행한 달리기 위치와 같은 자세인 지점 중 감속에 가장 가까운 곳. 반전본(질주는 R)은 반 바퀴 어긋난 자세
+	const bool bSprint = (bSprinting || bPrevSprinting) && NonCombatSprintStopMontage && NonCombatSprintStopRMontage;
+	// 질주 멈춤 앞부분은 루프를 LeadRate로 튼 동작이라 루프 시간으로 계산하고 몽타주 시간으로 되돌린다
+	const float LeadRate = bSprint && NonCombatSprintStopLeadRate > 0.f ? NonCombatSprintStopLeadRate : 1.f;
+	const float Latest = bSprint ? NonCombatSprintStopLatestEntry * LeadRate : NonCombatStopLatestEntry;
 	RunTime += DeltaSeconds * RunPlayRate;
-	auto LatestEntry = [this, RunTime, LoopLength](float Offset)
+	auto LatestEntry = [Latest, RunTime, LoopLength](float Offset)
 	{
 		const float Phase = FMath::Fmod(FMath::Fmod(RunTime - Offset, LoopLength) + LoopLength, LoopLength);
-		return FMath::Max(Phase + FMath::FloorToFloat((NonCombatStopLatestEntry - Phase) / LoopLength) * LoopLength, 0.f);
+		return FMath::Max(Phase + FMath::FloorToFloat((Latest - Phase) / LoopLength) * LoopLength, 0.f);
 	};
-	const float Entry = LatestEntry(0.f);
-	const float MirrorEntry = LatestEntry(NonCombatStopMirrorPhase);
+	const float Entry = LatestEntry(bSprint ? NonCombatSprintStopPhase.X : 0.f);
+	const float MirrorEntry = LatestEntry(bSprint ? NonCombatSprintStopPhase.Y : NonCombatStopMirrorPhase);
 	const bool bMirror = MirrorEntry > Entry;
-	const float StartTime = FMath::Max(Entry, MirrorEntry);
-	PlayNonCombatStop(bMirror, RunPlayRate, StartTime);
+	const float StartTime = FMath::Max(Entry, MirrorEntry) / LeadRate;
+	const float StopRate = bSprint && NonCombatSprintStopLeadSpeed > 0.f
+		? FMath::Max(FMath::Max(GroundSpeedCm, PrevGroundSpeed) / NonCombatSprintStopLeadSpeed, 0.1f) : RunPlayRate;
+	PlayNonCombatStop(bMirror, bSprint, StopRate, StartTime);
 	if (!Character->HasAuthority())
 	{
 		if (AWHCharacter* WHCharacter = Cast<AWHCharacter>(TryGetPawnOwner()))
 		{
-			WHCharacter->ServerPlayNonCombatStop(bMirror, RunPlayRate, StartTime);
+			WHCharacter->ServerPlayNonCombatStop(bMirror, bSprint, StopRate, StartTime);
 		}
 	}
 }
@@ -170,10 +179,12 @@ void UWHAnimInstance::UpdateRunStart(float DeltaSeconds, float GroundSpeed)
 	{
 		bSkipRunStart = GroundSpeed > NonCombatRunStartMaxSpeed;
 		bRunStartDone = bSkipRunStart;
-		// 루프에서만 1. 출발 중에 달리기를 벗어나면(짧게 눌렀다 뗌) 빠지는 동안 그대로 둔다. 바로 1로 올리면 한 프레임에 허벅지가 바깥으로 튄다
+		// 달리기 루프에서만 1(질주 루프는 0). 출발 중에 달리기를 벗어나면(짧게 눌렀다 뗌) 빠지는 동안 그대로 둔다. 바로 1로 올리면 한 프레임에 허벅지가 바깥으로 튄다
 		if (bInRun)
 		{
-			RunKneeOutAlpha = 1.f;
+			RunKneeOutAlpha = SprintKneeOutBlendTime > 0.f
+				? FMath::FInterpConstantTo(RunKneeOutAlpha, bSprinting ? 0.f : 1.f, DeltaSeconds, 1.f / SprintKneeOutBlendTime)
+				: (bSprinting ? 0.f : 1.f);
 		}
 		return;
 	}
@@ -185,9 +196,11 @@ void UWHAnimInstance::UpdateRunStart(float DeltaSeconds, float GroundSpeed)
 	RunKneeOutAlpha = bSkipRunStart ? 1.f : FMath::GetMappedRangeValueClamped(NonCombatRunStartKneeOutRange, FVector2D(0.f, 1.f), StartTime);
 }
 
-void UWHAnimInstance::PlayNonCombatStop(bool bMirror, float PlayRate, float StartTime)
+void UWHAnimInstance::PlayNonCombatStop(bool bMirror, bool bSprint, float PlayRate, float StartTime)
 {
-	if (UAnimMontage* Montage = bMirror ? NonCombatStopMirrorMontage : NonCombatStopMontage)
+	UAnimMontage* Montage = bSprint ? (bMirror ? NonCombatSprintStopRMontage : NonCombatSprintStopMontage)
+		: (bMirror ? NonCombatStopMirrorMontage : NonCombatStopMontage);
+	if (Montage)
 	{
 		Montage_Play(Montage, PlayRate, EMontagePlayReturnType::MontageLength, StartTime);
 	}
@@ -198,7 +211,7 @@ void UWHAnimInstance::UpdateStride(float DeltaSeconds, float GroundSpeed)
 	float TargetPlayRate = 1.f;
 	float TargetStride = 1.f;
 	// 달리기 루프 중에만 맞춘다. 정지·착지·몽타주는 원래 모션 그대로
-	const float AnimSpeed = NonCombatRunAnimSpeed;
+	const float AnimSpeed = bSprinting ? NonCombatSprintAnimSpeed : NonCombatRunAnimSpeed;
 	if (bOnGround && bHasAcceleration && !IsAnyMontagePlaying() && AnimSpeed > 0.f && GroundSpeed > KINDA_SMALL_NUMBER)
 	{
 		const float Ratio = GroundSpeed / AnimSpeed;
@@ -222,7 +235,8 @@ void UWHAnimInstance::UpdateFootIK(float DeltaSeconds, const ACharacter* Charact
 	bool bMontageBlocksIK = false;
 	for (const FAnimMontageInstance* Instance : MontageInstances)
 	{
-		bMontageBlocksIK |= Instance && Instance->Montage != NonCombatStopMontage && Instance->Montage != NonCombatStopMirrorMontage;
+		bMontageBlocksIK |= Instance && Instance->Montage != NonCombatStopMontage && Instance->Montage != NonCombatStopMirrorMontage
+			&& Instance->Montage != NonCombatSprintStopMontage && Instance->Montage != NonCombatSprintStopRMontage;
 	}
 	const bool bEnable = bOnGround && !bMontageBlocksIK;
 	FootIKAlpha = FMath::FInterpTo(FootIKAlpha, bEnable ? 1.f : 0.f, DeltaSeconds, FootIKAlphaInterpSpeed);

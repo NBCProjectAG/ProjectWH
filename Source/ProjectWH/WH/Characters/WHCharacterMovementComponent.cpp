@@ -3,7 +3,7 @@
 
 namespace
 {
-	/** 질주 여부를 이동마다 저장해 서버로 보내고, 보정 재생 때 되돌린다 */
+	/** 질주 여부(와 질주 속도 올림 요청)를 이동마다 저장해 서버로 보내고, 보정 재생 때 되돌린다 */
 	class FWHSavedMove : public FSavedMove_Character
 	{
 		typedef FSavedMove_Character Super;
@@ -13,6 +13,7 @@ namespace
 		{
 			Super::Clear();
 			bSavedWantsToSprint = false;
+			bSavedSprintCarry = false;
 		}
 
 		virtual uint8 GetCompressedFlags() const override
@@ -22,12 +23,17 @@ namespace
 			{
 				Result |= FLAG_Custom_0;
 			}
+			if (bSavedSprintCarry)
+			{
+				Result |= FLAG_Custom_1;
+			}
 			return Result;
 		}
 
 		virtual bool CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* InCharacter, float MaxDelta) const override
 		{
-			if (bSavedWantsToSprint != static_cast<const FWHSavedMove*>(NewMove.Get())->bSavedWantsToSprint)
+			const FWHSavedMove* WHNewMove = static_cast<const FWHSavedMove*>(NewMove.Get());
+			if (bSavedWantsToSprint != WHNewMove->bSavedWantsToSprint || bSavedSprintCarry || WHNewMove->bSavedSprintCarry)
 			{
 				return false;
 			}
@@ -40,6 +46,7 @@ namespace
 			if (const UWHCharacterMovementComponent* Movement = Cast<UWHCharacterMovementComponent>(InCharacter->GetCharacterMovement()))
 			{
 				bSavedWantsToSprint = Movement->IsSprinting();
+				bSavedSprintCarry = Movement->HasSprintCarry();
 			}
 		}
 
@@ -49,11 +56,13 @@ namespace
 			if (UWHCharacterMovementComponent* Movement = Cast<UWHCharacterMovementComponent>(InCharacter->GetCharacterMovement()))
 			{
 				Movement->SetWantsToSprint(bSavedWantsToSprint);
+				Movement->SetSprintCarry(bSavedSprintCarry);
 			}
 		}
 
 	private:
 		bool bSavedWantsToSprint = false;
+		bool bSavedSprintCarry = false;
 	};
 
 	class FWHNetworkPredictionData_Client : public FNetworkPredictionData_Client_Character
@@ -81,6 +90,7 @@ void UWHCharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
 {
 	Super::UpdateFromCompressedFlags(Flags);
 	bWantsToSprint = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
+	bSprintCarry = (Flags & FSavedMove_Character::FLAG_Custom_1) != 0;
 }
 
 FNetworkPredictionData_Client* UWHCharacterMovementComponent::GetPredictionData_Client() const
@@ -96,6 +106,16 @@ FNetworkPredictionData_Client* UWHCharacterMovementComponent::GetPredictionData_
 void UWHCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
 {
 	Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+
+	// 대쉬 착지를 이동 입력으로 끊은 이동: 서버도 같은 이동에서 속도를 올려야 보정으로 깎이지 않는다
+	if (bSprintCarry)
+	{
+		bSprintCarry = false;
+		if (bWantsToSprint && IsMovingOnGround())
+		{
+			Velocity = UpdatedComponent->GetForwardVector().GetSafeNormal2D() * GetMaxSpeed();
+		}
+	}
 
 	// 땅에서 이동 입력을 놓으면 질주가 끝난다. 서버도 클라가 보낸 가속도로 같은 판정을 한다
 	if (bWantsToSprint && IsMovingOnGround() && GetCurrentAcceleration().IsNearlyZero())

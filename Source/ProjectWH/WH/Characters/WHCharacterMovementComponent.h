@@ -21,6 +21,10 @@ public:
 	void SetWantsToSprint(bool bEnable) { bWantsToSprint = bEnable; }
 	bool IsSprinting() const { return bWantsToSprint; }
 
+	/** 본인 클라이언트: 다음 이동에서 속도를 정면 질주 속도로 올린다 (대쉬 착지를 이동 입력으로 끊을 때). 같은 이동 플래그로 서버도 같은 프레임에 올린다 */
+	void SetSprintCarry(bool bEnable) { bSprintCarry = bEnable; }
+	bool HasSprintCarry() const { return bSprintCarry; }
+
 	virtual float GetMaxSpeed() const override;
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
@@ -45,6 +49,7 @@ protected:
 
 private:
 	bool bWantsToSprint = false;
+	bool bSprintCarry = false;
 	bool bMeleeLenientCorrection = false;
 	float MeleeErrorBudgetLeft = 0.f;
 };
