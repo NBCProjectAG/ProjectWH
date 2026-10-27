@@ -1,4 +1,5 @@
 ﻿#include "WHChampionChargeAbility.h"
+#include "WHChampionPatternDistance.h"
 #include "WHChampionChargeRootMotion.h"
 #include "WHChampionChargeSteering.h"
 #include "WHChampionStompWarning.h"
@@ -324,6 +325,14 @@ void UWHChampionChargeAbility::UpdateCharge()
         {
             // 보스 캡슐이 먼저 벽에 닿는 경우도 같은 충돌 피해 경로로 처리
             BeginRecovery(true, &Hit);
+        }
+        else if (WHChampionPatternDistance::ShouldEndMiss(Elapsed,
+            FVector::DotProduct(ToTarget, M->GetActorForwardVector()), bChargeHitPlayer,
+            CarryComponent && CarryComponent->GetCarriedCharacter()))
+        {
+            // 벽 충돌부터 확인한 뒤 빗나감 종료. 발구르기 없이 기존 제동·회복으로 연결.
+            UE_LOG(LogTemp, Log, TEXT("[ChampionCharge] Miss passed target; braking at %.2fs"), Elapsed);
+            FinishChargeMovement();
         }
     }
 }

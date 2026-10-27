@@ -1,4 +1,6 @@
 ﻿#include "WHBTTask_ChampionCombat.h"
+#include "WHChampionPatternDistance.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "WHChampionPushComponent.h"
 #include "Animation/AnimMontage.h"
 #include "WHChampionCombatComponent.h"
@@ -260,6 +262,21 @@ void UWHBTTask_ChampionCombat::TickTask(UBehaviorTreeComponent& OwnerComp, uint8
 		return;
 	}
 
+    // 3연속은 2페이즈의 독립 패턴. 간보기 이후에만 선택하고 끝나면 기존 간보기로 복귀.
+    if (Settings->bPhaseTwo && Settings->bEnableTripleStomp && Settings->CombatArena
+        && Now >= Settings->NextTripleStompTime && FVector::Dist2D(Monster->GetMesh()->GetSocketLocation(TEXT("Ankle_L")), CurrentTarget->GetActorLocation())
+            <= WHChampionPatternDistance::StompStartRange(Settings->TripleStompStartDistance, Settings->TripleStompFirstRadius))
+    {
+        Settings->NextTripleStompTime = Now + 1.;
+        if (FMath::FRand() < FMath::Clamp(Settings->TripleStompSelectionChance,0.f,1.f)
+            && StartAbility(Monster,Settings->GetTripleStompHandle(Monster->GetAbilitySystemComponent())))
+        {
+            Settings->NextTripleStompTime = Now + FMath::Max(12.f,Settings->TripleStompCooldown);
+            Phase = EWHChampionCombatPhaseType::TripleStomp;
+            PhaseEndsAt = Now + Settings->TripleStompMontage.Get()->GetPlayLength() + 2.f;
+            return;
+        }
+    }
     // 간보기가 끝났을 때 한 번 선택. 1페이즈에서는 후보에도 넣지 않음
     if (Settings->bPhaseTwo && Settings->bEnableJumpSlam && Now >= Settings->NextJumpSlamTime
         && Distance >= Settings->JumpSlamMinDistance && Distance <= Settings->JumpSlamMaxDistance
