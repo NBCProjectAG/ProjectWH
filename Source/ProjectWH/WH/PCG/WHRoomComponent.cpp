@@ -1,6 +1,7 @@
 #include "WHRoomComponent.h"
 #include "WHRoomClearRule.h"
 #include "WHRoomMonsterSpawnerComponent.h"
+#include "WHRoomSpotMonsterSpawnerComponent.h"
 #include "WH/Interaction/WHRoomSpawnerChoice.h"
 #include "WH/Interaction/WHRoomCompletionButton.h"
 #include "Components/BoxComponent.h"
@@ -318,7 +319,17 @@ bool UWHRoomComponent::TrySelectSpawnerGroup(int32 SpawnerNumber)
 			MatchingSpawners.Add(Spawner);
 		}
 	}
-	if (MatchingSpawners.IsEmpty())
+	TArray<UWHRoomSpotMonsterSpawnerComponent*> SpotSpawners;
+	GetOwner()->GetComponents<UWHRoomSpotMonsterSpawnerComponent>(SpotSpawners);
+	TArray<UWHRoomSpotMonsterSpawnerComponent*> MatchingSpotSpawners;
+	for (UWHRoomSpotMonsterSpawnerComponent* Spawner : SpotSpawners)
+	{
+		if (IsValid(Spawner) && Spawner->GetSpawnerNumber() == SpawnerNumber)
+		{
+			MatchingSpotSpawners.Add(Spawner);
+		}
+	}
+	if (MatchingSpawners.IsEmpty() && MatchingSpotSpawners.IsEmpty())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[WHRoom] %s has no spawner for choice number %d"),
 			*GetNameSafe(GetOwner()), SpawnerNumber);
@@ -326,6 +337,9 @@ bool UWHRoomComponent::TrySelectSpawnerGroup(int32 SpawnerNumber)
 	}
 
 	if (!MatchingSpawners.ContainsByPredicate([](const UWHRoomMonsterSpawnerComponent* Spawner)
+	{
+		return Spawner->CanStartSpawning();
+	}) && !MatchingSpotSpawners.ContainsByPredicate([](const UWHRoomSpotMonsterSpawnerComponent* Spawner)
 	{
 		return Spawner->CanStartSpawning();
 	}))
@@ -338,6 +352,10 @@ bool UWHRoomComponent::TrySelectSpawnerGroup(int32 SpawnerNumber)
 	SelectedSpawnerNumber = SpawnerNumber;
 	OnRoomSpawnerGroupSelected.Broadcast(this, SpawnerNumber);
 	for (UWHRoomMonsterSpawnerComponent* Spawner : MatchingSpawners)
+	{
+		Spawner->StartSpawning();
+	}
+	for (UWHRoomSpotMonsterSpawnerComponent* Spawner : MatchingSpotSpawners)
 	{
 		Spawner->StartSpawning();
 	}
