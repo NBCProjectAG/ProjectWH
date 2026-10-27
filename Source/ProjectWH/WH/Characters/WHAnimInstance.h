@@ -46,9 +46,13 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
 	float StrideScale = 1.f;
 
-	/** 맨손 달리기 루프의 루트 이동 속도(cm/s). 전투·비전투, 달리기·질주 모두 같은 루프를 속도에 맞춰 돌린다 */
+	/** 맨손 달리기 루프의 루트 이동 속도(cm/s). 전투·비전투 달리기는 같은 루프를 속도에 맞춰 돌린다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
 	float NonCombatRunAnimSpeed = 320.f;
+
+	/** 질주 루프의 루트 이동 속도(cm/s). 질주 중(bSprinting)에는 이 속도를 기준으로 재생 속도·보폭을 맞춘다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatSprintAnimSpeed = 480.f;
 
 	/**
 	 * 비전투 멈춤 몽타주(원본 / 좌우 반전). 앞부분이 달리기 루프와 같은 동작이라, 이동 입력이 끊기면
@@ -95,6 +99,10 @@ public:
 	/** 출발 모션 이 구간(초)에서 무릎 벌림 보정을 0 -> 1로 올린다. 끝은 루프와 같아지는 지점 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
 	FVector2D NonCombatRunStartKneeOutRange = FVector2D(0.2f, 0.533f);
+
+	/** 무릎 벌림 보정은 달리기 루프(Run01) 전용이라 질주 루프에선 끈다. ABP 질주 블렌드(SB_Blend)와 같은 시간에 걸쳐 내리고 올린다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float SprintKneeOutBlendTime = 0.2f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
 	FVector2D RunPlayRateRange = FVector2D(0.85f, 1.2f);

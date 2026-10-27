@@ -170,10 +170,12 @@ void UWHAnimInstance::UpdateRunStart(float DeltaSeconds, float GroundSpeed)
 	{
 		bSkipRunStart = GroundSpeed > NonCombatRunStartMaxSpeed;
 		bRunStartDone = bSkipRunStart;
-		// 루프에서만 1. 출발 중에 달리기를 벗어나면(짧게 눌렀다 뗌) 빠지는 동안 그대로 둔다. 바로 1로 올리면 한 프레임에 허벅지가 바깥으로 튄다
+		// 달리기 루프에서만 1(질주 루프는 0). 출발 중에 달리기를 벗어나면(짧게 눌렀다 뗌) 빠지는 동안 그대로 둔다. 바로 1로 올리면 한 프레임에 허벅지가 바깥으로 튄다
 		if (bInRun)
 		{
-			RunKneeOutAlpha = 1.f;
+			RunKneeOutAlpha = SprintKneeOutBlendTime > 0.f
+				? FMath::FInterpConstantTo(RunKneeOutAlpha, bSprinting ? 0.f : 1.f, DeltaSeconds, 1.f / SprintKneeOutBlendTime)
+				: (bSprinting ? 0.f : 1.f);
 		}
 		return;
 	}
@@ -198,7 +200,7 @@ void UWHAnimInstance::UpdateStride(float DeltaSeconds, float GroundSpeed)
 	float TargetPlayRate = 1.f;
 	float TargetStride = 1.f;
 	// 달리기 루프 중에만 맞춘다. 정지·착지·몽타주는 원래 모션 그대로
-	const float AnimSpeed = NonCombatRunAnimSpeed;
+	const float AnimSpeed = bSprinting ? NonCombatSprintAnimSpeed : NonCombatRunAnimSpeed;
 	if (bOnGround && bHasAcceleration && !IsAnyMontagePlaying() && AnimSpeed > 0.f && GroundSpeed > KINDA_SMALL_NUMBER)
 	{
 		const float Ratio = GroundSpeed / AnimSpeed;
