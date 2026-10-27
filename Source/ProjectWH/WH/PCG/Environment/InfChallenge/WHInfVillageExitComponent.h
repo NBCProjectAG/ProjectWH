@@ -58,6 +58,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WH|Inf|Village", meta=(ClampMin="0.1")) float EmergenceDuration = .8f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WH|Inf|Village", meta=(ClampMin="0")) float MouthDistance = 95.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WH|Inf|Village", meta=(ClampMin="100")) float ReleaseDistance = 260.f;
+	/** Optional outside release zone on the same room. None preserves the village's forward search. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WH|Spawn Entrance") FName ReleaseZoneComponentName = NAME_None;
 	UFUNCTION(BlueprintPure, Category="WH|Inf|Village") int32 GetSpawnedCount() const { return SpawnSerial; }
 	AWHMonsterCharacterBase* SpawnMonster(TSubclassOf<AWHMonsterCharacterBase> MonsterClass);
 private:

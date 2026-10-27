@@ -1,0 +1,10 @@
+출처: Poly Haven (https://polyhaven.com) — 라이선스 CC0 1.0 (퍼블릭 도메인, 상업적 사용 가능, 출처 표기 의무 없음, 수정 가능)
+라이선스 원문: https://polyhaven.com/license
+- hessian_230 (Hessian 230, 작성자 colormass, Rico Cilliers, 실측 크기 [269, 267] mm) : https://polyhaven.com/a/hessian_230
+- rough_linen (Rough Linen, 작성자 colormass, Rico Cilliers, 실측 크기 [271, 271] mm) : https://polyhaven.com/a/rough_linen
+- brown_leather (Brown Leather, 작성자 Rob Tuytel, 실측 크기 [400, 400] mm) : https://polyhaven.com/a/brown_leather
+- fabric_leather_02 (Fabric Leather 02, 작성자 Rob Tuytel, 실측 크기 [500, 500] mm) : https://polyhaven.com/a/fabric_leather_02
+- thatch_roof_angled (Thatch Roof Angled, 작성자 Rob Tuytel, Dimitrios Savva, 실측 크기 [540, 540] mm) : https://polyhaven.com/a/thatch_roof_angled
+- brown_mud_02 (Brown Mud 02, 작성자 Rob Tuytel, 실측 크기 [1300, 1300] mm) : https://polyhaven.com/a/brown_mud_02
+- rock_surface (Rock Surface, 작성자 Amal Kumar, 실측 크기 [2000, 2000] mm) : https://polyhaven.com/a/rock_surface
+받은 날짜: 2026-10-25, 해상도 2K JPG (diff / nor_dx / arm)

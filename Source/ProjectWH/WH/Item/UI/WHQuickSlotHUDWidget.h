@@ -4,8 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "GameplayTagContainer.h"
 #include "WHQuickSlotHUDWidget.generated.h"
 
+class APawn;
+class UAbilitySystemComponent;
 class UImage;
 class UTextBlock;
 class UVerticalBox;
@@ -66,4 +69,21 @@ private:
 
 	UFUNCTION()
 	void HandleCloseAnimationFinished();
+
+	// 사용 금지 상태(아이템 BlockedOwnerTags)면 메인 아이콘을 회색으로 표시
+	UPROPERTY(EditAnywhere, Category = "WH|QuickSlot")
+	FLinearColor BlockedIconColor = FLinearColor(0.25f, 0.25f, 0.25f, 1.0f);
+
+	FLinearColor DefaultIconColor = FLinearColor::White;
+	FGameplayTagContainer MainBlockedTags;
+	TWeakObjectPtr<UAbilitySystemComponent> OwnerAbilitySystem;
+	FDelegateHandle OwnerTagChangedHandle;
+
+	UFUNCTION()
+	void HandlePossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
+
+	void BindOwnerAbilitySystem(APawn* Pawn);
+	void UnbindOwnerAbilitySystem();
+	void HandleOwnerTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void RefreshMainIconBlocked();
 };

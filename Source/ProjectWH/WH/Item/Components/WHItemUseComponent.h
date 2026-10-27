@@ -9,6 +9,8 @@
 #include "WHItemUseComponent.generated.h"
 
 class AGridInventoryPickup;
+class UGridInventoryComponent;
+struct FGameplayTagContainer;
 
 UENUM(BlueprintType)
 enum class EWHItemDropBehavior : uint8
@@ -28,6 +30,11 @@ public:
 	void RequestUseItem(FGuid ItemInstanceId);
 	void RequestDropItem(FGuid ItemInstanceId);
 	void RequestDropRelic(FGuid RelicInstanceId);
+
+	// 아이템 사용 Fragment의 사용 금지 태그. 사용 Fragment가 없으면 nullptr. (퀵슬롯 표시용)
+	static const FGameplayTagContainer* FindBlockedOwnerTags(
+		const UGridInventoryComponent* Inventory,
+		FName DefinitionId);
 
 	// 일반 아이템의 버리기 방식.
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Item Drop")

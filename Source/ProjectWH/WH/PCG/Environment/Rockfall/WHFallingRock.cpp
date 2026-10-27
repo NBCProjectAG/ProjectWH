@@ -7,10 +7,17 @@
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
+#include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "WH/PCG/WHRoomComponent.h"
 #include "WH/PCG/Environment/Breakables/WHBreakableComponent.h"
+
+namespace
+{
+	// 여러 바위가 동시에 깨져도 컴포넌트 수가 과하게 늘지 않도록 막는다.
+	constexpr int32 MaxBreakPieceCount = 20;
+}
 
 AWHFallingRock::AWHFallingRock()
 {
@@ -48,6 +55,21 @@ AWHFallingRock::AWHFallingRock()
 	
 	Breakable = CreateDefaultSubobject<UWHBreakableComponent>(
 	TEXT("Breakable"));
+
+	// 기본값: 낮게 튀는 큰 파편과 넓게 튀는 잔돌.
+	FWHRockDebrisGroupStruct LargePieces;
+	LargePieces.Count = 4;
+	LargePieces.SizeRatioRange = FVector2D(0.22, 0.3);
+	LargePieces.SpreadAngle = 35.f;
+	LargePieces.SpeedRange = FVector2D(250.0, 400.0);
+	LargePieces.SpawnRadiusRatio = 0.35f;
+	FWHRockDebrisGroupStruct SmallPieces;
+	SmallPieces.Count = 6;
+	SmallPieces.SizeRatioRange = FVector2D(0.06, 0.12);
+	SmallPieces.SpreadAngle = 55.f;
+	SmallPieces.SpeedRange = FVector2D(350.0, 550.0);
+	SmallPieces.SpawnRadiusRatio = 0.4f;
+	BreakDebrisGroups = { LargePieces, SmallPieces };
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (Cube.Succeeded())
@@ -342,9 +364,16 @@ void AWHFallingRock::ApplyState()
 		LastVisualizedBreakGeneration = RockState.BreakGeneration;
 		// 서버 시각 추정의 작은 오차 때문에 막 발생한 연출을 누락하지 않는다.
 		const double Age = FMath::Max(0.0, GetServerTime() - RockState.BrokenAt);
-		if (GetNetMode() != NM_DedicatedServer && RockState.bHasGroundMark && Age <= 1.0)
+		// 낙하형 착지 파괴는 바닥 흔적 없이 파편만 남긴다.
+		if (GetNetMode() != NM_DedicatedServer && Age <= 1.0)
 		{
 			SpawnBreakDebris();
+			if (BreakEffect)
+			{
+				// 여러 바위가 연달아 깨져도 컴포넌트를 재사용한다.
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, BreakEffect, GetActorLocation(), GetActorRotation(),
+					FVector(1.f), true, true, ENCPoolMethod::AutoRelease);
+			}
 			ReceiveRockBroken(RockState.BreakDirection);
 		}
 	}
@@ -356,27 +385,54 @@ void AWHFallingRock::SpawnBreakDebris()
 	if (GetNetMode() == NM_DedicatedServer || !RockMesh->GetStaticMesh()) return;
 	DebrisStartedAt = RockState.BrokenAt;
 	const FVector Extent = GetRockHalfExtent();
-	for (int32 Index = 0; Index < 8; ++Index)
+	const double RockSize = Extent.GetMax();
+	// 묶음에 메시가 없으면 바위 후보 메시를 섞어 쓴다. BP가 이미 참조하는 메시라 추가 로드는 없다.
+	TArray<UStaticMesh*> RockPieceMeshes;
+	RockPieceMeshes.Add(RockMesh->GetStaticMesh());
+	for (const FWHRockMeshVariantStruct& Option : RockMeshOptions)
 	{
-		UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
-		Piece->SetMobility(EComponentMobility::Movable);
-		Piece->SetStaticMesh(RockMesh->GetStaticMesh());
-		for (int32 MaterialIndex = 0; MaterialIndex < RockMesh->GetNumMaterials(); ++MaterialIndex)
+		if (IsValid(Option.Mesh.Get())) RockPieceMeshes.AddUnique(Option.Mesh.Get());
+	}
+	for (const FWHRockDebrisGroupStruct& Group : BreakDebrisGroups)
+	{
+		TArray<UStaticMesh*> GroupMeshes;
+		for (UStaticMesh* Mesh : Group.Meshes)
 		{
-			Piece->SetMaterial(MaterialIndex, RockMesh->GetMaterial(MaterialIndex));
+			if (IsValid(Mesh)) GroupMeshes.AddUnique(Mesh);
 		}
-		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Piece->SetCanEverAffectNavigation(false);
-		Piece->SetCastShadow(false);
-		Piece->SetupAttachment(EffectBounds);
-		Piece->RegisterComponent();
-		const FVector LocalOffset((Index & 1) ? Extent.X * 0.35 : -Extent.X * 0.35,
-			(Index & 2) ? Extent.Y * 0.35 : -Extent.Y * 0.35,
-			Extent.Z + ((Index & 4) ? Extent.Z * 0.35 : -Extent.Z * 0.35));
-		BreakDebris.Add(Piece);
-		DebrisStartPositions.Add(GetActorTransform().TransformPosition(LocalOffset));
-		DebrisVelocities.Add(RockState.BreakDirection * 300.0
-			+ FVector(FMath::FRandRange(-180.f, 180.f), FMath::FRandRange(-180.f, 180.f), FMath::FRandRange(180.f, 350.f)));
+		const TArray<UStaticMesh*>& PieceMeshes = GroupMeshes.IsEmpty() ? RockPieceMeshes : GroupMeshes;
+		for (int32 GroupIndex = 0; GroupIndex < Group.Count && BreakDebris.Num() < MaxBreakPieceCount; ++GroupIndex)
+		{
+			UStaticMesh* PieceMesh = PieceMeshes[FMath::RandRange(0, PieceMeshes.Num() - 1)];
+			UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
+			Piece->SetMobility(EComponentMobility::Movable);
+			Piece->SetStaticMesh(PieceMesh);
+			if (PieceMesh == RockMesh->GetStaticMesh())
+			{
+				for (int32 MaterialIndex = 0; MaterialIndex < RockMesh->GetNumMaterials(); ++MaterialIndex)
+				{
+					Piece->SetMaterial(MaterialIndex, RockMesh->GetMaterial(MaterialIndex));
+				}
+			}
+			Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Piece->SetCanEverAffectNavigation(false);
+			Piece->SetCastShadow(false);
+			Piece->SetupAttachment(EffectBounds);
+			Piece->RegisterComponent();
+			const double Radius = Group.SpawnRadiusRatio;
+			const FVector LocalOffset(FMath::FRandRange(-Radius, Radius) * Extent.X, FMath::FRandRange(-Radius, Radius) * Extent.Y,
+				FMath::FRandRange(1.0 - Radius, 1.0 + Radius) * Extent.Z);
+			// 파괴 방향을 축으로 SpreadAngle 안에서 무작위로 튄다.
+			const FVector Direction = FMath::VRandCone(RockState.BreakDirection, FMath::DegreesToRadians(Group.SpreadAngle));
+			const double Speed = FMath::Max(0.0, FMath::FRandRange(Group.SpeedRange.X, Group.SpeedRange.Y));
+			// 조각마다 메시 크기가 달라서 바위 크기 기준으로 맞춘다.
+			const double SizeRatio = FMath::Max(0.01, FMath::FRandRange(Group.SizeRatioRange.X, Group.SizeRatioRange.Y));
+			const double MeshSize = FMath::Max(PieceMesh->GetBounds().BoxExtent.GetMax(), 1.0);
+			BreakDebris.Add(Piece);
+			DebrisStartPositions.Add(GetActorTransform().TransformPosition(LocalOffset));
+			DebrisVelocities.Add(Direction * Speed);
+			DebrisScales.Add(RockSize * SizeRatio / MeshSize);
+		}
 	}
 	UpdateBreakDebris();
 	SetActorTickEnabled(!BreakDebris.IsEmpty() || RockState.State == EWHRockfallStateType::Falling);
@@ -386,20 +442,24 @@ void AWHFallingRock::UpdateBreakDebris()
 {
 	if (BreakDebris.IsEmpty()) return;
 	const double Age = FMath::Max(0.0, GetServerTime() - DebrisStartedAt);
-	constexpr double Lifetime = 1.2;
+	const double Lifetime = FMath::Max(0.1f, BreakDebrisLifetime);
 	if (Age >= Lifetime)
 	{
 		ClearBreakDebris();
 		if (RockState.State != EWHRockfallStateType::Falling) SetActorTickEnabled(false);
 		return;
 	}
-	const double Size = 0.25 * (1.0 - Age / Lifetime);
+	const double Shrink = 1.0 - Age / Lifetime;
+	// 파편이 바닥을 뚫고 내려가지 않고 바닥 위에서 줄어들며 사라진다.
+	const double GroundZ = GetActorLocation().Z;
 	for (int32 Index = 0; Index < BreakDebris.Num(); ++Index)
 	{
-		BreakDebris[Index]->SetWorldLocation(DebrisStartPositions[Index] + DebrisVelocities[Index] * Age
-			+ FVector(0.0, 0.0, -490.0 * Age * Age));
+		FVector PieceLocation = DebrisStartPositions[Index] + DebrisVelocities[Index] * Age
+			+ FVector(0.0, 0.0, -490.0 * Age * Age);
+		PieceLocation.Z = FMath::Max(PieceLocation.Z, GroundZ);
+		BreakDebris[Index]->SetWorldLocation(PieceLocation);
 		BreakDebris[Index]->SetWorldRotation(FRotator(Age * 140.0, Index * 45.0 + Age * 190.0, Age * 80.0));
-		BreakDebris[Index]->SetWorldScale3D(VisualScale * Size);
+		BreakDebris[Index]->SetWorldScale3D(FVector(DebrisScales[Index] * Shrink));
 	}
 }
 
@@ -412,6 +472,7 @@ void AWHFallingRock::ClearBreakDebris()
 	BreakDebris.Reset();
 	DebrisStartPositions.Reset();
 	DebrisVelocities.Reset();
+	DebrisScales.Reset();
 }
 
 void AWHFallingRock::ApplyImpactDamage()
@@ -449,6 +510,14 @@ void AWHFallingRock::LandRock()
 	FWHRockfallStateStruct Next = RockState;
 	Next.State = EWHRockfallStateType::Landed;
 	Next.bHasGroundMark = false;
+	if (LandingMode == EWHRockfallLandingModeType::DamageOnly)
+	{
+		// 낙하형은 땅에 박히지 않고 착지 즉시 부서진다.
+		Next.State = EWHRockfallStateType::Broken;
+		Next.BreakGeneration = Next.Generation;
+		Next.BrokenAt = GetServerTime();
+		Next.BreakDirection = FVector::UpVector;
+	}
 	CommitRockState(Next);
 	if (bAllowImpactDamage)
 	{
@@ -469,7 +538,8 @@ void AWHFallingRock::LandRock()
 	}
 	if (LandingMode == EWHRockfallLandingModeType::DamageOnly)
 	{
-		SetLifeSpan(FMath::Max(0.1f, DamageOnlyLifetime));
+		// 클라이언트 파편은 액터 제거와 함께 지워지므로 연출 시간만큼 남겨 둔다.
+		SetLifeSpan(FMath::Max(DamageOnlyLifetime, BreakDebrisLifetime + 0.2f));
 		return;
 	}
 	GetWorldTimerManager().SetTimer(TerrainTimerHandle, this, &ThisClass::TryEnableTerrainCollision, 0.1f, true);

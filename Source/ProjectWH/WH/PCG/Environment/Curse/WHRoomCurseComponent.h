@@ -3,6 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "ActiveGameplayEffectHandle.h"
 #include "Blueprint/UserWidget.h"
+#include "WHGimmickCurseComponent.h"
 #include "WHRoomCurseComponent.generated.h"
 
 class AWHMonsterCharacterBase;
@@ -15,10 +16,25 @@ class UTextBlock;
 class UImage;
 class UTexture2D;
 class AGameModeBase;
+class UInputAction;
+class UInputMappingContext;
+class UWHRoomMonsterSpawnerComponent;
 
 UENUM(BlueprintType) enum class EWHCurseRoomState : uint8 { Waiting, Preparing, Intro, Combat, Completing, Cleared, ConfigurationError };
 UENUM(BlueprintType) enum class EWHCurseRole : uint8 { Shaman, Escort, Archer, Goblin };
-UENUM(BlueprintType) enum class EWHCurseKind : uint8 { Slow, AttackDown, DefenseDown, BasicSeal, Skill1Seal, Skill2Seal, NoHealing, ReverseMovement, DashSeal };
+UENUM(BlueprintType) enum class EWHCurseKind : uint8 { Slow, AttackDown, DefenseDown, BasicSeal, Skill1Seal, Skill2Seal, PotionBlocked, ReverseMovement, DashSeal };
+
+/** A source actor and an existing room spawner. New encounters install no summon bindings. */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHCurseLeaderSummonStruct
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FName LeaderSlotName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FName SpawnerComponentName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) EWHCurseRole SummonRole = EWHCurseRole::Goblin;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0")) float Interval = 0.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0")) float FirstDelay = 0.f;
+};
 
 USTRUCT(BlueprintType)
 struct FWHCurseSpawnSlot
@@ -27,7 +43,40 @@ struct FWHCurseSpawnSlot
     UPROPERTY(EditAnywhere, BlueprintReadWrite) FName ComponentName;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) TSubclassOf<AWHMonsterCharacterBase> MonsterClass;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) EWHCurseRole Role = EWHCurseRole::Goblin;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0",ClampMax="1")) int32 Tower = 0;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0",DisplayName="Group Index")) int32 Tower = 0;
+};
+
+
+UENUM(BlueprintType)
+enum class EWHCurseClearPolicy : uint8 { Manual, RequiredLeadersDead, AllMembersDead };
+
+/** A logical encounter group. No actor count, physical tower or curse pool is installed by default. */
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHCurseGroupSettingsStruct
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FName GroupId;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FName CenterComponentName;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<EWHCurseKind> CursePool;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor DisplayColor = FLinearColor::White;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bRequiredForClear = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bRemoveCurseOnLeaderDeath = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bEscortsProtectLeader = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0",ClampMax="1")) float DamageReductionPerEscort = .25f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bEnrageArchersOnLeaderDeath = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ClampMin="0")) float ArcherAttackMultiplier = 2.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bApplyMemberPolicy = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bFixLeaderPose = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bConstrainMembersToBounds = false;
+};
+
+USTRUCT(BlueprintType)
+struct FWHCurseSelectionStruct
+{
+    GENERATED_BODY()
+    UPROPERTY(BlueprintReadOnly) int32 Group = INDEX_NONE;
+    UPROPERTY(BlueprintReadOnly) EWHCurseKind Kind = EWHCurseKind::Slow;
+    UPROPERTY(BlueprintReadOnly) bool bActive = true;
 };
 
 USTRUCT(BlueprintType)
@@ -35,12 +84,17 @@ struct FWHCurseAssignment
 {
     GENERATED_BODY()
     UPROPERTY(BlueprintReadOnly) TObjectPtr<APlayerState> Player;
-    UPROPERTY(BlueprintReadOnly) EWHCurseKind Red = EWHCurseKind::Slow;
-    UPROPERTY(BlueprintReadOnly) EWHCurseKind Blue = EWHCurseKind::BasicSeal;
-    UPROPERTY(BlueprintReadOnly) bool bRedActive = true;
-    UPROPERTY(BlueprintReadOnly) bool bBlueActive = true;
+    UPROPERTY(BlueprintReadOnly) TArray<FWHCurseSelectionStruct> Curses;
 };
 
+USTRUCT(BlueprintType)
+struct FWHCursePresentationStruct
+{
+    GENERATED_BODY()
+    UPROPERTY(BlueprintReadOnly) FText Description;
+    UPROPERTY(BlueprintReadOnly) TObjectPtr<UTexture2D> Icon;
+    UPROPERTY(BlueprintReadOnly) FLinearColor Color = FLinearColor::White;
+};
 /** Replicated, room-specific monster policy. Never alters the shared monster defaults. */
 UCLASS(ClassGroup=(WH), meta=(BlueprintSpawnableComponent))
 class PROJECTWH_API UWHCurseMemberComponent : public UActorComponent
@@ -48,7 +102,7 @@ class PROJECTWH_API UWHCurseMemberComponent : public UActorComponent
     GENERATED_BODY()
 public:
     UWHCurseMemberComponent();
-    void Initialize(EWHCurseRole InRole, bool bGuardPose, const FTransform& Home, const FVector& TowerCenter, UAnimMontage* Montage, float PoseTime, FVector2D Bounds);
+    void Initialize(EWHCurseRole InRole, bool bGuardPose, const FTransform& Home, const FVector& TowerCenter, UAnimMontage* Montage, float PoseTime, FVector2D Bounds, bool bFixLeader = true, bool bConstrainMovement = true);
     virtual void TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Fn) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 private:
@@ -60,26 +114,29 @@ private:
     UPROPERTY(ReplicatedUsing=OnRep_Policy) float ShamanPoseTime = .6f;
     UPROPERTY(Replicated) FVector2D MovementBounds = FVector2D(120,140);
     UFUNCTION() void OnRep_Policy();
+    UPROPERTY(Replicated) bool bConstrainToBounds = false;
     bool bPoseApplied = false;
 };
 
-/** Level-owned presenter, instantiated per local player without modifying the shared HUD/PC. */
+
+class UVerticalBox;
+
 UCLASS(Blueprintable)
 class PROJECTWH_API UWHCurseIntroWidget : public UUserWidget
 {
     GENERATED_BODY()
 public:
-    void Present(const FText& Red, const FText& Blue, UTexture2D* RedIcon, UTexture2D* BlueIcon);
+    void PresentCurses(const FText& Heading, const TArray<FWHCursePresentationStruct>& Entries);
 protected:
     virtual void NativeOnInitialized() override;
 private:
-    UPROPERTY(Transient) TObjectPtr<UTextBlock> RedText;
-    UPROPERTY(Transient) TObjectPtr<UTextBlock> BlueText;
-    UPROPERTY(Transient) TObjectPtr<UImage> RedImage;
-    UPROPERTY(Transient) TObjectPtr<UImage> BlueImage;
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> Title;
+    UPROPERTY(Transient) TObjectPtr<UVerticalBox> Lines;
+    UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> Texts;
+    UPROPERTY(Transient) TArray<TObjectPtr<UImage>> Images;
 };
 
-/** New curse-room implementation. All gameplay mutations are confined to this room's participants. */
+/** Optional encounter orchestration. New instances have no groups or spawn preset. */
 UCLASS(ClassGroup=(WH), meta=(BlueprintSpawnableComponent))
 class PROJECTWH_API UWHRoomCurseComponent : public UActorComponent
 {
@@ -92,12 +149,25 @@ public:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Placement") TArray<FWHCurseSpawnSlot> SpawnSlots;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Intro") bool bEnableEntryPresentation = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Summoning") TArray<FWHCurseLeaderSummonStruct> LeaderSummons;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category="Curse|Groups") TArray<FWHCurseGroupSettingsStruct> Groups;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") bool bAutoStartOnPartyEntry = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") bool bSpawnConfiguredMembers = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") EWHCurseClearPolicy ClearPolicy = EWHCurseClearPolicy::Manual;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") bool bKillRemainingMonstersOnClear = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") bool bCleanupMonsterAttacksOnClear = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") bool bReapplyCursesWhileActive = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Intro") bool bEnableEntryPresentation = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Intro") bool bPauseWorldForEntry = false;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Intro", meta=(ClampMin="0.1")) float IntroSeconds = 2.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Intro") FText IntroHeading;
     UPROPERTY(EditAnywhere, Category="Curse|Intro") TSubclassOf<UWHCurseIntroWidget> IntroWidgetClass;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Red", meta=(ClampMin="0",ClampMax="0.99")) float SlowReduction = .4f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Red", meta=(ClampMin="0",ClampMax="0.99")) float AttackReduction = .4f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Red", meta=(ClampMin="0",ClampMax="0.99")) float DefenseReduction = .5f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Blue") bool bBlockHealingPotions = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Blue") bool bBlockAllPotions = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Blue", meta=(DisplayName="Reverse Skill Targeting Movement")) bool bReverseSkillTargetingMovement = false;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Monsters") bool bFixedEscortGuardPose = true;
     UPROPERTY(EditAnywhere, Category="Curse|Monsters") TObjectPtr<UAnimMontage> ShamanPoseMontage;
     UPROPERTY(EditAnywhere, Category="Curse|Monsters", meta=(ClampMin="0")) float ShamanPoseTime = .6f;
@@ -110,13 +180,21 @@ public:
     UPROPERTY(EditAnywhere, Category="Curse|Effects") TSubclassOf<UGameplayEffect> ProtectionEffect;
     UPROPERTY(EditAnywhere, Category="Curse|Effects") TSubclassOf<UGameplayEffect> FullProtectionEffect;
     UPROPERTY(EditAnywhere, Category="Curse|Effects") TSubclassOf<UGameplayEffect> ArcherEnrageEffect;
+    UPROPERTY(EditAnywhere, Category="Curse|Effects") TSubclassOf<UGameplayEffect> AllPotionBlockEffect;
+    UPROPERTY(EditAnywhere, Category="Curse|Effects") TSoftObjectPtr<UInputAction> ReverseMoveAction;
+    UPROPERTY(EditAnywhere, Category="Curse|Effects") TSoftObjectPtr<UInputMappingContext> ReverseMoveSourceContext;
+    UPROPERTY(EditAnywhere, Category="Curse|Effects") int32 ReverseMovePriority = 100;
     UPROPERTY(BlueprintReadOnly, Replicated, Category="Curse|State") EWHCurseRoomState State = EWHCurseRoomState::Waiting;
     UPROPERTY(BlueprintReadOnly, Replicated, Category="Curse|State") TArray<FWHCurseAssignment> Assignments;
     UPROPERTY(BlueprintReadOnly, Replicated, Category="Curse|State") TArray<bool> ShamanDead;
     UPROPERTY(BlueprintReadOnly, Replicated, Category="Curse|State") TArray<int32> LivingEscorts;
     UPROPERTY(BlueprintReadOnly, Replicated, Category="Curse|State") FString ConfigurationError;
+    UPROPERTY(BlueprintReadOnly, Replicated, Category="Curse|State") TObjectPtr<UWHGimmickCurseComponent> CurseGranter;
     UFUNCTION(BlueprintPure, Category="Curse") bool ValidateConfiguration(FString& Reason) const;
-    static FText Describe(EWHCurseKind Kind, float Reduction);
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Curse") void StartEncounter();
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Curse") void FinishEncounter();
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Curse") bool RegisterEncounterMember(AWHMonsterCharacterBase* Monster, EWHCurseRole Role, int32 Group, FName SourceSlotName = NAME_None);
+    FText Describe(EWHCurseKind Kind, float Reduction) const;
 private:
     struct FMember
     {
@@ -126,27 +204,39 @@ private:
         bool bDeathObserved = false;
         bool bEnraged = false;
         FActiveGameplayEffectHandle Protection;
+        FActiveGameplayEffectHandle Enrage;
         bool bFullProtection = false;
+        FName SourceSlotName;
     };
-    struct FPlayerEffects
+    struct FLeaderSummon
     {
-        TWeakObjectPtr<AWHCharacter> Pawn;
-        FActiveGameplayEffectHandle Red, Blue;
+        TWeakObjectPtr<AWHMonsterCharacterBase> Leader;
+        TWeakObjectPtr<UWHRoomMonsterSpawnerComponent> Spawner;
+        int32 Group = INDEX_NONE;
+        int32 SettingsIndex = INDEX_NONE;
+        double NextGameTime = 0.;
+        bool bEnabled = false;
     };
-    void StartEncounter();
+    bool ResolveLeaderSummons(FString& Reason);
+    void BeginCombat();
+    void UpdateLeaderSummons();
+    void StopLeaderSummons();
+    void FailStart(const FString& Reason);
+    void EnsureCurseGranter();
     void UpdateEncounter();
     void UpdateProtection();
-    void FinishEncounter();
     void ApplyAssignment(int32 Index);
-    void RemovePlayerEffects(int32 Index, bool bRed, bool bBlue);
+    bool ShouldCompleteEncounter() const;
     void UpdateLocalPresentation();
     void ReleasePause();
     bool CanReleaseIntroPause() const;
     FActiveGameplayEffectHandle Apply(UAbilitySystemComponent* ASC, TSubclassOf<UGameplayEffect> Effect, float Multiplier) const;
     UTexture2D* IconFor(EWHCurseKind Kind) const;
+    TSubclassOf<UGameplayEffect> EffectFor(EWHCurseKind Kind) const;
     TWeakObjectPtr<UWHRoomComponent> Room;
     TArray<FMember> Members;
-    TArray<FPlayerEffects> PlayerEffects;
+    TArray<FLeaderSummon> ActiveSummons;
+    TArray<TWeakObjectPtr<AWHCharacter>> AssignedPawns;
     TMap<TWeakObjectPtr<APlayerController>,TWeakObjectPtr<UWHCurseIntroWidget>> LocalWidgets;
     TWeakObjectPtr<AGameModeBase> PauseGameMode;
     double PauseStartedReal = 0.;
