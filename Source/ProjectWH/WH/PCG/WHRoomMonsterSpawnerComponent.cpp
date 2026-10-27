@@ -1,6 +1,7 @@
 #include "WHRoomMonsterSpawnerComponent.h"
 
 #include "WHRoomComponent.h"
+#include "Environment/InfChallenge/WHInfVillageExitComponent.h"
 #include "Components/DungeonContentZoneComponent.h"
 #include "Generation/DungeonContentSet.h"
 #include "Rooms/DungeonRoomBase.h"
@@ -116,6 +117,17 @@ UWHRoomMonsterSpawnerComponent::GetEligibleZones() const
 	return Zones;
 }
 
+TArray<UWHInfVillageExitComponent*> UWHRoomMonsterSpawnerComponent::GetSpawnExits() const
+{
+	TArray<UWHInfVillageExitComponent*> Result;
+	if (!GetOwner()) return Result;
+	TInlineComponentArray<UWHInfVillageExitComponent*> Exits(GetOwner());
+	for (const FName Name : SpawnExitComponentNames)
+		for (UWHInfVillageExitComponent* Exit : Exits)
+			if (IsValid(Exit) && Exit->GetFName() == Name) { Result.AddUnique(Exit); break; }
+	return Result;
+}
+
 int32 UWHRoomMonsterSpawnerComponent::CountLivingSpawnedMonsters() const
 {
 	int32 Count = 0;
@@ -137,7 +149,7 @@ void UWHRoomMonsterSpawnerComponent::StartSpawning()
 	}
 	if (!CanStartSpawning())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[WHRoomSpawner] %s cannot start: room, MonsterSet, or Monster zones unavailable"), *GetName());
+		UE_LOG(LogTemp, Warning, TEXT("[WHRoomSpawner] %s cannot start: room, MonsterSet, zones or entrances unavailable"), *GetName());
 		return;
 	}
 	if (SourceActorClass)
@@ -192,8 +204,10 @@ void UWHRoomMonsterSpawnerComponent::StartSpawning()
 
 bool UWHRoomMonsterSpawnerComponent::CanStartSpawning() const
 {
+	const bool bPlacementReady = SpawnExitComponentNames.IsEmpty()
+		? !GetEligibleZones().IsEmpty() : GetSpawnExits().Num() == SpawnExitComponentNames.Num();
 	return !bHasStarted && CanSpawn() && MonsterSet && !MonsterSet->Entries.IsEmpty()
-		&& !GetEligibleZones().IsEmpty();
+		&& bPlacementReady;
 }
 
 void UWHRoomMonsterSpawnerComponent::HandleSourceActorDestroyed(AActor* DestroyedActor)
@@ -241,12 +255,42 @@ void UWHRoomMonsterSpawnerComponent::SpawnSequenceWave()
 		return;
 	}
 
+	if (!PendingEntranceSpawns.IsEmpty()) return;
 	SpawnWave();
 	++CompletedWaveCount;
 	if (RepeatInterval <= 0.f || (MaxWaveCount > 0 && CompletedWaveCount >= MaxWaveCount))
 	{
-		StopSpawning();
+		// A final wave may still be waiting for a clear entrance. Explicit StopSpawning cancels it.
+		bSpawning = false;
+		GetWorld()->GetTimerManager().ClearTimer(RepeatTimerHandle);
 	}
+}
+
+AWHMonsterCharacterBase* UWHRoomMonsterSpawnerComponent::TrySpawnFromEntrances(TSubclassOf<AWHMonsterCharacterBase> MonsterClass)
+{
+	const TArray<UWHInfVillageExitComponent*> Exits = GetSpawnExits();
+	if (Exits.IsEmpty() || Exits.Num() != SpawnExitComponentNames.Num()) return nullptr;
+	const int32 FirstExit = RandomStream.RandRange(0, Exits.Num() - 1);
+	for (int32 Offset = 0; Offset < Exits.Num(); ++Offset)
+		if (AWHMonsterCharacterBase* Monster = Exits[(FirstExit + Offset) % Exits.Num()]->SpawnMonster(MonsterClass))
+		{
+			SpawnedMonsters.Add(Monster);
+			RoomComponent->RegisterRoomMonster(Monster);
+			return Monster;
+		}
+	return nullptr;
+}
+
+void UWHRoomMonsterSpawnerComponent::RetryPendingEntranceSpawns()
+{
+	if (!CanSpawn() || (SourceActorClass && (!IsValid(SpawnedSourceActor) || bSourceDefeated)))
+	{
+		StopSpawning();
+		return;
+	}
+	if (!PendingEntranceSpawns.IsEmpty() && (MaxLivingMonsters <= 0 || CountLivingSpawnedMonsters() < MaxLivingMonsters))
+		if (TrySpawnFromEntrances(PendingEntranceSpawns[0])) PendingEntranceSpawns.RemoveAt(0);
+	if (PendingEntranceSpawns.IsEmpty()) GetWorld()->GetTimerManager().ClearTimer(EntranceRetryTimerHandle);
 }
 
 int32 UWHRoomMonsterSpawnerComponent::SpawnWave()
@@ -255,6 +299,38 @@ int32 UWHRoomMonsterSpawnerComponent::SpawnWave()
 		|| (SourceActorClass && (!IsValid(SpawnedSourceActor) || bSourceDefeated)))
 	{
 		return 0;
+	}
+
+	if (!SpawnExitComponentNames.IsEmpty())
+	{
+		// Backpressure: retain one blocked wave rather than accumulating waves or releasing a burst.
+		if (!PendingEntranceSpawns.IsEmpty()) return 0;
+		const TArray<UWHInfVillageExitComponent*> Exits = GetSpawnExits();
+		if (Exits.Num() != SpawnExitComponentNames.Num())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[WHRoomSpawner] %s has missing or duplicate entrance names"), *GetName());
+			return 0;
+		}
+		const int32 MinCount = FMath::Max(0, MinSpawnCount);
+		const int32 TargetCount = RandomStream.RandRange(MinCount, FMath::Max(MinCount, MaxSpawnCount));
+		int32 SpawnedCount = 0;
+		int32 LivingCount = MaxLivingMonsters > 0 ? CountLivingSpawnedMonsters() : 0;
+		for (int32 Index = 0; Index < TargetCount; ++Index)
+		{
+			if (MaxLivingMonsters > 0 && LivingCount + PendingEntranceSpawns.Num() >= MaxLivingMonsters) break;
+			const TSubclassOf<AActor> Class = MonsterSet->PickRandomContentClass(RandomStream);
+			if (!Class || !Class->IsChildOf(AWHMonsterCharacterBase::StaticClass())) continue;
+			if (TrySpawnFromEntrances(Class.Get()))
+			{
+				++SpawnedCount;
+				++LivingCount;
+			}
+			else if (bRetryBlockedEntranceSpawns) PendingEntranceSpawns.Add(Class.Get());
+		}
+		if (!PendingEntranceSpawns.IsEmpty())
+			GetWorld()->GetTimerManager().SetTimer(EntranceRetryTimerHandle, this,
+				&UWHRoomMonsterSpawnerComponent::RetryPendingEntranceSpawns, FMath::Max(.1f, EntranceRetryInterval), true);
+		return SpawnedCount;
 	}
 
 	const TArray<UDungeonContentZoneComponent*> Zones = GetEligibleZones();
@@ -339,8 +415,10 @@ void UWHRoomMonsterSpawnerComponent::StopSpawning()
 {
 	bSpawning = false;
 	bSourceSpawnFailed = false;
+	PendingEntranceSpawns.Reset();
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(RepeatTimerHandle);
+		World->GetTimerManager().ClearTimer(EntranceRetryTimerHandle);
 	}
 }

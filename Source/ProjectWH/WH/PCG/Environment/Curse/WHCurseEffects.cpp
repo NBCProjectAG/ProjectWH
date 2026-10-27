@@ -12,6 +12,9 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseBasic, "State.Room.Curse.Blue.BasicSeal")
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseSkill1, "State.Room.Curse.Blue.Skill1Seal");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseSkill2, "State.Room.Curse.Blue.Skill2Seal");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseDash, "State.Room.Curse.Blue.DashSeal");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseHealingPotion, "State.Room.Curse.Blue.PotionBlocked.Healing");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseAllPotion, "State.Room.Curse.Blue.PotionBlocked.All");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseReverse, "State.Room.Curse.Blue.ReverseMovement");
 
 UWHCurseEffect::UWHCurseEffect()
 {
@@ -42,6 +45,10 @@ void UWHCurseEffect::ConfigureBlock(const TCHAR* AbilityTag, const TCHAR* StateT
     Blocked.AddTag(FGameplayTag::RequestGameplayTag(AbilityTag));
     Block->SetAndApplyBlockedAbilityTagChanges(Blocked);
     GEComponents.Add(Block);
+    ConfigureState(StateTag);
+}
+void UWHCurseEffect::ConfigureState(const TCHAR* StateTag)
+{
     auto* Tags = CreateDefaultSubobject<UTargetTagsGameplayEffectComponent>(TEXT("CurseState"));
     FInheritedTagContainer Granted;
     Granted.AddTag(FGameplayTag::RequestGameplayTag(StateTag));
@@ -55,6 +62,9 @@ UWHCurseBasicSealEffect::UWHCurseBasicSealEffect() { ConfigureBlock(TEXT("Abilit
 UWHCurseSkill1SealEffect::UWHCurseSkill1SealEffect() { ConfigureBlock(TEXT("Ability.Skill1"), TEXT("State.Room.Curse.Blue.Skill1Seal")); ConfigureIcon(TEXT("Skill1Seal")); }
 UWHCurseSkill2SealEffect::UWHCurseSkill2SealEffect() { ConfigureBlock(TEXT("Ability.Skill2"), TEXT("State.Room.Curse.Blue.Skill2Seal")); ConfigureIcon(TEXT("Skill2Seal")); }
 UWHCurseDashSealEffect::UWHCurseDashSealEffect() { ConfigureBlock(TEXT("Ability.Movement.Dash"), TEXT("State.Room.Curse.Blue.DashSeal")); ConfigureIcon(TEXT("DashSeal")); }
+UWHCursePotionBlockEffect::UWHCursePotionBlockEffect() { ConfigureState(TEXT("State.Room.Curse.Blue.PotionBlocked.Healing")); ConfigureIcon(TEXT("PotionBlocked")); }
+UWHCurseAllPotionBlockEffect::UWHCurseAllPotionBlockEffect() { ConfigureState(TEXT("State.Room.Curse.Blue.PotionBlocked.All")); ConfigureIcon(TEXT("PotionBlocked")); }
+UWHCurseReverseMovementEffect::UWHCurseReverseMovementEffect() { ConfigureState(TEXT("State.Room.Curse.Blue.ReverseMovement")); ConfigureIcon(TEXT("ReverseMovement")); }
 UWHCurseProtectionEffect::UWHCurseProtectionEffect() { ConfigureMultiplier(UWHCharacterAttributeSet::GetDamageTakenMultiplierAttribute()); }
 UWHCurseArcherEnrageEffect::UWHCurseArcherEnrageEffect() { ConfigureMultiplier(UWHCharacterAttributeSet::GetAttackPowerAttribute()); }
 UWHCurseFullProtectionEffect::UWHCurseFullProtectionEffect()

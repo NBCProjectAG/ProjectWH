@@ -130,6 +130,15 @@ void UWHItemUseComponent::UseItemOnServer(FGuid ItemInstanceId)
 		return;
 	}
 
+		// 사용 금지 상태면 효과 적용·수량 차감 전에 거부.
+	if (ASC->HasAnyMatchingGameplayTags(UseFragment->BlockedOwnerTags))
+	{
+		UE_LOG(LogTemp, Log,
+			TEXT("[WHItemUse] Blocked Item=%s by owner tags."),
+			*Slot.Item->GetDefinitionId().ToString());
+		return;
+	}
+
 	TArray<FGameplayEffectSpecHandle> EffectSpecs;
 
 	for (const FWHItemEffectSpecStruct& EffectData : UseFragment->Effects)
@@ -254,6 +263,43 @@ void UWHItemUseComponent::UseItemOnServer(FGuid ItemInstanceId)
 		QuantityBefore,
 		QuantityAfter,
 		static_cast<int32>(RemoveResult));
+}
+
+const FGameplayTagContainer* UWHItemUseComponent::FindBlockedOwnerTags(
+	const UGridInventoryComponent* Inventory,
+	FName DefinitionId)
+{
+	if (!Inventory || !Inventory->ItemDefinitions || DefinitionId.IsNone())
+	{
+		return nullptr;
+	}
+
+	const FWHItemDefinitionRowStruct* ItemRow =
+		Inventory->ItemDefinitions->FindRow<FWHItemDefinitionRowStruct>(
+			DefinitionId,
+			TEXT("BlockedOwnerTags"),
+			false);
+
+	const UWHItemDefinitionDataAsset* Definition =
+		ItemRow && !ItemRow->ItemDefinition.IsNull()
+		? ItemRow->ItemDefinition.LoadSynchronous()
+		: nullptr;
+
+	if (!Definition)
+	{
+		return nullptr;
+	}
+
+	for (const TObjectPtr<UWHItemFragment>& Fragment : Definition->Fragments)
+	{
+		if (const UWHItemUseEffectFragment* UseFragment =
+			Cast<UWHItemUseEffectFragment>(Fragment))
+		{
+			return &UseFragment->BlockedOwnerTags;
+		}
+	}
+
+	return nullptr;
 }
 
 void UWHItemUseComponent::RequestDropItem(FGuid ItemInstanceId)

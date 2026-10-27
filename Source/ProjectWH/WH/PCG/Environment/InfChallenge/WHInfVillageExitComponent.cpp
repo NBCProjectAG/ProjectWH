@@ -7,6 +7,7 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/DungeonContentZoneComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
@@ -145,6 +146,28 @@ bool UWHInfVillageExitComponent::FindReleasePoint(const AWHMonsterCharacterBase*
 	if (!Defaults) return false;
 	const auto* Capsule=Defaults->GetCapsuleComponent();
 	const float R=Capsule->GetScaledCapsuleRadius(),H=Capsule->GetScaledCapsuleHalfHeight();
+	if (!ReleaseZoneComponentName.IsNone())
+	{
+		TInlineComponentArray<UDungeonContentZoneComponent*> Zones(GetOwner());
+		UDungeonContentZoneComponent* Zone = nullptr;
+		for (auto* Candidate : Zones) if (Candidate->GetFName() == ReleaseZoneComponentName) { Zone = Candidate; break; }
+		if (!Zone) return false;
+		FRandomStream PlacementRandom(FMath::Rand());
+		FCollisionQueryParams Clearance(SCENE_QUERY_STAT(SpawnEntranceRelease), false);
+		const float Spacing = FMath::Max(90.f, 2.f * R + 20.f);
+		for (int32 Attempt = 0; Attempt < 8; ++Attempt)
+		{
+			FVector Point;
+			if (!Zone->FindSpawnPoint(PlacementRandom, R, 8, 350.f, Point)) continue;
+			Point.Z += H + 2.f;
+			if (GetWorld()->OverlapBlockingTestByChannel(Point, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(R,H), Clearance)) continue;
+			bool bReserved = false;
+			for (const auto& Weak : Reservations)
+				if (Weak.IsValid() && Weak->IsEmerging() && FVector::DistSquared2D(Point,Weak->GetDestination()) < FMath::Square(Spacing) && FMath::Abs(Point.Z-Weak->GetDestination().Z) < 2.f*H) { bReserved = true; break; }
+			if (!bReserved) { Out = Point; return true; }
+		}
+		return false;
+	}
 	FCollisionQueryParams FloorQ(SCENE_QUERY_STAT(InfVillageFloor),false);
 	TInlineComponentArray<UStaticMeshComponent*> Meshes(GetOwner());
 	for (const auto* M:Meshes) if (M->ComponentHasTag(TEXT("InfVillageHut"))) FloorQ.AddIgnoredComponent(M);

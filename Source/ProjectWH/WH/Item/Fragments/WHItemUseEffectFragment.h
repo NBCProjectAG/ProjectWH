@@ -17,6 +17,10 @@ public:
 	UPROPERTY(	EditDefaultsOnly,	BlueprintReadOnly,	Category = "WH|Use")
 	TArray<FWHItemEffectSpecStruct> Effects;
 
+		// 사용자에게 이 태그 중 하나라도 있으면 사용 거부. 효과 적용·수량 차감 없음.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Use")
+	FGameplayTagContainer BlockedOwnerTags;
+
 	// Cosmetic only: follows the successfully applied duration GE, including refresh/removal.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Use|Visual")
 	bool bZombieAura = false;

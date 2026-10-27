@@ -10,6 +10,7 @@ class UDungeonContentZoneComponent;
 class UWHRoomComponent;
 class AWHMonsterCharacterBase;
 class UAbilitySystemComponent;
+class UWHInfVillageExitComponent;
 
 UENUM(BlueprintType)
 enum class EWHMonsterSpawnRotationMode : uint8
@@ -51,6 +52,20 @@ public:
 	/** 지정하면 해당 이름의 Zone만 사용한다. 비우면 기존 방식으로 동작한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner")
 	FName ZoneComponentName = NAME_None;
+
+	/** Optional doorway components. Empty preserves ordinary zone spawning. Wave counts are total, not per doorway. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Entrance")
+	TArray<FName> SpawnExitComponentNames;
+
+	/** Keep a blocked entrance wave and retry it before accepting another wave. Does not exceed the living cap. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Entrance")
+	bool bRetryBlockedEntranceSpawns = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Entrance", meta = (ClampMin = "0.1", Units = "s"))
+	float EntranceRetryInterval = .25f;
+
+	UFUNCTION(BlueprintPure, Category = "WH|Spawner|Entrance")
+	int32 GetPendingEntranceCount() const { return PendingEntranceSpawns.Num(); }
 
 	/** Optional source spawned when this spawner starts. Destruction, or monster death, stops future waves. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Source")
@@ -113,7 +128,7 @@ public:
 	bool CanStartSpawning() const;
 
 	/** Keep Kill All pending until both spawning and the configured source have ended. */
-	bool HasPendingWaves() const { return bSpawning || bSourceSpawnFailed || (IsValid(SpawnedSourceActor) && !bSourceDefeated); }
+	bool HasPendingWaves() const { return bSpawning || !PendingEntranceSpawns.IsEmpty() || bSourceSpawnFailed || (IsValid(SpawnedSourceActor) && !bSourceDefeated); }
 	
 	/** 이 스포너가 생성한 몬스터 기록을 읽기 전용으로 반환한다. */
 	const TArray<TWeakObjectPtr<AWHMonsterCharacterBase>>& GetSpawnedMonsterRecords() const	{ return SpawnedMonsters; }
@@ -130,7 +145,10 @@ private:
 	void UnbindSourceDeath();
 	void SpawnTimedWave();
 	void SpawnSequenceWave();
+	AWHMonsterCharacterBase* TrySpawnFromEntrances(TSubclassOf<AWHMonsterCharacterBase> MonsterClass);
+	void RetryPendingEntranceSpawns();
 	TArray<UDungeonContentZoneComponent*> GetEligibleZones() const;
+	TArray<UWHInfVillageExitComponent*> GetSpawnExits() const;
 	int32 CountLivingSpawnedMonsters() const;
 	bool CanSpawn() const;
 
@@ -143,6 +161,9 @@ private:
 	TArray<TWeakObjectPtr<AWHMonsterCharacterBase>> SpawnedMonsters;
 	FRandomStream RandomStream;
 	FTimerHandle RepeatTimerHandle;
+	FTimerHandle EntranceRetryTimerHandle;
+	UPROPERTY(Transient)
+	TArray<TSubclassOf<AWHMonsterCharacterBase>> PendingEntranceSpawns;
 	int32 CompletedWaveCount = 0;
 	bool bHasStarted = false;
 	bool bSpawning = false;

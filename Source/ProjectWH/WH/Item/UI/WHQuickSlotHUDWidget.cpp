@@ -13,20 +13,33 @@
 
 #include "WH/Item/Components/WHQuickSlotComponent.h"
 #include "WH/Item/UI/WHQuickSlotMenuEntryWidget.h"
+#include "WH/Item/Components/WHItemUseComponent.h"
 #include "Animation/WidgetAnimation.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 
 void UWHQuickSlotHUDWidget::NativeConstruct()
 {
     Super::NativeConstruct();
 
+    if (MainItemIcon)
+    {
+        DefaultIconColor = MainItemIcon->GetColorAndOpacity();
+    }
+
     if (APlayerController* PC = GetOwningPlayer())
     {
         QuickSlots = PC->FindComponentByClass<UWHQuickSlotComponent>();
-        
+
         InventoryComponent =
           PC->PlayerState
            ? PC->PlayerState->FindComponentByClass<UGridInventoryComponent>()
              : nullptr;
+
+        // 사용 금지 상태는 폰 ASC 태그로 판단 (부활·빙의 변경 시 다시 연결)
+        PC->OnPossessedPawnChanged.AddUniqueDynamic(
+            this, &ThisClass::HandlePossessedPawnChanged);
+        BindOwnerAbilitySystem(PC->GetPawn());
     }
 
     if (QuickSlots)
@@ -79,9 +92,16 @@ void UWHQuickSlotHUDWidget::NativeDestruct()
             this, &ThisClass::RefreshMainSlot);
     }
     
+    if (APlayerController* PC = GetOwningPlayer())
+    {
+        PC->OnPossessedPawnChanged.RemoveDynamic(
+            this, &ThisClass::HandlePossessedPawnChanged);
+    }
+
+    UnbindOwnerAbilitySystem();
     UnbindSelectionEntries();
     FinalizeCloseSelectionList();
-    
+
     InventoryComponent = nullptr;
 
     Super::NativeDestruct();
@@ -123,6 +143,9 @@ void UWHQuickSlotHUDWidget::RefreshMainSlot()
         MainQuantityText->SetText(FText::GetEmpty());
     }
 
+    MainBlockedTags.Reset();
+    RefreshMainIconBlocked();
+
     if (!QuickSlots)
     {
         return;
@@ -155,6 +178,13 @@ void UWHQuickSlotHUDWidget::RefreshMainSlot()
         MainItemIcon->SetBrushFromTexture(Definition.Icon.LoadSynchronous());
         MainItemIcon->SetVisibility(ESlateVisibility::HitTestInvisible);
     }
+
+    if (const FGameplayTagContainer* BlockedTags =
+        UWHItemUseComponent::FindBlockedOwnerTags(InventoryComponent, ItemId))
+    {
+        MainBlockedTags = *BlockedTags;
+    }
+    RefreshMainIconBlocked();
 
     int32 TotalQuantity = 0;
 
@@ -324,6 +354,65 @@ void UWHQuickSlotHUDWidget::FinalizeCloseSelectionList()
 
         bOwnsMenuInputMode = false;
     }
+}
+
+void UWHQuickSlotHUDWidget::HandlePossessedPawnChanged(
+    APawn* OldPawn, APawn* NewPawn)
+{
+    BindOwnerAbilitySystem(NewPawn);
+    RefreshMainIconBlocked();
+}
+
+void UWHQuickSlotHUDWidget::BindOwnerAbilitySystem(APawn* Pawn)
+{
+    UnbindOwnerAbilitySystem();
+
+    UAbilitySystemComponent* ASC =
+        UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn);
+
+    if (!ASC)
+    {
+        return;
+    }
+
+    OwnerAbilitySystem = ASC;
+    OwnerTagChangedHandle = ASC->RegisterGenericGameplayTagEvent().AddUObject(
+        this, &ThisClass::HandleOwnerTagChanged);
+}
+
+void UWHQuickSlotHUDWidget::UnbindOwnerAbilitySystem()
+{
+    if (UAbilitySystemComponent* ASC = OwnerAbilitySystem.Get())
+    {
+        ASC->RegisterGenericGameplayTagEvent().Remove(OwnerTagChangedHandle);
+    }
+
+    OwnerAbilitySystem.Reset();
+    OwnerTagChangedHandle.Reset();
+}
+
+void UWHQuickSlotHUDWidget::HandleOwnerTagChanged(
+    const FGameplayTag Tag, int32 NewCount)
+{
+    if (Tag.MatchesAny(MainBlockedTags))
+    {
+        RefreshMainIconBlocked();
+    }
+}
+
+void UWHQuickSlotHUDWidget::RefreshMainIconBlocked()
+{
+    if (!MainItemIcon)
+    {
+        return;
+    }
+
+    const UAbilitySystemComponent* ASC = OwnerAbilitySystem.Get();
+    const bool bBlocked =
+        ASC && ASC->HasAnyMatchingGameplayTags(MainBlockedTags);
+
+    MainItemIcon->SetColorAndOpacity(
+        bBlocked ? BlockedIconColor : DefaultIconColor);
 }
 
 FReply UWHQuickSlotHUDWidget::NativeOnMouseButtonDown(

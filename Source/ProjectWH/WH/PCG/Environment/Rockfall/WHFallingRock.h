@@ -10,6 +10,7 @@ class UStaticMeshComponent;
 class UBoxComponent;
 class UWHBreakableComponent;
 class UStaticMesh;
+class UNiagaraSystem;
 
 USTRUCT(BlueprintType)
 struct PROJECTWH_API FWHRockMeshVariantStruct
@@ -26,6 +27,37 @@ struct PROJECTWH_API FWHRockMeshVariantStruct
 	// 기존 공통 위치 보정에 추가로 더한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall")
 	FVector Offset = FVector::ZeroVector;
+};
+
+// 바위가 깨질 때 같은 성격으로 튀는 조각 묶음이다.
+USTRUCT(BlueprintType)
+struct PROJECTWH_API FWHRockDebrisGroupStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall|Break Debris", meta = (ClampMin = "0", ClampMax = "10"))
+	int32 Count = 4;
+
+	// 조각마다 하나를 고른다. 비워 두면 Rock Mesh Variants와 현재 바위 메시를 쓴다.
+	// 여기 넣은 메시는 BP와 함께 로드되므로 방에서 이미 쓰는 메시를 권장한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall|Break Debris")
+	TArray<TObjectPtr<UStaticMesh>> Meshes;
+
+	// 바위 크기 대비 조각 크기의 최소/최대 비율이다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall|Break Debris")
+	FVector2D SizeRatioRange = FVector2D(0.22, 0.3);
+
+	// 위쪽을 기준으로 퍼지는 각도(도)다. 0이면 위로만, 90이면 수평까지 튄다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall|Break Debris", meta = (ClampMin = "0", ClampMax = "90"))
+	float SpreadAngle = 35.f;
+
+	// 튀어 오르는 속도의 최소/최대값(cm/s)이다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall|Break Debris")
+	FVector2D SpeedRange = FVector2D(250.0, 400.0);
+
+	// 바위 크기 대비 조각이 처음 놓이는 범위다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall|Break Debris", meta = (ClampMin = "0", ClampMax = "1"))
+	float SpawnRadiusRatio = 0.35f;
 };
 
 UENUM(BlueprintType)
@@ -188,6 +220,18 @@ protected:
 	UPROPERTY(EditAnywhere,	BlueprintReadOnly, Category = "WH|Rockfall|Visual", meta = (ClampMin = "0"))
 	int32 PreviewMeshVariantIndex = 0;
 
+	// 파괴 순간 바닥 위치에 한 번 재생한다. 비워 두면 파편만 보인다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall|Visual")
+	TObjectPtr<UNiagaraSystem> BreakEffect;
+
+	// 낙하형은 파편이 끝날 때까지 액터를 유지한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall|Break Debris", meta = (ClampMin = "0.1"))
+	float BreakDebrisLifetime = 1.2f;
+
+	// 묶음별로 조각 종류, 크기, 비산 각도와 속도를 정한다. 전체 조각 수는 20개까지만 만든다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall|Break Debris")
+	TArray<FWHRockDebrisGroupStruct> BreakDebrisGroups;
+
 private:
 	void BeginFalling();
 	void LandRock();
@@ -229,6 +273,7 @@ private:
 	TArray<TObjectPtr<UStaticMeshComponent>> BreakDebris;
 	TArray<FVector> DebrisStartPositions;
 	TArray<FVector> DebrisVelocities;
+	TArray<double> DebrisScales;
 	double DebrisStartedAt = 0.0;
 	
 	// 조건 검사를 통과한 요청만 실제 파괴를 실행한다.
