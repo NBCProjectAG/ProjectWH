@@ -158,16 +158,12 @@ void UWHCurseIntroWidget::NativeOnInitialized()
     UImage* R=nullptr; UImage* B=nullptr; UTextBlock* RT=nullptr; UTextBlock* BT=nullptr;
     AddLine(R,RT,FLinearColor(1,.25f,.2f)); AddLine(B,BT,FLinearColor(.25f,.6f,1));
     RedImage=R;BlueImage=B;RedText=RT;BlueText=BT;
-    PrototypeText=WidgetTree->ConstructWidget<UTextBlock>(); PrototypeText->SetColorAndOpacity(FSlateColor(FLinearColor(1,.75f,.3f)));
-    PrototypeText->SetText(NSLOCTEXT("WHCurse","Prototype","개발용: 회복 금지·이동 반전은 타 파트 연동 대기"));
-    Column->AddChildToVerticalBox(PrototypeText)->SetPadding(FMargin(0,14,0,0));
     SetVisibility(ESlateVisibility::HitTestInvisible);
 }
-void UWHCurseIntroWidget::Present(const FText& Red,const FText& Blue,UTexture2D* R,UTexture2D* B,bool bPrototype)
+void UWHCurseIntroWidget::Present(const FText& Red,const FText& Blue,UTexture2D* R,UTexture2D* B)
 {
     if (RedText) RedText->SetText(Red); if (BlueText) BlueText->SetText(Blue);
     if (RedImage) RedImage->SetBrushFromTexture(R); if (BlueImage) BlueImage->SetBrushFromTexture(B);
-    if (PrototypeText) PrototypeText->SetVisibility(bPrototype?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
 }
 
 UWHRoomCurseComponent::UWHRoomCurseComponent()
@@ -203,7 +199,6 @@ void UWHRoomCurseComponent::BeginPlay()
 }
 bool UWHRoomCurseComponent::ValidateConfiguration(FString& Reason) const
 {
-    if (!bPrototypeImplementedCursesOnly) { Reason=TEXT("회복 금지·이동 입력 반전 연동 전입니다. 개발용 시험 모드를 명시적으로 켜세요.");return false; }
     if (SpawnSlots.Num()!=28) { Reason=TEXT("Exactly 28 spawn slots are required.");return false; }
     int32 Counts[2][4]={{0}};TSet<FName> Names;
     for (const auto& S:SpawnSlots)
@@ -240,7 +235,7 @@ void UWHRoomCurseComponent::StartEncounter()
     for (auto* Player:Players)
     {
         FWHCurseAssignment A;A.Player=Player;A.Red=EWHCurseKind(Random.RandRange(0,2));
-        // Visible prototype mode: three implemented BLUE categories, with a second draw for skill slot.
+        // Available blue curses; healing/input inversion remain separate pending integrations.
         const int32 Blue=Random.RandRange(0,2);
         A.Blue=Blue==0?EWHCurseKind::BasicSeal:Blue==2?EWHCurseKind::DashSeal:Random.RandRange(0,1)==0?EWHCurseKind::Skill1Seal:EWHCurseKind::Skill2Seal;
         Assignments.Add(A);PlayerEffects.AddDefaulted();ApplyAssignment(Assignments.Num()-1);
@@ -283,7 +278,7 @@ void UWHRoomCurseComponent::StartEncounter()
     UpdateProtection();
     State=bEnableEntryPresentation?EWHCurseRoomState::Intro:EWHCurseRoomState::Combat;
     PauseStartedReal=FPlatformTime::Seconds();GetOwner()->ForceNetUpdate();
-    UE_LOG(LogWHCurseRoom,Log,TEXT("Started prototype curse room: 28 monsters, %d participants; external integrations pending"),Assignments.Num());
+    UE_LOG(LogWHCurseRoom,Log,TEXT("Started curse room: 28 monsters, %d participants"),Assignments.Num());
 }
 void UWHRoomCurseComponent::ApplyAssignment(int32 Index)
 {
@@ -459,7 +454,7 @@ void UWHRoomCurseComponent::UpdateLocalPresentation()
                 Widget->SetDesiredSizeInViewport(FVector2D(680,230));LocalWidgets.Add(PC,Widget);
             }
             const float Reduction=A->Red==EWHCurseKind::Slow?SlowReduction:A->Red==EWHCurseKind::AttackDown?AttackReduction:DefenseReduction;
-            if (Widget) Widget->Present(Describe(A->Red,Reduction),Describe(A->Blue,0),IconFor(A->Red),IconFor(A->Blue),bPrototypeImplementedCursesOnly);
+            if (Widget) Widget->Present(Describe(A->Red,Reduction),Describe(A->Blue,0),IconFor(A->Red),IconFor(A->Blue));
         }
         else if (Widget) { Widget->RemoveFromParent();LocalWidgets.Remove(PC); }
     }

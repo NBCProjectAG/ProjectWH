@@ -69,13 +69,12 @@ class PROJECTWH_API UWHCurseIntroWidget : public UUserWidget
 {
     GENERATED_BODY()
 public:
-    void Present(const FText& Red, const FText& Blue, UTexture2D* RedIcon, UTexture2D* BlueIcon, bool bPrototype);
+    void Present(const FText& Red, const FText& Blue, UTexture2D* RedIcon, UTexture2D* BlueIcon);
 protected:
     virtual void NativeOnInitialized() override;
 private:
     UPROPERTY(Transient) TObjectPtr<UTextBlock> RedText;
     UPROPERTY(Transient) TObjectPtr<UTextBlock> BlueText;
-    UPROPERTY(Transient) TObjectPtr<UTextBlock> PrototypeText;
     UPROPERTY(Transient) TObjectPtr<UImage> RedImage;
     UPROPERTY(Transient) TObjectPtr<UImage> BlueImage;
 };
@@ -104,8 +103,6 @@ public:
     UPROPERTY(EditAnywhere, Category="Curse|Monsters", meta=(ClampMin="0")) float ShamanPoseTime = .6f;
     UPROPERTY(EditAnywhere, Category="Curse|Monsters") FVector2D TowerMovementBounds = FVector2D(120,140);
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Loot") bool bSuppressCombatDrops = false;
-    /** Explicit development mode only. Normal mode refuses to start until external integrations exist. */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Integration") bool bPrototypeImplementedCursesOnly = false;
     UPROPERTY(EditAnywhere, Category="Curse|Testing") bool bInitializeStandalonePreview = false;
     UPROPERTY(EditAnywhere, Category="Curse|Testing") bool bUseFixedRandomSeed = false;
     UPROPERTY(EditAnywhere, Category="Curse|Testing", meta=(EditCondition="bUseFixedRandomSeed")) int32 RandomSeed = 74139;
