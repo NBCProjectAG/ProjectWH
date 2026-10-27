@@ -5,8 +5,10 @@
 #include "Generation/DungeonContentSet.h"
 #include "Rooms/DungeonRoomBase.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
+#include "AbilitySystemComponent.h"
 #include "TimerManager.h"
 #include "Components/CapsuleComponent.h"
+#include "Engine/World.h"
 
 UWHRoomMonsterSpawnerComponent::UWHRoomMonsterSpawnerComponent()
 {
@@ -37,6 +39,11 @@ void UWHRoomMonsterSpawnerComponent::BeginPlay()
 void UWHRoomMonsterSpawnerComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	StopSpawning();
+	if (IsValid(SpawnedSourceActor))
+	{
+		SpawnedSourceActor->OnDestroyed.RemoveDynamic(this, &UWHRoomMonsterSpawnerComponent::HandleSourceActorDestroyed);
+	}
+	UnbindSourceDeath();
 	if (UWHRoomComponent* Room = RoomComponent.Get())
 	{
 		Room->OnRoomStateChanged.RemoveAll(this);
@@ -133,11 +140,49 @@ void UWHRoomMonsterSpawnerComponent::StartSpawning()
 		UE_LOG(LogTemp, Warning, TEXT("[WHRoomSpawner] %s cannot start: room, MonsterSet, or Monster zones unavailable"), *GetName());
 		return;
 	}
+	if (SourceActorClass)
+	{
+		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.Owner = GetOwner();
+		SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const FTransform SourceWorldTransform = SourceRelativeTransform * GetOwner()->GetActorTransform();
+		AActor* Source = GetWorld()->SpawnActor<AActor>(SourceActorClass, SourceWorldTransform, SpawnParameters);
+		if (!IsValid(Source) || Source->IsActorBeingDestroyed())
+		{
+			bSourceSpawnFailed = true;
+			UE_LOG(LogTemp, Error, TEXT("[WHRoomSpawner] %s could not spawn source actor %s"),
+				*GetName(), *GetNameSafe(SourceActorClass.Get()));
+			return;
+		}
+		bSourceSpawnFailed = false;
+		bSourceDefeated = false;
+		SpawnedSourceActor = Source;
+		Source->OnDestroyed.AddDynamic(this, &UWHRoomMonsterSpawnerComponent::HandleSourceActorDestroyed);
+		if (AWHMonsterCharacterBase* SourceMonster = Cast<AWHMonsterCharacterBase>(Source))
+		{
+			SourceDeadTag = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"), false);
+			if (UAbilitySystemComponent* ASC = SourceMonster->GetAbilitySystemComponent(); ASC && SourceDeadTag.IsValid())
+			{
+				SourceAbilitySystem = ASC;
+				SourceDeadTagHandle = ASC->RegisterGameplayTagEvent(SourceDeadTag, EGameplayTagEventType::NewOrRemoved)
+					.AddUObject(this, &UWHRoomMonsterSpawnerComponent::HandleSourceDeadTag);
+			}
+			RoomComponent->RegisterRoomMonster(SourceMonster);
+			bSourceDefeated = !IsValid(SpawnedSourceActor) || SourceMonster->IsDead();
+		}
+		else
+		{
+			RoomComponent->AddRoomActor(Source);
+		}
+	}
 
 	bHasStarted = true;
-	bSpawning = true;
+	bSpawning = (!SourceActorClass || IsValid(SpawnedSourceActor)) && !bSourceDefeated;
 	CompletedWaveCount = 0;
-	SpawnSequenceWave();
+	if (bSpawning)
+	{
+		SpawnSequenceWave();
+	}
 	if (bSpawning && CanSpawn())
 	{
 		GetWorld()->GetTimerManager().SetTimer(RepeatTimerHandle, this,
@@ -151,6 +196,38 @@ bool UWHRoomMonsterSpawnerComponent::CanStartSpawning() const
 		&& !GetEligibleZones().IsEmpty();
 }
 
+void UWHRoomMonsterSpawnerComponent::HandleSourceActorDestroyed(AActor* DestroyedActor)
+{
+	if (DestroyedActor != SpawnedSourceActor)
+	{
+		return;
+	}
+	SpawnedSourceActor = nullptr;
+	UnbindSourceDeath();
+	StopSpawning();
+}
+
+void UWHRoomMonsterSpawnerComponent::HandleSourceDeadTag(FGameplayTag, int32 Count)
+{
+	if (Count > 0 && Cast<AWHMonsterCharacterBase>(SpawnedSourceActor))
+	{
+		bSourceDefeated = true;
+		StopSpawning();
+	}
+}
+
+void UWHRoomMonsterSpawnerComponent::UnbindSourceDeath()
+{
+	if (SourceAbilitySystem.IsValid() && SourceDeadTag.IsValid() && SourceDeadTagHandle.IsValid())
+	{
+		SourceAbilitySystem->RegisterGameplayTagEvent(SourceDeadTag, EGameplayTagEventType::NewOrRemoved)
+			.Remove(SourceDeadTagHandle);
+	}
+	SourceAbilitySystem.Reset();
+	SourceDeadTag = FGameplayTag();
+	SourceDeadTagHandle.Reset();
+}
+
 void UWHRoomMonsterSpawnerComponent::SpawnTimedWave()
 {
 	SpawnSequenceWave();
@@ -158,7 +235,7 @@ void UWHRoomMonsterSpawnerComponent::SpawnTimedWave()
 
 void UWHRoomMonsterSpawnerComponent::SpawnSequenceWave()
 {
-	if (!bSpawning || !CanSpawn())
+	if (!bSpawning || bSourceDefeated || !CanSpawn())
 	{
 		StopSpawning();
 		return;
@@ -174,7 +251,8 @@ void UWHRoomMonsterSpawnerComponent::SpawnSequenceWave()
 
 int32 UWHRoomMonsterSpawnerComponent::SpawnWave()
 {
-	if (!CanSpawn() || !MonsterSet || MonsterSet->Entries.IsEmpty())
+	if (!CanSpawn() || !MonsterSet || MonsterSet->Entries.IsEmpty()
+		|| (SourceActorClass && (!IsValid(SpawnedSourceActor) || bSourceDefeated)))
 	{
 		return 0;
 	}
@@ -260,6 +338,7 @@ int32 UWHRoomMonsterSpawnerComponent::SpawnWave()
 void UWHRoomMonsterSpawnerComponent::StopSpawning()
 {
 	bSpawning = false;
+	bSourceSpawnFailed = false;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(RepeatTimerHandle);

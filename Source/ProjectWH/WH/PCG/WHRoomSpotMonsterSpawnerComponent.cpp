@@ -4,6 +4,8 @@
 #include "WHRoomComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "Components/CapsuleComponent.h"
+#include "CollisionQueryParams.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 
 UWHRoomSpotMonsterSpawnerComponent::UWHRoomSpotMonsterSpawnerComponent()
@@ -106,8 +108,45 @@ int32 UWHRoomSpotMonsterSpawnerComponent::StartSpawning()
 			Spot->MonsterClass, SpawnTransform, Params);
 		if (!Monster)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("[WHSpotSpawner] %s could not spawn %s at %s; check clearance"),
-				*GetName(), *GetNameSafe(Spot->MonsterClass.Get()), *GetNameSafe(Spot));
+			UE_LOG(LogTemp, Warning, TEXT("[WHSpotSpawner] %s could not spawn %s at %s (location: %s)"),
+				*GetName(), *GetNameSafe(Spot->MonsterClass.Get()), *GetNameSafe(Spot),
+				*SpawnTransform.GetLocation().ToString());
+
+			if (Defaults && Defaults->GetCapsuleComponent())
+			{
+				const UCapsuleComponent* Capsule = Defaults->GetCapsuleComponent();
+				FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(WHSpotSpawnBlockers), false);
+				FCollisionResponseParams ResponseParams;
+				Capsule->InitSweepCollisionParams(QueryParams, ResponseParams);
+
+				TArray<FOverlapResult> Overlaps;
+				GetWorld()->OverlapMultiByChannel(Overlaps, SpawnTransform.GetLocation(),
+					SpawnTransform.GetRotation(), Capsule->GetCollisionObjectType(),
+					Capsule->GetCollisionShape(), QueryParams, ResponseParams);
+
+				int32 BlockerCount = 0;
+				for (const FOverlapResult& Overlap : Overlaps)
+				{
+					if (!Overlap.bBlockingHit)
+					{
+						continue;
+					}
+
+					const UPrimitiveComponent* BlockingComponent = Overlap.GetComponent();
+					UE_LOG(LogTemp, Warning,
+						TEXT("[WHSpotSpawner] %s blocked by actor %s, component %s (profile: %s)"),
+						*GetNameSafe(Spot), *GetPathNameSafe(Overlap.GetActor()),
+						*GetPathNameSafe(BlockingComponent),
+						BlockingComponent ? *BlockingComponent->GetCollisionProfileName().ToString() : TEXT("None"));
+					++BlockerCount;
+				}
+				if (BlockerCount == 0)
+				{
+					UE_LOG(LogTemp, Warning,
+						TEXT("[WHSpotSpawner] %s: capsule overlap query found no blocking component"),
+						*GetNameSafe(Spot));
+				}
+			}
 			continue;
 		}
 		RoomComponent->RegisterRoomMonster(Monster);
