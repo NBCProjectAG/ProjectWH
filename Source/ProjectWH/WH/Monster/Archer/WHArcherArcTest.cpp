@@ -1,4 +1,4 @@
-#if WITH_DEV_AUTOMATION_TESTS
+﻿#if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "WHArcherArcComponent.h"
 #include "Components/BoxComponent.h"
@@ -48,10 +48,16 @@ bool FWHArcherArcObstacleTest::RunTest(const FString&)
     auto* Wall=W->SpawnActor<AActor>(P);auto* Box=NewObject<UBoxComponent>(Wall);Wall->SetRootComponent(Box);
     Box->SetBoxExtent(FVector(20,300,70));Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);Box->SetCollisionResponseToAllChannels(ECR_Block);Box->RegisterComponent();Wall->SetActorLocation(Start+FVector(400,0,0));
     TestEqual(TEXT("낮은 벽은 곡사 선택"),Arc->ChooseShot(Target),2);
+    TestFalse(TEXT("발견한 적 없는 벽 뒤 상대는 유지하지 않음"),Arc->CanKeepOccludedTarget(Target));
+    Arc->RememberVisibleTarget(Target);
+    // 기억 시간이 지난 상태를 만들어도 유효한 곡사 경로가 있으면 타깃을 유지해야 한다.
+    Arc->SightMemorySeconds=-1.f;
+    TestTrue(TEXT("기억 시간 이후에도 낮은 벽 너머 곡사 대상 유지"),Arc->CanKeepOccludedTarget(Target));
+    TestTrue(TEXT("쿨타임과 별개인 곡사 경로 검사"),Arc->HasArcPath(Target));
     auto* Roof=W->SpawnActor<AActor>(P);auto* Ceiling=NewObject<UBoxComponent>(Roof);Roof->SetRootComponent(Ceiling);
     Ceiling->SetBoxExtent(FVector(800,300,10));Ceiling->SetCollisionEnabled(ECollisionEnabled::QueryOnly);Ceiling->SetCollisionResponseToAllChannels(ECR_Block);Ceiling->RegisterComponent();Roof->SetActorLocation(Start+FVector(400,0,110));
     TestEqual(TEXT("벽과 천장이 모두 막으면 발사 금지"),Arc->ChooseShot(Target),0);
-    TestFalse(TEXT("처음부터 가려진 상대를 새로 추적하지 않음"),Arc->CanKeepOccludedTarget(Target));
+    TestFalse(TEXT("기억 시간이 지나고 천장까지 막힌 상대는 놓음"),Arc->CanKeepOccludedTarget(Target));
     Wall->Destroy();Roof->Destroy();
     Target->SetActorLocation(Start+FVector(1000,0,350));TestEqual(TEXT("열린 위층 사선"),Arc->ChooseShot(Target),1);
     Target->SetActorLocation(Start+FVector(1000,0,-350));TestEqual(TEXT("열린 아래층 사선"),Arc->ChooseShot(Target),1);

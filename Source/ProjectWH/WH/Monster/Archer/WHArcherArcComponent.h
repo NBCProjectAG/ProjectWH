@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
@@ -28,15 +28,32 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Archer|Arc", meta=(ClampMin="1",Units="cm")) float MaxArcDistance = 1500.f;
     // 기존 직사와 같은 착탄 편차. 발사 직전 한 번 정하고 비행 중에는 목표를 따라가지 않는다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Archer|Arc", meta=(ClampMin="0",Units="cm")) float AimSpread = 30.f;
-    // 이미 보던 상대가 가려진 뒤 곡사로 대응할 수 있는 시간. 처음부터 벽 뒤 상대를 찾아내지는 않는다.
+    // 이미 보던 상대의 사격 경로까지 막혔을 때 기억하는 시간. 곡사 경로가 열려 있으면 시간 제한 없이 유지한다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Archer|Arc", meta=(ClampMin="0",Units="s")) float SightMemorySeconds = 3.f;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Archer|Arc", meta=(ClampMin="0",Units="s")) float ArcCooldown = 2.f;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Archer|Arc") bool bDrawArcPath = false;
     UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Monster|Archer|Arc") bool bArcActive = false;
 
+    // 주변 고블린이 실제로 보고 있는 플레이어를 공유받는다. 공유받은 정보 자체는 다시 전파하지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Archer|SharedSight") bool bEnableSharedSight = true;
+    // 정보를 전달하는 고블린과 궁수 사이 거리(cm). 다른 방의 전투까지 끌어오지 않도록 제한한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Archer|SharedSight", meta=(ClampMin="0",Units="cm")) float SharedSightRadius = 1200.f;
+    // 아무도 보지 못한 뒤 이 시간만 마지막 목격 위치로 사격. 이후 마지막 위치 조사로 넘긴다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Archer|SharedSight", meta=(ClampMin="0",Units="s")) float SharedSightMemory = 3.f;
+    // 잠깐 가리는 물체 때문에 자세가 바뀌지 않도록, 사선이 연속으로 막혀 있어야 하는 시간.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Archer|Arc", meta=(ClampMin="0.05",Units="s")) float ShotSwitchDelay = .15f;
+    AActor* FindSharedSightTarget();
+    FVector GetShotAimLocation(AActor* Target) const;
+    bool SwitchDirectToArc(AActor* Target,UAnimMontage* DirectMontage);
+    void StopDirectAim(UAnimMontage* DirectMontage);
+
     // 0=발사 불가, 1=기존 직사, 2=곡사. 실제 화살 크기로 경로를 검사한다.
     UFUNCTION(BlueprintCallable, Category="Monster|Archer|Arc") int32 ChooseShot(AActor* Target) const;
     bool CanKeepOccludedTarget(AActor* Target) const;
+    // 쿨타임과 무관하게 거리·장애물만 검사. 타깃 유지와 재발사 대기에 사용한다.
+    bool HasArcPath(AActor* Target) const;
+    // AI 시야로 실제 발견한 순간 기록. 컴포넌트 틱보다 먼저 시야를 잃어도 놓치지 않는다.
+    void RememberVisibleTarget(AActor* Target);
     UFUNCTION(BlueprintCallable, Category="Monster|Archer|Arc") bool BeginArc(AActor* Target);
     UFUNCTION(BlueprintCallable, Category="Monster|Archer|Arc") void CancelArc();
     void LockAim();
@@ -56,7 +73,14 @@ private:
     float GetArrowGravity() const;
     float GetArrowRadius() const;
     void SetAiming(bool Value);
-    UFUNCTION(NetMulticast,Reliable) void MulticastArc(bool bStart);
+    UFUNCTION(NetMulticast,Reliable) void MulticastArc(bool bStart,float StartPosition=0.f);
+    UFUNCTION(NetMulticast,Reliable) void MulticastStopDirect(UAnimMontage* Montage);
+    bool BeginArcAt(AActor* Target,float StartPosition);
+    TWeakObjectPtr<AActor> SharedTarget;
+    FVector SharedLocation = FVector::ZeroVector;
+    double SharedTime = -1.e9;
+    double NextShareScan = 0.;
+    bool bSharedOnly = false;
     TWeakObjectPtr<AActor> ArcTarget;
     TWeakObjectPtr<AActor> LastVisibleTarget;
     FVector LockedAim = FVector::ZeroVector;

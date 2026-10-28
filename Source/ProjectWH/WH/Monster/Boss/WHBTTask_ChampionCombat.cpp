@@ -5,6 +5,7 @@
 #include "Animation/AnimMontage.h"
 #include "WHChampionCombatComponent.h"
 #include "WHChampionChargeAbility.h"
+#include "WHChampionTripleStompAbility.h"
 #include "WHChampionMeleeAbility.h"
 #include "WHChampionAIController.h"
 #include "AbilitySystemComponent.h"
@@ -273,7 +274,8 @@ void UWHBTTask_ChampionCombat::TickTask(UBehaviorTreeComponent& OwnerComp, uint8
         {
             Settings->NextTripleStompTime = Now + FMath::Max(12.f,Settings->TripleStompCooldown);
             Phase = EWHChampionCombatPhaseType::TripleStomp;
-            PhaseEndsAt = Now + Settings->TripleStompMontage.Get()->GetPlayLength() + 2.f;
+            PhaseEndsAt = Now + UWHChampionTripleStompAbility::PlaybackDuration(Settings->TripleStompMontage.Get()->GetPlayLength(),
+                Settings->TripleStompFirstToSecondInterval,Settings->TripleStompSecondToThirdInterval) + 2.f;
             return;
         }
     }
@@ -298,7 +300,12 @@ void UWHBTTask_ChampionCombat::TickTask(UBehaviorTreeComponent& OwnerComp, uint8
 	// 휘두르기, 내려찍기, 연속 공격 선택은 기존 근접 능력의 패턴 설정 사용
 	const auto MeleeClass = Monster->GetMeleeAbilityClass();
 	const auto* Melee = MeleeClass.GetDefaultObject();
-	if (Melee && Melee->CanStartMeleeAttack(Monster, CurrentTarget))
+    const auto* MeleeSpec = ASC ? ASC->FindAbilitySpecFromClass(MeleeClass) : nullptr;
+    const auto* ChampionMelee = MeleeSpec ? Cast<UWHChampionMeleeAbility>(MeleeSpec->GetPrimaryInstance()) : nullptr;
+    // CDO에는 개별 보스의 직전 패턴·쿨타임이 없으므로 실제 능력 인스턴스를 먼저 검사한다.
+    // 후보가 없으면 아래 접근 이동으로 넘어가 다른 근접기가 닿는 거리까지 좁힌다.
+    if (Melee && (ChampionMelee ? ChampionMelee->CanStartAvailableMeleeAttack(Monster, CurrentTarget)
+        : Melee->CanStartMeleeAttack(Monster, CurrentTarget)))
 	{
 		const auto* Spec = ASC ? ASC->FindAbilitySpecFromClass(MeleeClass) : nullptr;
 		if (Spec && StartAbility(Monster, Spec->Handle))

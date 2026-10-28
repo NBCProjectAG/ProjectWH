@@ -11,11 +11,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWHChampionTripleStompTest,"ProjectWH.Monster.C
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FWHChampionTripleStompTest::RunTest(const FString& Parameters)
 {
-    TestTrue(TEXT("1타→2타 착지 간격 3초"),FMath::IsNearlyEqual(UWHChampionTripleStompAbility::ImpactTime(1)-UWHChampionTripleStompAbility::ImpactTime(0),3.f,.0001f));
-    TestTrue(TEXT("2타→3타 착지 간격 5초"),FMath::IsNearlyEqual(UWHChampionTripleStompAbility::ImpactTime(2)-UWHChampionTripleStompAbility::ImpactTime(1),5.f,.0001f));
+    TestTrue(TEXT("1타→2타 착지 간격 1초"),FMath::IsNearlyEqual(UWHChampionTripleStompAbility::ImpactTime(1)-UWHChampionTripleStompAbility::ImpactTime(0),1.f,.0001f));
+    TestTrue(TEXT("2타→3타 착지 간격 3초"),FMath::IsNearlyEqual(UWHChampionTripleStompAbility::ImpactTime(2)-UWHChampionTripleStompAbility::ImpactTime(1),3.f,.0001f));
     TestTrue(TEXT("낮은 프레임에서도 파동이 지나간 상대 판정"),AWHChampionLandingShockwave::CrossesFront(500,40,400,650));
     TestFalse(TEXT("아직 파동이 도착하지 않은 상대 제외"),AWHChampionLandingShockwave::CrossesFront(800,40,400,650));
     TestFalse(TEXT("파동이 지나간 뒤 들어온 상대 제외"),AWHChampionLandingShockwave::CrossesFront(300,40,400,650));
+    TestTrue(TEXT("1~2타 간격을 절반으로 줄이면 해당 구간은 2배속"),FMath::IsNearlyEqual(UWHChampionTripleStompAbility::SegmentPlayRate(1,.5f,3.f),2.f,.0001f));
+    TestTrue(TEXT("2~3타를 6초로 늘리면 해당 구간은 0.5배속"),FMath::IsNearlyEqual(UWHChampionTripleStompAbility::SegmentPlayRate(2,1.f,6.f),.5f,.0001f));
+    TestEqual(TEXT("첫 준비와 마지막 회복은 원래 속도"),UWHChampionTripleStompAbility::SegmentPlayRate(3,.5f,6.f),1.f);
+    TestTrue(TEXT("늘어난 간격만큼 행동 트리 제한시간도 연장"),FMath::IsNearlyEqual(UWHChampionTripleStompAbility::PlaybackDuration(6.6f,2.f,6.f),10.6f));
+    TestTrue(TEXT("잘못된 0초 입력도 유효한 재생속도로 제한"),FMath::IsFinite(UWHChampionTripleStompAbility::SegmentPlayRate(1,0.f,0.f)));
     UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
     ON_SCOPE_EXIT {World->DestroyWorld(false);};
     FActorSpawnParameters Spawn;Spawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;

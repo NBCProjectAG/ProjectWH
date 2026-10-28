@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Components/BoxComponent.h"
@@ -15,6 +15,10 @@ class PROJECTWH_API UWHMonsterWeaponHitbox : public UBoxComponent
     GENERATED_BODY()
 public:
     UWHMonsterWeaponHitbox();
+    // 에디터에서 손·발 본 부착 정보를 SCS 노드에 저장한다. 런타임에서는 실행하지 않는다.
+    UFUNCTION(BlueprintCallable, Category="Monster|Hitbox|Editor")
+    static bool SetBlueprintSocket(class UBlueprint* Blueprint,FName ComponentName,FName SocketName);
+
     virtual void BeginPlay() override;
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -52,7 +56,11 @@ public:
     UFUNCTION(BlueprintPure, Category="Monster|Hitbox")
     bool IsHitWindowOpen() const { return bWindowOpen; }
 
+    // 0이면 구간당 한 번. 돌진 능력에서만 양수로 지정하며 EndAttack 때 초기화된다.
+    float RepeatHitInterval = 0.f;
 private:
+    TMap<TWeakObjectPtr<AActor>,double> LastContactTimes;
+    double WindowElapsed = 0.;
     friend class FWHMonsterWeaponHitboxTest;
     TSet<TWeakObjectPtr<AActor>> HitActors;
     FTransform PreviousTransform;

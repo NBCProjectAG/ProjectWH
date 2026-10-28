@@ -1,5 +1,10 @@
 ﻿#include "WHArcherArcComponent.h"
 #include "AIController.h"
+#include "EngineUtils.h"
+#include "Perception/AIPerceptionComponent.h"
+#include "Perception/AISense_Sight.h"
+#include "AbilitySystemGlobals.h"
+#include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
@@ -99,29 +104,51 @@ bool UWHArcherArcComponent::FindArc(AActor* Target,const FVector& End,FVector& V
 int32 UWHArcherArcComponent::ChooseShot(AActor* Target) const
 {
     if (!IsValid(Target) || !GetOwner() || !FindSpawnPoint() || !ArrowClass) return 0;
-    const FVector Start=FindSpawnPoint()->GetComponentLocation(),End=Target->GetActorLocation();
+    const FVector Start=FindSpawnPoint()->GetComponentLocation(),End=GetShotAimLocation(Target);
     const auto* Move=ArrowTemplate<UProjectileMovementComponent>(ArrowClass);
     FVector Velocity;
     // 기존 직사의 속도·중력을 사용해 낮은 포물선부터 검사한다.
     UGameplayStatics::FSuggestProjectileVelocityParameters Params(this,Start,End,Move ? Move->InitialSpeed : 3000.f);
     Params.OverrideGravityZ=GetArrowGravity();Params.TraceOption=ESuggestProjVelocityTraceOption::DoNotTrace;
-    if (UGameplayStatics::SuggestProjectileVelocity(Params,Velocity)
+    if (!(bSharedOnly && SharedTarget==Target) && UGameplayStatics::SuggestProjectileVelocity(Params,Velocity)
         && IsPathClear(Target,Start,End,Velocity,GetArrowGravity())) return 1;
     const float Distance=FVector::Dist2D(GetOwner()->GetActorLocation(),End);
     if (!bEnableArc || !ArcMontage || Distance<MinArcDistance || Distance>MaxArcDistance || GetWorld()->GetTimeSeconds()<NextArcTime) return 0;
     return FindArc(Target,End,Velocity) ? 2 : 0;
 }
+bool UWHArcherArcComponent::HasArcPath(AActor* Target) const
+{
+    if (!bEnableArc || !ArcMontage || !ArrowClass || !IsValid(Target) || !GetOwner()) return false;
+    const float Distance=FVector::Dist2D(GetOwner()->GetActorLocation(),GetShotAimLocation(Target));
+    FVector Velocity;
+    return Distance>=MinArcDistance && Distance<=MaxArcDistance && FindArc(Target,GetShotAimLocation(Target),Velocity);
+}
+void UWHArcherArcComponent::RememberVisibleTarget(AActor* Target)
+{
+    if (!IsValid(Target) || !GetWorld()) return;
+    LastVisibleTarget=Target;LastVisibleTime=GetWorld()->GetTimeSeconds();bSharedOnly=false;
+}
 bool UWHArcherArcComponent::CanKeepOccludedTarget(AActor* Target) const
 {
-    return bEnableArc && IsValid(Target) && LastVisibleTarget==Target
-        && ((bArcActive && ArcTarget==Target)
-            || (GetWorld()->GetTimeSeconds()-LastVisibleTime<=SightMemorySeconds && ChooseShot(Target)==2));
+    if (!IsValid(Target) || !GetOwner()) return false;
+    if (bSharedOnly && SharedTarget==Target)
+        return bEnableSharedSight && GetWorld()->GetTimeSeconds()-SharedTime<=FMath::Max(0.f,SharedSightMemory)
+            && FVector::Dist2D(GetOwner()->GetActorLocation(),SharedLocation)<=MaxArcDistance;
+    if (!bEnableArc || LastVisibleTarget!=Target) return false;
+    if (FVector::Dist2D(GetOwner()->GetActorLocation(),Target->GetActorLocation())>MaxArcDistance) return false;
+    // 이미 발견한 상대는 낮은 벽 뒤에서도 사격 경로가 있으면 유지한다.
+    // 쿨타임 때문에 시야를 잃은 것으로 처리하지 않고, 경로까지 막혔을 때만 기억 시간을 적용한다.
+    // 활을 들고 내리는 동안 발사점도 움직이므로 진행 중인 곡사는 유지한다.
+    // 실제 발사 순간의 천장·장애물 검사는 ReleaseArrow에서 다시 한다.
+    return (bArcActive && ArcTarget==Target) || HasArcPath(Target)
+        || GetWorld()->GetTimeSeconds()-LastVisibleTime<=SightMemorySeconds;
 }
 void UWHArcherArcComponent::SetAiming(bool Value)
 {
     if (auto* P=FindFProperty<FBoolProperty>(GetOwner()->GetClass(),TEXT("bIsAiming"))) P->SetPropertyValue_InContainer(GetOwner(),Value);
 }
-bool UWHArcherArcComponent::BeginArc(AActor* Target)
+bool UWHArcherArcComponent::BeginArc(AActor* Target) { return BeginArcAt(Target,0.f); }
+bool UWHArcherArcComponent::BeginArcAt(AActor* Target,float StartPosition)
 {
     auto* M=Cast<AWHMonsterCharacterBase>(GetOwner());
     if (!M || !M->HasAuthority() || M->IsDead() || bArcActive || ChooseShot(Target)!=2) return false;
@@ -129,23 +156,23 @@ bool UWHArcherArcComponent::BeginArc(AActor* Target)
     ArcTarget=Target;bLocked=false;bReleased=false;bArcActive=true;
     if (auto* P=FindFProperty<FObjectProperty>(M->GetClass(),TEXT("AttackTarget"))) P->SetObjectPropertyValue_InContainer(M,Target);
     M->GetCharacterMovement()->StopMovementImmediately();
-    const FVector D=Target->GetActorLocation()-M->GetActorLocation();M->SetActorRotation(FRotator(0,D.Rotation().Yaw,0));
-    MulticastArc(true);
+    const FVector D=GetShotAimLocation(Target)-M->GetActorLocation();M->SetActorRotation(FRotator(0,D.Rotation().Yaw,0));
+    MulticastArc(true,StartPosition);
     if (!Anim->Montage_IsActive(ArcMontage)) { bArcActive=false;return false; }
     NextArcTime=GetWorld()->GetTimeSeconds()+ArcCooldown;return true;
 }
-void UWHArcherArcComponent::MulticastArc_Implementation(bool bStart)
+void UWHArcherArcComponent::MulticastArc_Implementation(bool bStart,float StartPosition)
 {
     auto* M=Cast<AWHMonsterCharacterBase>(GetOwner());auto* A=M ? M->GetMesh()->GetAnimInstance() : nullptr;
     if (!A || !ArcMontage) return;
     SetAiming(bStart);
-    if (bStart) A->Montage_Play(ArcMontage);
+    if (bStart) A->Montage_Play(ArcMontage,1.f,EMontagePlayReturnType::MontageLength,StartPosition);
     else { M->EndReplicatedDistanceAim(ArcMontage);A->Montage_Stop(.15f,ArcMontage); }
 }
 void UWHArcherArcComponent::LockAim()
 {
     if (!GetOwner()->HasAuthority() || !bArcActive || !ArcTarget.IsValid() || bLocked) return;
-    LockedAim=ArcTarget->GetActorLocation()+FMath::VRand()*FMath::Max(0.f,AimSpread);
+    LockedAim=GetShotAimLocation(ArcTarget.Get())+FMath::VRand()*FMath::Max(0.f,AimSpread);
     bLocked=true;SetAiming(false);
 }
 void UWHArcherArcComponent::ReleaseArrow()
@@ -197,7 +224,7 @@ void UWHArcherArcComponent::TickComponent(float Dt,ELevelTick Type,FActorCompone
     auto* M=Cast<AWHMonsterCharacterBase>(GetOwner());if (!M || !M->HasAuthority()) return;
     auto* AI=Cast<AAIController>(M->GetController());auto* BB=AI ? AI->GetBlackboardComponent() : nullptr;
     auto* Target=BB ? Cast<AActor>(BB->GetValueAsObject(TEXT("TargetActor"))) : nullptr;
-    if (IsValid(Target) && AI->LineOfSightTo(Target)) { LastVisibleTarget=Target;LastVisibleTime=GetWorld()->GetTimeSeconds(); }
+    if (IsValid(Target) && AI->LineOfSightTo(Target)) RememberVisibleTarget(Target);
     if (bArcActive)
     {
         auto* Anim=M->GetMesh()->GetAnimInstance();
@@ -246,3 +273,77 @@ bool UWHArcherArcComponent::PrepareArcMontage(UAnimMontage* Montage,UAnimSequenc
 #endif
 }
 
+
+FVector UWHArcherArcComponent::GetShotAimLocation(AActor* Target) const
+{
+    return bSharedOnly && SharedTarget==Target ? SharedLocation : (IsValid(Target) ? Target->GetActorLocation() : FVector::ZeroVector);
+}
+AActor* UWHArcherArcComponent::FindSharedSightTarget()
+{
+    if (!GetOwner() || !GetOwner()->HasAuthority()) return nullptr;
+    if (!bEnableSharedSight) { bSharedOnly=false;SharedTarget.Reset();return nullptr; }
+    const double Now=GetWorld()->GetTimeSeconds();
+    if (Now>=NextShareScan)
+    {
+        NextShareScan=Now+.25;
+        AActor* Best=nullptr;double BestDistance=TNumericLimits<double>::Max();
+        for (TActorIterator<AWHMonsterCharacterBase> It(GetWorld());It;++It)
+        {
+            auto* Other=*It;
+            if (Other==GetOwner() || Other->IsDead() || FVector::DistSquared(Other->GetActorLocation(),GetOwner()->GetActorLocation())>FMath::Square(SharedSightRadius)) continue;
+            // 고블린 계열끼리만 공유. 보스와 다른 몬스터가 가진 타깃은 전달하지 않는다.
+            bool bGoblin=false;
+            for (UClass* C=Other->GetClass();C;C=C->GetSuperClass()) if (C->GetFName()==TEXT("BP_WHGoblin_C")) { bGoblin=true;break; }
+            if (!bGoblin) continue;
+            auto* AI=Cast<AAIController>(Other->GetController());auto* Sense=AI ? AI->GetPerceptionComponent() : nullptr;
+            if (!Sense) continue;
+            TArray<AActor*> Seen;Sense->GetCurrentlyPerceivedActors(UAISense_Sight::StaticClass(),Seen);
+            for (auto* Candidate:Seen)
+            {
+                auto* Pawn=Cast<APawn>(Candidate);
+                if (!Pawn || !Pawn->IsPlayerControlled() || !AI->LineOfSightTo(Pawn)) continue;
+                auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn);
+                if (ASC && ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) continue;
+                const double D=FVector::DistSquared(GetOwner()->GetActorLocation(),Pawn->GetActorLocation());
+                if (D<FMath::Square(MaxArcDistance) && D<BestDistance) { Best=Pawn;BestDistance=D; }
+            }
+        }
+        if (Best) { SharedTarget=Best;SharedLocation=Best->GetActorLocation();SharedTime=Now; }
+    }
+    if (!SharedTarget.IsValid() || Now-SharedTime>FMath::Max(0.f,SharedSightMemory)) return nullptr;
+    // 본인이 이미 보는 상대가 있으면 개인 시야를 우선한다.
+    auto* Pawn=Cast<APawn>(GetOwner());auto* AI=Pawn ? Cast<AAIController>(Pawn->GetController()) : nullptr;
+    if (AI && AI->LineOfSightTo(SharedTarget.Get())) RememberVisibleTarget(SharedTarget.Get());
+    else bSharedOnly=true;
+    return SharedTarget.Get();
+}
+void UWHArcherArcComponent::StopDirectAim(UAnimMontage* DirectMontage)
+{
+    if (GetOwner()->HasAuthority()) MulticastStopDirect(DirectMontage);
+}
+void UWHArcherArcComponent::MulticastStopDirect_Implementation(UAnimMontage* Montage)
+{
+    auto* M=Cast<AWHMonsterCharacterBase>(GetOwner());if (!M || !Montage) return;
+    M->EndReplicatedDistanceAim(Montage);
+    if (auto* Anim=M->GetMesh()->GetAnimInstance()) Anim->Montage_Stop(.18f,Montage);
+    SetAiming(false);
+}
+bool UWHArcherArcComponent::SwitchDirectToArc(AActor* Target,UAnimMontage* DirectMontage)
+{
+    auto* M=Cast<AWHMonsterCharacterBase>(GetOwner());auto* Anim=M ? M->GetMesh()->GetAnimInstance() : nullptr;
+    if (!Anim || !DirectMontage || !ArcMontage || ChooseShot(Target)!=2) return false;
+    float Start=0.f;
+    // 장전은 반복하지 않고 두 몽타주의 조준 구간 비율을 이어받는다. 끝 20%는 남겨 전환 직후 발사를 막는다.
+    if (DirectMontage->SlotAnimTracks.Num() && ArcMontage->SlotAnimTracks.Num())
+    {
+        const auto& D=DirectMontage->SlotAnimTracks[0].AnimTrack.AnimSegments;
+        const auto& A=ArcMontage->SlotAnimTracks[0].AnimTrack.AnimSegments;
+        if (D.Num()>=3 && A.Num()>=3 && Anim->Montage_GetPosition(DirectMontage)>=D[1].StartPos)
+        {
+            const float Ratio=FMath::Clamp((Anim->Montage_GetPosition(DirectMontage)-D[1].StartPos)/FMath::Max(.01f,D[2].StartPos-D[1].StartPos),0.f,.8f);
+            Start=FMath::Lerp(A[1].StartPos,A[2].StartPos,Ratio);
+        }
+    }
+    StopDirectAim(DirectMontage);
+    return BeginArcAt(Target,Start);
+}

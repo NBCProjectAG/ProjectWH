@@ -24,6 +24,10 @@ public:
     UFUNCTION()
     void ApplySwordHit(const FHitResult& Hit);
 
+    // 현재 보스 인스턴스의 쿨타임까지 포함한 일반 근접 후보 검사.
+    // 달려 내려찍기만 닿지만 재사용이 막힌 거리에서는 공격 실패를 반복하지 않고 더 접근한다.
+    bool CanStartAvailableMeleeAttack(const AWHMonsterCharacterBase* Monster, const AActor* Target) const;
+
     // 일반 근접 공격이 정상 종료된 직후에만 행동 트리에서 호출
     // 사거리·측후방 각도·전용 쿨타임을 만족하면 다음 발동을 빠른 단타로 예약
     bool RequestQuickTurnFollowup(AWHMonsterCharacterBase* Monster, AActor* Target);
@@ -33,6 +37,14 @@ public:
 
 
 protected:
+    // 짧게 달려 내려찍는 패턴 이름. 목록에서 이름을 바꾸면 이 값도 같이 맞춘다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Attack|RunningSlam")
+    FName RunningSlamPattern = TEXT("ShortRunningSlam");
+    // 발동 시점부터 다음 사용까지의 시간. 쿨타임이 끝나도 다른 검 공격을 한 번 사용해야 다시 선택한다.
+    // 멀리서 이 기술 하나만 반복하는 것을 막고 일반 근접전으로 들어오게 한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Attack|RunningSlam", meta=(ClampMin="0.0", Units="s"))
+    float RunningSlamCooldown = 6.f;
+
     // 빠른 단타 이름. 이 패턴만 준비 구간에 방향을 맞추고 베기 시작부터 고정
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Attack|QuickTurn")
     FName QuickTurnPattern = TEXT("QuickTurnStrike");
@@ -74,6 +86,11 @@ protected:
 
 private:
     friend class FWHChampionComboTrackingTest;
+    bool IsPatternAvailable(const FWHMonsterMeleePattern& Pattern, float Distance, double Now,
+        bool bForceQuickTurn, bool bCanKickCombo) const;
+    // 보스마다 따로 보관. 커밋 후 재생을 요청한 패턴을 기록하며 다른 보스의 선택에 영향을 주지 않는다.
+    FName LastMeleePattern = NAME_None;
+    double NextRunningSlamTime = 0.;
     static float CalculateTrackingYaw(float StartYaw, float CurrentYaw, float TargetYaw, float MaxAngle, float MaxStep);
     void UpdateComboTracking();
     void StopComboTracking();

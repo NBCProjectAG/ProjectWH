@@ -1,7 +1,8 @@
-#include "Misc/AutomationTest.h"
+﻿#include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "WHChampionCombatComponent.h"
 #include "WHChampionPhaseTwoAbility.h"
+#include "WHChampionRoarPulse.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
@@ -44,6 +45,11 @@ bool FWHChampionPhaseTwoTest::RunTest(const FString& Parameters)
     S->UpdatePhaseTwoRequest();
     TestTrue(TEXT("정상 완료로 2페이즈 확정"), S->bPhaseTwo);
     TestFalse(TEXT("완료 뒤 재예약 안 함"), S->IsPhaseTwoPending());
+    TestEqual(TEXT("가까운 대상은 한 파동 거리만 이동"), AWHChampionRoarPulse::PushGoal(200.f,650.f,120.f),320.f);
+    TestEqual(TEXT("경계 근처는 남은 거리만 이동"), AWHChampionRoarPulse::PushGoal(600.f,650.f,120.f),650.f);
+    TestEqual(TEXT("경계 밖은 밀지 않음"), AWHChampionRoarPulse::PushGoal(700.f,650.f,120.f),700.f);
+    TestEqual(TEXT("정확한 경계도 밀지 않음"), AWHChampionRoarPulse::PushGoal(650.f,650.f,120.f),650.f);
+    TestEqual(TEXT("음수 밀기 거리로 끌어당기지 않음"), AWHChampionRoarPulse::PushGoal(200.f,650.f,-120.f),200.f);
     return true;
 }
 #endif

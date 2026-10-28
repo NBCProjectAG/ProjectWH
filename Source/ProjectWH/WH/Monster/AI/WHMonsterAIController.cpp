@@ -401,11 +401,14 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 	AActor* CurrentTarget =
 		Cast<AActor>(BB->GetValueAsObject(WHMonsterBB::TargetActor));
 	
+    auto* Archer=Monster->FindComponentByClass<UWHArcherArcComponent>();
+    AActor* SharedTarget=Archer ? Archer->FindSharedSightTarget() : nullptr;
+
 	// 가까이에서 유지 중인 타깃 위치 기록
 	if (CanKeepCloseTarget(CurrentTarget) && !ShouldSkipUnreachableTarget(CurrentTarget))
 	{
 		LastKnownTarget = CurrentTarget;
-		LastKnownTargetLocation = CurrentTarget->GetActorLocation();
+		LastKnownTargetLocation = Archer ? Archer->GetShotAimLocation(CurrentTarget) : CurrentTarget->GetActorLocation();
 		bHasLastKnownTargetLocation = true;
 		
 		// 플레이어 추적이 우선이므로 이전 조사 요청 정리
@@ -461,11 +464,14 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 		}
 	}
 
+    const bool bFromShared = !SelectedTarget && IsValidCombatTarget(SharedTarget) && !ShouldSkipUnreachableTarget(SharedTarget);
+    if (bFromShared) SelectedTarget=Cast<APawn>(SharedTarget);
 	if (SelectedTarget)
 	{
+        if (!bFromShared) if (auto* Arc=Monster->FindComponentByClass<UWHArcherArcComponent>()) Arc->RememberVisibleTarget(SelectedTarget);
 		// 보이는 타깃의 마지막 위치 기록
 		LastKnownTarget = SelectedTarget;
-		LastKnownTargetLocation = SelectedTarget->GetActorLocation();
+		LastKnownTargetLocation = Archer ? Archer->GetShotAimLocation(SelectedTarget) : SelectedTarget->GetActorLocation();
 		bHasLastKnownTargetLocation = true;
 		
 		// 플레이어 추적이 우선이므로 이전 조사 요청 정리
@@ -625,7 +631,7 @@ bool AWHMonsterAIController::CanKeepCloseTarget(
 		return false;
 	}
 
-    // 곡사 컴포넌트가 있는 궁수만 최근에 보던 상대를 장애물 너머로 잠깐 유지.
+    // 곡사 컴포넌트가 있는 궁수는 이미 발견한 상대에게 사격 경로가 있으면 유지.
     // 다른 몬스터의 시야·추적 규칙에는 영향을 주지 않는다.
     if (const auto* Arc=Monster->FindComponentByClass<UWHArcherArcComponent>(); Arc && Arc->CanKeepOccludedTarget(TargetActor)) return true;
 

@@ -1,4 +1,4 @@
-#include "WHShamanPoisonRain.h"
+﻿#include "WHShamanPoisonRain.h"
 #include "WHGoblinCloudBuffComponent.h"
 #include "WH/Monster/Poison/WHMonsterPoisonComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
@@ -64,9 +64,10 @@ AWHShamanPoisonRain::AWHShamanPoisonRain()
     Warning = CreateDefaultSubobject<UDecalComponent>(TEXT("LandingCircle"));
     Warning->SetupAttachment(Scene);
     Warning->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
-    OrbEffect = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Fab/NIAGARA_Shooter_VFX_Pack/Shooter_VFXPack/Particles/Projectiles/P_Charging_03_Poison.P_Charging_03_Poison")));
-    ImpactEffect = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Fab/NIAGARA_Shooter_VFX_Pack/Shooter_VFXPack/Particles/HitsAndExplosions/P_Explosion_Poison_01.P_Explosion_Poison_01")));
-    CloudEffect = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Fab/Stylized_VFX_Starter_Pack/Stylized_VFX_StPack/Particles/UPDATE_1_3/P_Poison_01.P_Poison_01")));
+    // 원본 팩이 없는 PC에서도 표시되도록 샤먼 폴더에 정리한 이펙트를 기본값으로 사용한다.
+    OrbEffect = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/WH/Monster/VFX/Shaman/NS_ShamanRainOrb.NS_ShamanRainOrb")));
+    ImpactEffect = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/WH/Monster/VFX/Shaman/NS_ShamanRainImpactBurst.NS_ShamanRainImpactBurst")));
+    CloudEffect = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/WH/Monster/VFX/Shaman/NS_ShamanRainCloud.NS_ShamanRainCloud")));
     CircleMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(CirclePath));
     ShockwaveEffect = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/WH/Monster/VFX/Shaman/NS_ShamanRainShockwave.NS_ShamanRainShockwave")));
 }

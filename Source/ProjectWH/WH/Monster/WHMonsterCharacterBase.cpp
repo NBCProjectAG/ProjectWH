@@ -2,6 +2,7 @@
 
 
 #include "WHMonsterCharacterBase.h"
+#include "WH/Monster/Shield/WHGoblinShieldRushComponent.h"
 #include "WHMonsterEquipmentDissolveComponent.h"
 #include "Boss/WHChampionCombatComponent.h"
 
@@ -1012,7 +1013,8 @@ bool AWHMonsterCharacterBase::CanStartBlocking() const
 		FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Staggered"));
 
 	// 공격·경직·추가 제한 상태에서는 방어 불가
-	if (AbilitySystemComponent->HasMatchingGameplayTag(AttackingTag)
+	const auto* Rush = FindComponentByClass<UWHGoblinShieldRushComponent>();
+	if ((AbilitySystemComponent->HasMatchingGameplayTag(AttackingTag) && !(Rush && Rush->bRushActive))
 		|| AbilitySystemComponent->HasMatchingGameplayTag(StaggerTag)
 		|| AbilitySystemComponent->HasAnyMatchingGameplayTags(
 			HealthStaggerBlockedTags))
@@ -1165,7 +1167,9 @@ bool AWHMonsterCharacterBase::TryPlayBlockHitReaction(
 
 	NextBlockHitTime = Now + Interval;
 
-	Multicast_PlayBlockHitReaction();
+	// 돌진 중에는 가드 피격 몽타주로 달리는 자세를 끊지 않는다. 방어와 대경직 판정은 유지.
+	const auto* Rush = FindComponentByClass<UWHGoblinShieldRushComponent>();
+	if (!(Rush && Rush->bRushActive)) Multicast_PlayBlockHitReaction();
 	return true;
 }
 
