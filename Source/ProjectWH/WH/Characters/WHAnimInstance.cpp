@@ -173,8 +173,21 @@ void UWHAnimInstance::UpdateNonCombatStop(float DeltaSeconds, const ACharacter* 
 	};
 	const float Entry = LatestEntry(bSprint ? NonCombatSprintStopPhase.X : 0.f);
 	const float MirrorEntry = LatestEntry(bSprint ? NonCombatSprintStopPhase.Y : NonCombatStopMirrorPhase);
-	const bool bMirror = MirrorEntry > Entry;
-	const float StartTime = FMath::Max(Entry, MirrorEntry) / LeadRate;
+	bool bMirror = MirrorEntry > Entry;
+	float StartLoopTime = FMath::Max(Entry, MirrorEntry);
+	// 질주는 다음 디딤까지 기다리는 것보다 방금 지나간 다른 발 디딤이 더 가까우면 그 발로 바로 브레이크를 건다 (기다림·어긋남 모두 반 걸음의 절반 이하).
+	// 어긋난 자세는 몽타주 관성화 블렌드 인이 메운다
+	if (bSprint)
+	{
+		const float Wait = Latest - StartLoopTime;
+		const float Passed = FMath::Min(Entry, MirrorEntry) + LoopLength - Latest;
+		if (Passed < Wait)
+		{
+			bMirror = !bMirror;
+			StartLoopTime = Latest;
+		}
+	}
+	const float StartTime = StartLoopTime / LeadRate;
 	const float StopRate = bSprint && NonCombatSprintStopLeadSpeed > 0.f
 		? FMath::Max(FMath::Max(GroundSpeedCm, PrevGroundSpeed) / NonCombatSprintStopLeadSpeed, 0.1f) : RunPlayRate;
 	AWHCharacter* WHCharacter = Character->HasAuthority() ? nullptr : Cast<AWHCharacter>(TryGetPawnOwner());
