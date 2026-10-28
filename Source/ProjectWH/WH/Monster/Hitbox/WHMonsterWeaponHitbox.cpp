@@ -1,4 +1,7 @@
-#include "WHMonsterWeaponHitbox.h"
+﻿#include "WHMonsterWeaponHitbox.h"
+#include "Engine/Blueprint.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "Engine/SCS_Node.h"
 #include "GameFramework/Character.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -37,12 +40,14 @@ void UWHMonsterWeaponHitbox::EndAttack()
 {
     CloseWindow();
     bAttackActive = false;
+    RepeatHitInterval = 0.f;
 }
 
 void UWHMonsterWeaponHitbox::OpenWindow()
 {
     if (!GetOwner()->HasAuthority() || !bAttackActive) return;
     HitActors.Reset();
+    LastContactTimes.Reset();WindowElapsed=0.;
     bWindowOpen = true;
     bHasPreviousTransform = false;
     SetComponentTickEnabled(true);
@@ -53,6 +58,7 @@ void UWHMonsterWeaponHitbox::CloseWindow()
     bWindowOpen = false;
     bHasPreviousTransform = false;
     HitActors.Reset();
+    LastContactTimes.Reset();WindowElapsed=0.;
     SetComponentTickEnabled(false);
 }
 
@@ -64,6 +70,7 @@ void UWHMonsterWeaponHitbox::TickComponent(float DeltaTime, ELevelTick TickType,
         CloseWindow();
         return;
     }
+    WindowElapsed += FMath::Max(0.f,DeltaTime);
     const FTransform Current = GetComponentTransform();
     if (!bHasPreviousTransform) PreviousTransform = Current;
     const FVector Extent = GetScaledBoxExtent();
@@ -83,9 +90,11 @@ void UWHMonsterWeaponHitbox::TickComponent(float DeltaTime, ELevelTick TickType,
         for (const FHitResult& Hit : Hits)
         {
             auto* Pawn = Cast<APawn>(Hit.GetActor());
-            if (!IsValid(Pawn) || (bOnlyPlayerTargets && !Pawn->IsPlayerControlled()) || HitActors.Contains(Pawn)) continue;
+            if (!IsValid(Pawn) || (bOnlyPlayerTargets && !Pawn->IsPlayerControlled())) continue;
+            if (HitActors.Contains(Pawn) && (RepeatHitInterval<=0.f || WindowElapsed-LastContactTimes.FindRef(Pawn)<FMath::Max(.1f,RepeatHitInterval))) continue;
             // 같은 타격 구간에서는 회피 무적으로 막아도 다시 판정하지 않음
             HitActors.Add(Pawn);
+            LastContactTimes.Add(Pawn,WindowElapsed);
             OnWeaponContact.Broadcast(Hit);
             if (!bWindowOpen) break;
         }
@@ -94,4 +103,17 @@ void UWHMonsterWeaponHitbox::TickComponent(float DeltaTime, ELevelTick TickType,
     if (bDrawHitbox) DrawDebugBox(GetWorld(), Current.GetLocation(), Extent, Current.GetRotation(), FColor::Green, false, .05f);
     PreviousTransform = Current;
     bHasPreviousTransform = true;
+}
+
+bool UWHMonsterWeaponHitbox::SetBlueprintSocket(UBlueprint* Blueprint,FName ComponentName,FName SocketName)
+{
+#if WITH_EDITOR
+    if(!Blueprint || !Blueprint->SimpleConstructionScript)return false;
+    for(auto* Node:Blueprint->SimpleConstructionScript->GetAllNodes())
+        if(Node && Node->GetVariableName()==ComponentName)
+        {
+            Node->Modify();Node->AttachToName=SocketName;Blueprint->MarkPackageDirty();return true;
+        }
+#endif
+    return false;
 }

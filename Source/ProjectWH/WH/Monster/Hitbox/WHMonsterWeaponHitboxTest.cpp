@@ -1,4 +1,4 @@
-#include "Misc/AutomationTest.h"
+﻿#include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "WHMonsterWeaponHitbox.h"
 #include "GameFramework/Character.h"
@@ -54,7 +54,14 @@ bool FWHMonsterWeaponHitboxTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("연격 다음 타격은 접촉 목록 초기화"), Box->HitActors.Num(), 0);
     Box->TickComponent(.016f, LEVELTICK_All, nullptr);
     TestEqual(TEXT("다음 타격에서 같은 플레이어 재접촉 가능"), Box->HitActors.Num(), 1);
+    Box->RepeatHitInterval=.3f;
+    const double FirstContact=Box->LastContactTimes.FindRef(Target);
+    Box->TickComponent(.1f,LEVELTICK_All,nullptr);
+    TestEqual(TEXT("돌진 재타격 간격 전에는 다시 접촉하지 않음"),Box->LastContactTimes.FindRef(Target),FirstContact);
+    Box->TickComponent(.21f,LEVELTICK_All,nullptr);
+    TestTrue(TEXT("돌진 간격이 지나면 같은 대상 재타격"),Box->LastContactTimes.FindRef(Target)>FirstContact);
     Box->EndAttack();
+    TestEqual(TEXT("돌진 종료 후 다음 일반 공격은 단타 설정 복구"),Box->RepeatHitInterval,0.f);
     Box->OpenWindow();
     TestFalse(TEXT("종료 후 남은 노티파이는 판정 재개 불가"), Box->IsHitWindowOpen());
     return true;

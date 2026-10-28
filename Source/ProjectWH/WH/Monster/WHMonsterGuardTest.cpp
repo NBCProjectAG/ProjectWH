@@ -1,6 +1,7 @@
 ﻿#include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "WHMonsterCharacterBase.h"
+#include "Shield/WHGoblinShieldRushComponent.h"
 #include "Ability/WHMonsterAbility_Stagger.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
@@ -54,6 +55,15 @@ bool FWHMonsterGuardTest::RunTest(const FString& Parameters)
 	Damage.GEModData = &ModData;
 	Damage.OldValue = 100.f;
 	Damage.NewValue = 99.f;
+    const auto Attacking = FGameplayTag::RequestGameplayTag(TEXT("State.Attacking"));
+    ASC->AddLooseGameplayTag(Attacking);
+    TestFalse(TEXT("일반 공격 중에는 방어 시작 불가"),Monster->StartBlocking());
+    auto* Rush=NewObject<UWHGoblinShieldRushComponent>(Monster);Monster->AddInstanceComponent(Rush);Rush->RegisterComponent();Rush->bRushActive=true;
+    TestTrue(TEXT("방패 돌진 중에는 공격 태그와 가드 공존"),Monster->StartBlocking());
+    Monster->HandleHealthChanged(Damage);
+    TestTrue(TEXT("방패 돌진 정면 피격에도 가드 유지"),Monster->IsBlocking());
+    TestFalse(TEXT("방패 돌진 정면 피격은 소경직 없음"),ASC->HasMatchingGameplayTag(Stagger));
+    Monster->StopBlocking();Rush->bRushActive=false;ASC->RemoveLooseGameplayTag(Attacking);
 	TestTrue(TEXT("정면 피해 테스트 가드 시작"), Monster->StartBlocking());
 	TestEqual(TEXT("방어 시작 시 전체 유지시간 확보"), Monster->GetRemainingGuardTime(1.5f), 1.5f);
 	Monster->LastGuardRefreshTime = World->GetTimeSeconds() - 1.4;

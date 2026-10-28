@@ -1,4 +1,4 @@
-#include "WHChampionTripleStompAbility.h"
+﻿#include "WHChampionTripleStompAbility.h"
 #include "WHChampionCombatComponent.h"
 #include "WHChampionArena.h"
 #include "WHChampionLandingShockwave.h"
@@ -28,7 +28,17 @@ UWHChampionTripleStompAbility::UWHChampionTripleStompAbility()
 }
 float UWHChampionTripleStompAbility::ImpactTime(int32 Index)
 {
-    return Index==0 ? 1.2f : Index==1 ? 4.2f : 9.2f;
+    return Index==0 ? 1.2f : Index==1 ? 2.2f : 5.2f;
+}
+float UWHChampionTripleStompAbility::SegmentPlayRate(int32 Next, float First, float Second)
+{
+    if(Next==1)return (ImpactTime(1)-ImpactTime(0))/FMath::Max(.1f,First);
+    if(Next==2)return (ImpactTime(2)-ImpactTime(1))/FMath::Max(.1f,Second);
+    return 1.f;
+}
+float UWHChampionTripleStompAbility::PlaybackDuration(float Length, float First, float Second)
+{
+    return FMath::Max(0.f,Length-(ImpactTime(2)-ImpactTime(0)))+FMath::Max(.1f,First)+FMath::Max(.1f,Second);
 }
 void UWHChampionTripleStompAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle,const FGameplayAbilityActorInfo* ActorInfo,
     const FGameplayAbilityActivationInfo ActivationInfo,const FGameplayEventData* TriggerEventData)
@@ -43,6 +53,8 @@ void UWHChampionTripleStompAbility::ActivateAbility(const FGameplayAbilitySpecHa
         || !M->GetMesh()->GetAnimInstance() || !M->GetCharacterMovement()->IsMovingOnGround()
         || !S->TripleStompDamageEffect.LoadSynchronous() || !CommitAbility(Handle,ActorInfo,ActivationInfo))
     {CancelStomps();return;}
+    FirstInterval=FMath::Max(.1f,S->TripleStompFirstToSecondInterval);
+    SecondInterval=FMath::Max(.1f,S->TripleStompSecondToThirdInterval);
     if(auto* AI=Cast<AAIController>(M->GetController()))AI->StopMovement();
     M->StopBlocking();auto* Move=M->GetCharacterMovement();Move->StopMovementImmediately();
     bSavedYaw=M->bUseControllerRotationYaw;bSavedDesired=Move->bUseControllerDesiredRotation;bSavedOrient=Move->bOrientRotationToMovement;
@@ -65,6 +77,10 @@ void UWHChampionTripleStompAbility::UpdateStomps()
     {
         SpawnWave(NextImpact++);
         if(!IsActive())return;
+        // 판정은 계속 원본 몽타주의 착지 위치를 따른다. 타이머만 바꾸면 발과 파동이 어긋나므로
+        // 착지 직후 다음 구간의 재생속도를 바꾼다. ASC 경로로 변경해 클라이언트에도 전달한다.
+        if(auto* ASC=GetAbilitySystemComponentFromActorInfo())
+            ASC->CurrentMontageSetPlayRate(SegmentPlayRate(NextImpact,FirstInterval,SecondInterval));
     }
 }
 void UWHChampionTripleStompAbility::SpawnWave(int32 Index)
@@ -112,6 +128,9 @@ void UWHChampionTripleStompAbility::EndAbility(const FGameplayAbilitySpecHandle 
 {
     if(!IsEndAbilityValid(Handle,ActorInfo))return;
     GetWorld()->GetTimerManager().ClearTimer(UpdateTimer);
+    // 취소된 발구르기의 속도를 다른 몽타주에 적용하지 않는다.
+    if(auto* ASC=GetAbilitySystemComponentFromActorInfo();ASC && ASC->GetCurrentMontage()==Montage)
+        ASC->CurrentMontageSetPlayRate(1.f);
     if(bWasCancelled)for(auto& Wave:Waves)if(Wave.IsValid())Wave->Destroy();
     Waves.Reset();
     if(auto* M=Monster.Get();M && bSavedSettings)

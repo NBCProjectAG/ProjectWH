@@ -52,6 +52,35 @@ public:
     TSoftObjectPtr<UAnimMontage> PhaseTwoRoarMontage;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2", meta=(ClampMin="0.1"))
     float PhaseTwoRoarPlayRate = 1.f;
+
+    // 몽타주 기준 첫 압력파 시점. 발 디딤 뒤 포효를 시작하는 구간에 맞춘다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2|Roar", meta=(ClampMin="0"))
+    float RoarPulseStartTime = 1.0f;
+
+    // 몽타주 기준 마지막 방출 시점. Idle 복귀 구간에는 새 파동을 만들지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2|Roar", meta=(ClampMin="0"))
+    float RoarPulseEndTime = 3.0f;
+
+    // 파동 방출 간격(실제 초). 너무 짧으면 이전 밀어내기가 끝난 뒤 다음 파동부터 적용.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2|Roar", meta=(ClampMin="0.1"))
+    float RoarPulseInterval = .35f;
+
+    // 밀어내기를 멈출 거리(cm). 보스와 플레이어 중심의 수평 거리 기준. 밖에서는 더 밀지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2|Roar", meta=(ClampMin="1"))
+    float RoarPushLimitRadius = 650.f;
+
+    // 파동 하나당 밀 거리(cm). 제한 거리까지 남은 거리보다 크면 남은 만큼만 이동.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2|Roar", meta=(ClampMin="0"))
+    float RoarPushDistance = 120.f;
+
+    // 한 번 밀리는 시간(초). 벽 충돌은 CharacterMovement가 처리하고 입력 설정은 바꾸지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2|Roar", meta=(ClampMin="0.05"))
+    float RoarPushDuration = .22f;
+
+    // 파동이 제한 반경까지 퍼지는 시간(초). 보이는 파동이 도달할 때 한 번 밀어낸다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2|Roar", meta=(ClampMin="0.1"))
+    float RoarPulseTravelTime = .65f;
+
     // 전진 접근 속도 배율. 1.5면 기존보다 50% 빠름. 좌우 간보기와 돌진 기술 속도는 별도
     // 현재 이동 속도 능력치에도 같은 배율을 적용하므로 감속 효과는 유지
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2", meta=(ClampMin="1"))
@@ -70,14 +99,25 @@ public:
 
 
     // 2페이즈 전용 광역 3연속 발구르기. 기존 돌진 후 단발 발구르기와 별개 패턴.
-    // 기본 모션 착지는 1.2 / 4.2 / 9.2초. 간격 3초·5초이며 재생속도는 고정.
+    // 기본 모션 착지는 1.2 / 2.2 / 5.2초. 아래 간격에 맞춰 타격 사이 재생속도를 조절한다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp")
     bool bEnableTripleStomp = true;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp")
     TSoftObjectPtr<UAnimMontage> TripleStompMontage;
+    // 1타가 땅을 찍은 순간부터 2타가 찍히기까지의 실제 시간(초). 기본 1초.
+    // 짧게 주면 1~2타 사이 모션이 빨라진다. 충격파도 발 착지에 맞춰 함께 발생한다.
+    // 이미 시작한 발구르기에는 적용하지 않고 다음 발동부터 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp", meta=(ClampMin="0.1", Units="s"))
+    float TripleStompFirstToSecondInterval = 1.f;
+    // 2타 착지부터 3타 착지까지의 실제 시간(초). 기본 3초.
+    // 첫 준비 동작과 마지막 회복 속도는 유지하고, 이 구간만 늘리거나 줄인다.
+    // 값을 늘려도 행동 트리가 도중에 끊지 않도록 전체 패턴 대기시간도 함께 계산한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp", meta=(ClampMin="0.1", Units="s"))
+    float TripleStompSecondToThirdInterval = 3.f;
+
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp")
     TSoftClassPtr<UGameplayEffect> TripleStompDamageEffect;
-    // 능력 시작 기준 재사용 시간. 모션 10.6초가 포함되므로 기본값은 25초.
+    // 능력 시작 기준 재사용 시간. 발구르기 재생 시간도 포함하며 기본값은 25초.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp", meta=(ClampMin="12", Units="s"))
     float TripleStompCooldown = 25.f;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|TripleStomp", meta=(ClampMin="0", ClampMax="1"))

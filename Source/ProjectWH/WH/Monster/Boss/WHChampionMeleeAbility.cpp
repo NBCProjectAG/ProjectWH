@@ -15,6 +15,30 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimInstance.h"
 
+bool UWHChampionMeleeAbility::IsPatternAvailable(const FWHMonsterMeleePattern& Pattern, float Distance,
+    double Now, bool bForceQuickTurn, bool bCanKickCombo) const
+{
+    return Pattern.Montage && Pattern.SelectionWeight > 0.f && Distance <= Pattern.StartDistance
+        && (bForceQuickTurn ? Pattern.PatternName == QuickTurnPattern : Pattern.PatternName != QuickTurnPattern)
+        && (Pattern.PatternName != TEXT("SwordKickCharge") || bCanKickCombo)
+        && (Pattern.PatternName != QuickTurnPattern || Now >= NextQuickTurnTime)
+        && (Pattern.PatternName != RunningSlamPattern
+            || (Now >= NextRunningSlamTime && LastMeleePattern != RunningSlamPattern));
+}
+
+bool UWHChampionMeleeAbility::CanStartAvailableMeleeAttack(const AWHMonsterCharacterBase* Monster, const AActor* Target) const
+{
+    if (!CanStartMeleeAttack(Monster, Target)) return false;
+    const double Now = Monster->GetWorld()->GetTimeSeconds();
+    const auto* Combat = Monster->FindComponentByClass<UWHChampionCombatComponent>();
+    const bool bCanKickCombo = Combat && Combat->bEnablePushKickCombo && Combat->PushKickAbilityClass
+        && Combat->ApproachAbilityClass && Now >= Combat->NextApproachTime;
+    const float Distance = FVector::Dist2D(Monster->GetActorLocation(), Target->GetActorLocation());
+    for (const auto& Pattern : AttackPatterns)
+        if (IsPatternAvailable(Pattern, Distance, Now, false, bCanKickCombo)) return true;
+    return false;
+}
+
 void UWHChampionMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
     const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
@@ -41,11 +65,7 @@ void UWHChampionMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
     const bool bCanKickCombo = Combat && Combat->bEnablePushKickCombo && Combat->PushKickAbilityClass
         && Combat->ApproachAbilityClass && GetWorld()->GetTimeSeconds() >= Combat->NextApproachTime;
     for (const auto& Pattern : AttackPatterns)
-        if (Pattern.Montage && Pattern.SelectionWeight > 0.f && Distance <= Pattern.StartDistance
-            // 방향전환 단타는 일반 근접 종료 후 측후방 대응으로 예약된 경우에만 선택
-            && (bForceQuickTurn ? Pattern.PatternName == QuickTurnPattern : Pattern.PatternName != QuickTurnPattern)
-            && (Pattern.PatternName != TEXT("SwordKickCharge") || bCanKickCombo)
-            && (Pattern.PatternName != QuickTurnPattern || GetWorld()->GetTimeSeconds() >= NextQuickTurnTime))
+        if (IsPatternAvailable(Pattern, Distance, GetWorld()->GetTimeSeconds(), bForceQuickTurn, bCanKickCombo))
         {
             Candidates.Add(&Pattern);
             Total += Pattern.SelectionWeight;
@@ -95,6 +115,10 @@ void UWHChampionMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
     Task->OnInterrupted.AddDynamic(this, &ThisClass::CancelSwordAttack);
     Task->OnCancelled.AddDynamic(this, &ThisClass::CancelSwordAttack);
     UE_LOG(LogTemp, Log, TEXT("[ChampionMelee] Pattern=%s Montage=%s"), *Selected->PatternName.ToString(), *GetNameSafe(Selected->Montage.Get()));
+    // 선택·커밋과 재생 태스크 생성이 끝난 뒤 재사용 제한을 기록한다.
+    LastMeleePattern = Selected->PatternName;
+    if (LastMeleePattern == RunningSlamPattern)
+        NextRunningSlamTime = GetWorld()->GetTimeSeconds() + FMath::Max(0.f, RunningSlamCooldown);
     Task->ReadyForActivation();
     bQuickTurnActive = bQuickTurn;
     ActiveTrackingStart = bQuickTurn ? 0.f : ComboTrackingStartTime;

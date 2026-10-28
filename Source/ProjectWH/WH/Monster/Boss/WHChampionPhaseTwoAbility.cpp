@@ -1,3 +1,8 @@
+﻿#include "WHChampionPhaseTwoAbility.h"
+#include "WHChampionRoarPulse.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
+#include "Animation/AnimInstance.h"
 #include "WHChampionPhaseTwoAbility.h"
 #include "WHChampionCombatComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
@@ -45,7 +50,12 @@ void UWHChampionPhaseTwoAbility::ActivateAbility(const FGameplayAbilitySpecHandl
     Task->OnInterrupted.AddDynamic(this, &ThisClass::CancelRoar);
     Task->OnCancelled.AddDynamic(this, &ThisClass::CancelRoar);
     Task->ReadyForActivation();
-    if (IsActive()) S->OnPhaseTwoRoarStarted.Broadcast();
+    if (IsActive())
+    {
+        NextPulseAt = 0.; RoarPulses.Reset();
+        GetWorld()->GetTimerManager().SetTimer(RoarPulseTimer, this, &ThisClass::UpdateRoarPulses, .02f, true);
+        S->OnPhaseTwoRoarStarted.Broadcast();
+    }
 }
 void UWHChampionPhaseTwoAbility::FinishRoar()
 {
@@ -62,6 +72,9 @@ void UWHChampionPhaseTwoAbility::EndAbility(const FGameplayAbilitySpecHandle Han
 {
     if (!IsEndAbilityValid(Handle, ActorInfo)) return;
     if (ScopeLockCount > 0) { Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled); return; }
+    if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(RoarPulseTimer);
+    for (auto& Pulse : RoarPulses) if (Pulse.IsValid()) Pulse->Destroy();
+    RoarPulses.Reset();
     if (bRotationSaved && Monster.IsValid())
     {
         Monster->bUseControllerRotationYaw = bSavedControllerYaw;
@@ -71,4 +84,26 @@ void UWHChampionPhaseTwoAbility::EndAbility(const FGameplayAbilitySpecHandle Han
     bRotationSaved = false;
     Monster.Reset();
     Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UWHChampionPhaseTwoAbility::UpdateRoarPulses()
+{
+    auto* M = Monster.Get();
+    auto* S = M ? M->FindComponentByClass<UWHChampionCombatComponent>() : nullptr;
+    if (!S || M->IsDead()) return;
+    auto* Montage = S->PhaseTwoRoarMontage.Get();
+    auto* Anim = M->GetMesh()->GetAnimInstance();
+    if (!Anim || !Montage || !Anim->Montage_IsPlaying(Montage)) return;
+    const float Position = Anim->Montage_GetPosition(Montage);
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Position < S->RoarPulseStartTime || Position > S->RoarPulseEndTime || Now < NextPulseAt) return;
+    NextPulseAt = Now + FMath::Max(.1f, S->RoarPulseInterval);
+    const FTransform Transform(M->GetActorLocation() + FVector(0,0,0));
+    auto* Pulse = GetWorld()->SpawnActorDeferred<AWHChampionRoarPulse>(AWHChampionRoarPulse::StaticClass(), Transform, M, M,
+        ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+    if (Pulse)
+    {
+        Pulse->Initialize(S->RoarPushLimitRadius, S->RoarPushDistance, S->RoarPushDuration, S->RoarPulseTravelTime);
+        Pulse->FinishSpawning(Transform); RoarPulses.Add(Pulse);
+    }
 }

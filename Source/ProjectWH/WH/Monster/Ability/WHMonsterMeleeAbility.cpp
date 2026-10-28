@@ -2,6 +2,7 @@
 
 
 #include "WHMonsterMeleeAbility.h"
+#include "WH/Monster/Hitbox/WHMonsterWeaponHitbox.h"
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
@@ -101,7 +102,7 @@ void UWHMonsterMeleeAbility::ActivateAbility(
     // 공격마다 타격 여부 초기화
     bHitProcessed = false;
 
-    if (!HitEventTag.IsValid() || !DamageEffectClass)
+    if ((!bUseWeaponHitbox && !HitEventTag.IsValid()) || !DamageEffectClass)
     {
         UE_LOG(LogTemp, Warning,
             TEXT("[MonsterAttack] Missing HitEventTag or DamageEffectClass"));
@@ -117,6 +118,23 @@ void UWHMonsterMeleeAbility::ActivateAbility(
         return;
     }
     
+    if (bUseWeaponHitbox)
+    {
+        TInlineComponentArray<UWHMonsterWeaponHitbox*> Boxes(Monster);
+        for (auto* Box : Boxes)
+            if (Box->HitboxId == (ActiveAttackPattern.HitboxId.IsNone() ? AttackHitboxId : ActiveAttackPattern.HitboxId))
+            {
+                Box->OnWeaponContact.AddUniqueDynamic(this, &ThisClass::OnWeaponHit);
+                Box->BeginAttack();
+                ActiveHitboxes.Add(Box);
+            }
+        if (ActiveHitboxes.IsEmpty())
+        {
+            EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+            return;
+        }
+    }
+
     // 공격할 때는 방어 해제
     Monster->StopBlocking();
 
@@ -152,16 +170,16 @@ void UWHMonsterMeleeAbility::ActivateAbility(
 
     // 몽타주 재생 전에 타격 이벤트부터 대기
     UAbilityTask_WaitGameplayEvent* HitTask =
-        UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(
+        bUseWeaponHitbox ? nullptr : UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(
             this, HitEventTag, nullptr, false, true);
 
-    if (!HitTask)
+    if (!bUseWeaponHitbox && !HitTask)
     {
         EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
         return;
     }
 
-    HitTask->EventReceived.AddDynamic(
+    if (HitTask) HitTask->EventReceived.AddDynamic(
         this, &UWHMonsterMeleeAbility::OnMeleeHitEvent);
 
     UCharacterMovementComponent* Movement =
@@ -259,7 +277,7 @@ void UWHMonsterMeleeAbility::ActivateAbility(
         }
     }
 
-    HitTask->ReadyForActivation();
+    if (HitTask) HitTask->ReadyForActivation();
     MontageTask->ReadyForActivation();
 }
 
@@ -284,6 +302,14 @@ void UWHMonsterMeleeAbility::EndAbility(
         return;
     }
     
+    for (const auto& WeakBox : ActiveHitboxes)
+        if (auto* Box = WeakBox.Get())
+        {
+            Box->OnWeaponContact.RemoveDynamic(this, &ThisClass::OnWeaponHit);
+            Box->EndAttack();
+        }
+    ActiveHitboxes.Reset();
+
     // 공격 종료 시 회전 갱신 중지
     if (UWorld* World = GetWorld())
     {
@@ -360,7 +386,7 @@ void UWHMonsterMeleeAbility::OnMeleeHitEvent(
     FGameplayEventData Payload)
 {
     // 종료된 공격과 중복 타격 방지
-    if (!IsActive() || Payload.EventTag != HitEventTag)
+    if (bUseWeaponHitbox || !IsActive() || Payload.EventTag != HitEventTag)
     {
         return;
     }
@@ -723,3 +749,25 @@ bool UWHMonsterMeleeAbility::SelectAttackPattern(
     return true;
 }
 
+
+void UWHMonsterMeleeAbility::OnWeaponHit(const FHitResult& Hit)
+{
+    auto* Monster = CurrentActorInfo ? Cast<AWHMonsterCharacterBase>(CurrentActorInfo->AvatarActor.Get()) : nullptr;
+    auto* Target = Cast<APawn>(Hit.GetActor());
+    if (!bUseWeaponHitbox || !IsActive() || !Monster || !Monster->HasAuthority() || Monster->IsDead()
+        || !IsValid(Target) || !Target->IsPlayerControlled() || !DamageEffectClass) return;
+    auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
+    if (!ASC || FWHCombatStatics::IsInvulnerable(ASC)
+        || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) return;
+    // 무기가 벽 너머까지 움직여도 벽 뒤의 플레이어에게 피해를 주지 않는다.
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(GoblinWeaponWall), false, Monster);
+    Params.AddIgnoredActor(Target);
+    if (GetWorld()->LineTraceTestByChannel(Monster->GetActorLocation(),Target->GetActorLocation(),ECC_Visibility,Params)) return;
+    auto Spec = MakeOutgoingGameplayEffectSpec(DamageEffectClass);
+    if (!Spec.IsValid()) return;
+    Spec.Data->AddDynamicAssetTag(FGameplayTag::RequestGameplayTag(TEXT("Combat.Damage.Melee")));
+    Spec.Data->GetContext().AddHitResult(Hit,true);
+    // 기존 타격표와 전투 계산을 그대로 사용하고, 맞았는지를 결정하는 부분만 교체한다.
+    FWHCombatStatics::StampDamageRow(*Spec.Data.Get(),DamageId,Monster);
+    ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+}

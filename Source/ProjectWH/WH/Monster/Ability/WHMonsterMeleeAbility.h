@@ -11,6 +11,7 @@
 class UAnimMontage;
 class UGameplayEffect;
 class AWHMonsterCharacterBase;
+class UWHMonsterWeaponHitbox;
 
 USTRUCT(BlueprintType)
 struct FWHMonsterMeleePattern
@@ -39,7 +40,12 @@ struct FWHMonsterMeleePattern
         meta = (ClampMin = "0.0", Units = "cm"))
     float StartDistance = 250.f;
 
-    // 현재 구체 판정의 전방 길이
+    // 패턴별 판정 상자. 비워 두면 능력의 AttackHitboxId 사용.
+    // 궁수의 주먹은 Fist, 활 휘두르기는 Bow처럼 나누어 쉬고 있는 무기에는 판정이 생기지 않게 한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hit")
+    FName HitboxId = NAME_None;
+
+    // 구체 판정을 쓰는 기존 능력에만 적용되는 전방 길이
     UPROPERTY(EditAnywhere, BlueprintReadOnly,
         Category = "Hit",
         meta = (ClampMin = "0.0", Units = "cm"))
@@ -76,11 +82,24 @@ public:
         bool bWasCancelled) override;
     
     // 거리·높이·가림을 확인해 공격 시작 가능 여부 판단
-    bool CanStartMeleeAttack(
+    virtual bool CanStartMeleeAttack(
         const AWHMonsterCharacterBase* Monster,
         const AActor* Target) const;
 
 protected:
+    // 켜면 몸 앞 구체 대신 무기·손에 붙인 상자로만 피해를 준다.
+    // 몽타주에는 WHMonsterWeaponHitWindow를 넣고 아래 이름과 맞춘다.
+    // 상자가 없으면 공격을 실패시켜 잘못된 원거리 판정으로 되돌아가지 않게 한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Attack|Hitbox")
+    bool bUseWeaponHitbox = false;
+
+    // 이 능력이 사용하는 상자 이름. 방패 돌진은 Shield, 일반 무기는 Weapon처럼 구분한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster|Attack|Hitbox")
+    FName AttackHitboxId = TEXT("Weapon");
+
+    UFUNCTION()
+    void OnWeaponHit(const FHitResult& Hit);
+
     // 몬스터별 공격 몽타주
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|Attack")
     TObjectPtr<UAnimMontage> AttackMontage;
@@ -151,6 +170,8 @@ protected:
     TArray<FWHMonsterMeleePattern> AttackPatterns;
     
 private:
+    // 이번 능력이 연 상자만 종료한다. 다른 공격 컴포넌트의 판정은 건드리지 않는다.
+    TArray<TWeakObjectPtr<UWHMonsterWeaponHitbox>> ActiveHitboxes;
     // 회전을 고정한 몬스터
     TWeakObjectPtr<AWHMonsterCharacterBase> RotationLockedMonster;
 

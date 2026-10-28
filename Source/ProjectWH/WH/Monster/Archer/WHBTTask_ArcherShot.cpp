@@ -24,7 +24,15 @@ EBTNodeResult::Type UWHBTTask_ArcherShot::ExecuteTask(UBehaviorTreeComponent& Ow
     if (!M || !M->HasAuthority() || M->IsDead() || !IsValid(Target)) return EBTNodeResult::Failed;
     auto* Arc=M->FindComponentByClass<UWHArcherArcComponent>();auto* Anim=M->GetMesh()->GetAnimInstance();
     if (!Arc || !Anim) return EBTNodeResult::Failed;
-    const int32 Choice=Arc->ChooseShot(Target);if (Choice==0) return EBTNodeResult::Failed;
+    bWaitingForArc=false;PlayingMontage.Reset();PathCheckElapsed=0.f;BlockedElapsed=0.f;
+    const int32 Choice=Arc->ChooseShot(Target);
+    if (Choice==0)
+    {
+        if (!Arc->CanKeepOccludedTarget(Target) || !Arc->HasArcPath(Target)) return EBTNodeResult::Failed;
+        Monster=M;Elapsed=0.f;bUsingArc=true;bWaitingForArc=true;
+        AI->StopMovement();M->GetCharacterMovement()->StopMovementImmediately();
+        return EBTNodeResult::InProgress;
+    }
     Monster=M;Elapsed=0.f;bUsingArc=Choice==2;AI->StopMovement();M->GetCharacterMovement()->StopMovementImmediately();
     if (bUsingArc)
     {
@@ -47,6 +55,53 @@ void UWHBTTask_ArcherShot::TickTask(UBehaviorTreeComponent& OwnerComp,uint8*,flo
     {
         AbortTask(OwnerComp,nullptr);FinishLatentTask(OwnerComp,EBTNodeResult::Failed);return;
     }
+    if (bWaitingForArc)
+    {
+        auto* BB=OwnerComp.GetBlackboardComponent();
+        auto* Target=BB ? Cast<AActor>(BB->GetValueAsObject(TEXT("TargetActor"))) : nullptr;
+        auto* Arc=M->FindComponentByClass<UWHArcherArcComponent>();
+        if (!Arc || !IsValid(Target) || !Arc->HasArcPath(Target))
+        {
+            bWaitingForArc=false;FinishLatentTask(OwnerComp,EBTNodeResult::Failed);return;
+        }
+        if (Arc->ChooseShot(Target)!=0)
+        {
+            const auto Result=ExecuteTask(OwnerComp,nullptr);
+            if (Result!=EBTNodeResult::InProgress) FinishLatentTask(OwnerComp,Result);
+        }
+        return;
+    }
+    // 발사 알림 이후에는 전환하지 않는다. 기존 직사의 bIsAiming이 켜진 준비 구간에서만 검사.
+    if (!bUsingArc && A->Montage_IsActive(PlayingMontage.Get()))
+    {
+        auto* Aim=FindFProperty<FBoolProperty>(M->GetClass(),TEXT("bIsAiming"));
+        if (Aim && Aim->GetPropertyValue_InContainer(M))
+        {
+            PathCheckElapsed+=DeltaSeconds;
+            if (PathCheckElapsed>=.1f)
+            {
+                const float CheckTime=PathCheckElapsed;PathCheckElapsed=0.f;
+                auto* Arc=M->FindComponentByClass<UWHArcherArcComponent>();
+                auto* BB=OwnerComp.GetBlackboardComponent();
+                auto* Target=BB ? Cast<AActor>(BB->GetValueAsObject(TEXT("TargetActor"))) : nullptr;
+                const int32 Choice=Arc ? Arc->ChooseShot(Target) : 0;
+                BlockedElapsed=Choice==1 ? 0.f : BlockedElapsed+CheckTime;
+                if (Arc && BlockedElapsed>=FMath::Max(.05f,Arc->ShotSwitchDelay))
+                {
+                    if (Choice==2 && Arc->SwitchDirectToArc(Target,PlayingMontage.Get()))
+                    { bUsingArc=true;PlayingMontage=Arc->ArcMontage;BlockedElapsed=0.f; }
+                    else
+                    {
+                        Arc->StopDirectAim(PlayingMontage.Get());
+                        if (IsValid(Target) && Arc->CanKeepOccludedTarget(Target) && Arc->HasArcPath(Target))
+                        { bWaitingForArc=true;bUsingArc=true;PlayingMontage.Reset(); }
+                        else { FinishLatentTask(OwnerComp,EBTNodeResult::Failed); }
+                    }
+                    return;
+                }
+            }
+        }
+    }
     if (!A->Montage_IsActive(PlayingMontage.Get()))
     {
         auto* Arc=M->FindComponentByClass<UWHArcherArcComponent>();
@@ -67,7 +122,7 @@ EBTNodeResult::Type UWHBTTask_ArcherShot::AbortTask(UBehaviorTreeComponent&,uint
         }
         if (auto* P=FindFProperty<FBoolProperty>(M->GetClass(),TEXT("bIsAiming"))) P->SetPropertyValue_InContainer(M,false);
     }
-    Monster.Reset();PlayingMontage.Reset();return EBTNodeResult::Aborted;
+    bWaitingForArc=false;Monster.Reset();PlayingMontage.Reset();return EBTNodeResult::Aborted;
 }
 bool UWHBTTask_ArcherShot::InstallInTree(UBehaviorTree* Tree)
 {
