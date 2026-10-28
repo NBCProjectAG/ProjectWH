@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "NativeGameplayTags.h"
+#include "GameplayEffectComponents/AssetTagsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
@@ -12,6 +13,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogWHMonsterPoison, Log, All);
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_MonsterPoisonSlow, "SetByCaller.Monster.PoisonSlowMultiplier");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_StateDebuffPoison, "State.Debuff.Poison");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_DamageTypeDoT, "Damage.Type.DoT");
 
 namespace
 {
@@ -41,6 +43,13 @@ UWHMonsterPoisonDamageEffect::UWHMonsterPoisonDamageEffect()
 	Magnitude.DataName = PoisonDamageName;
 	Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(Magnitude);
 	Modifiers.Add(Modifier);
+
+	// 지속 피해: 맞은 쪽이 경직하지 않도록 피해 종류를 표시
+	auto* AssetTagsComponent = CreateDefaultSubobject<UAssetTagsGameplayEffectComponent>(TEXT("PoisonDamageTypeTags"));
+	GEComponents.Add(AssetTagsComponent);
+	FInheritedTagContainer DamageTypeTags;
+	DamageTypeTags.AddTag(TAG_DamageTypeDoT);
+	AssetTagsComponent->SetAndApplyAssetTagChanges(DamageTypeTags);
 }
 
 UWHMonsterPoisonSlowEffect::UWHMonsterPoisonSlowEffect()
