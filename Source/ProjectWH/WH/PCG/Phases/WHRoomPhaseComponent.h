@@ -100,6 +100,9 @@ public:
 
 
 protected:
+    // Existing rooms retain three phases; individual encounters can stop at Phase2.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Room|Phase")
+    bool bEnablePhase3 = true;
     
     virtual void BeginPlay() override;
 
