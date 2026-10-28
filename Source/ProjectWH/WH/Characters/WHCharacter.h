@@ -162,6 +162,10 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerPlayNonCombatStop(bool bMirror, bool bSprint, float PlayRate, float StartTime);
 
+	/** 질주 급회전도 멈춤과 같이 본인 클라이언트가 고른 몽타주·위치를 서버가 그대로 튼다 */
+	UFUNCTION(Server, Reliable)
+	void ServerPlaySprintTurn(bool bMirror, float PlayRate, float StartTime);
+
 	/**
 	 * 공격·스킬을 누른 순간의 방향(Yaw). 본인 클라이언트가 입력에서 정한다 (락온 대상 쪽, 아니면 이동 입력 방향, 입력이 없으면 몸 정면).
 	 * 서버는 기본 공격은 어빌리티가 받은 값으로, 스킬은 Server_SetAttackFacingYaw로 맞춘다
