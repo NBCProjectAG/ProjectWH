@@ -741,6 +741,14 @@ void AWHCharacter::ServerPlayNonCombatStop_Implementation(bool bMirror, bool bSp
 	}
 }
 
+void AWHCharacter::ServerPlaySprintTurn_Implementation(bool bMirror, float PlayRate, float StartTime)
+{
+	if (UWHAnimInstance* AnimInstance = Cast<UWHAnimInstance>(GetMesh()->GetAnimInstance()))
+	{
+		AnimInstance->PlaySprintTurn(bMirror, PlayRate, StartTime);
+	}
+}
+
 void AWHCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
 {
 	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);

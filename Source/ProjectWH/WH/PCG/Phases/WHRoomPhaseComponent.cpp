@@ -136,9 +136,8 @@ bool UWHRoomPhaseComponent::StartPhases()
     }
 
     if (TriggerMode == EWHRoomPhaseTriggerType::BossHealth
-        && !(Phase3HealthRatio > 0.f
-            && Phase3HealthRatio < Phase2HealthRatio
-            && Phase2HealthRatio < 1.f))
+        && !(Phase2HealthRatio > 0.f && Phase2HealthRatio < 1.f
+            && (!bEnablePhase3 || (Phase3HealthRatio > 0.f && Phase3HealthRatio < Phase2HealthRatio))))
     {
         UE_LOG(
             LogTemp,
@@ -189,7 +188,7 @@ bool UWHRoomPhaseComponent::RequestPhase(
     const bool bAllowed =
         (CurrentPhase == EWHRoomPhaseType::Phase1
             && NewPhase == EWHRoomPhaseType::Phase2)
-        || (CurrentPhase == EWHRoomPhaseType::Phase2
+        || (bEnablePhase3 && CurrentPhase == EWHRoomPhaseType::Phase2
             && NewPhase == EWHRoomPhaseType::Phase3);
 
     if (!bAllowed)
@@ -284,7 +283,7 @@ void UWHRoomPhaseComponent::CheckAutomaticTransition()
             ChangePhase(EWHRoomPhaseType::Phase2);
         }
         else if (
-            CurrentPhase == EWHRoomPhaseType::Phase2
+            bEnablePhase3 && CurrentPhase == EWHRoomPhaseType::Phase2
             && Elapsed >= FMath::Max(0.1f, Phase2Duration))
         {
             ChangePhase(EWHRoomPhaseType::Phase3);
@@ -370,7 +369,7 @@ void UWHRoomPhaseComponent::CheckAutomaticTransition()
         ChangePhase(EWHRoomPhaseType::Phase2);
     }
     else if (
-        CurrentPhase == EWHRoomPhaseType::Phase2
+        bEnablePhase3 && CurrentPhase == EWHRoomPhaseType::Phase2
         && Ratio <= Phase3HealthRatio)
     {
         ChangePhase(EWHRoomPhaseType::Phase3);

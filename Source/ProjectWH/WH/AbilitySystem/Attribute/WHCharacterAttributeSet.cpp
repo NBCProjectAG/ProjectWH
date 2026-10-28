@@ -350,7 +350,11 @@ void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMo
 		if (Character && GetHealth() < HealthBeforeExecute)
 		{
 			Character->EnterCombatState();
-			if (GetHealth() > 0.f && GetMaxHealth() > 0.f)
+			// 지속 피해(독 등) 틱엔 경직하지 않는다
+			FGameplayTagContainer DamageTags;
+			Data.EffectSpec.GetAllAssetTags(DamageTags);
+			const bool bDoT = DamageTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Damage.Type.DoT"), false));
+			if (!bDoT && GetHealth() > 0.f && GetMaxHealth() > 0.f)
 			{
 				Character->ReactToHit(Data.EffectSpec.GetContext(), (HealthBeforeExecute - GetHealth()) / GetMaxHealth());
 			}

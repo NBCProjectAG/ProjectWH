@@ -7,9 +7,8 @@
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Combat/WHCombatStatics.h"
+#include "WH/Combat/WHLockOnComponent.h"
 #include "Engine/World.h"
-#include "GameFramework/GameStateBase.h"
-#include "GameFramework/PlayerState.h"
 #include "CollisionQueryParams.h"
 #include "ProjectWH.h"
 
@@ -384,33 +383,29 @@ bool UWHAbility_BasicAttack::FindMeleeTarget(const AWHCharacter* Character, FHit
 	QueryParams.AddIgnoredActor(Character);
 	QueryParams.bTraceComplex = false;
 
-	// Allies are ignored (not just skipped) so one standing in front doesn't block the sweep from the enemy behind
-	if (const AGameStateBase* GameState = World->GetGameState())
-	{
-		for (const APlayerState* PS : GameState->PlayerArray)
-		{
-			const AWHCharacter* Ally = PS ? PS->GetPawn<AWHCharacter>() : nullptr;
-			if (Ally && Ally->GetTeamTag().IsValid() && Ally->GetTeamTag().MatchesTagExact(Character->GetTeamTag()))
-			{
-				QueryParams.AddIgnoredActor(Ally);
-			}
-		}
-	}
-
 	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(MeleeRadius);
 
-	// Sweep forward for pawns/enemies
-	const bool bHit = World->SweepSingleByChannel(
-		OutHitResult,
+	// 근접은 살아 있는 몬스터에게만: 폰을 전부 훑고 가까운 순서대로 첫 몬스터를 고른다 (아군·상자 등은 건너뜀)
+	TArray<FHitResult> Hits;
+	World->SweepMultiByObjectType(
+		Hits,
 		Start,
 		End,
 		FQuat::Identity,
-		ECC_Pawn,
+		FCollisionObjectQueryParams(ECC_Pawn),
 		SphereShape,
 		QueryParams
 	);
 
-	return bHit && OutHitResult.GetActor() != nullptr;
+	for (const FHitResult& Hit : Hits)
+	{
+		if (UWHLockOnComponent::IsLockableActor(Hit.GetActor()))
+		{
+			OutHitResult = Hit;
+			return true;
+		}
+	}
+	return false;
 }
 
 void UWHAbility_BasicAttack::PerformMeleeAttack(const FHitResult& HitResult)
