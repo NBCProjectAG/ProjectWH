@@ -102,8 +102,30 @@ void UWHAnimInstance::UpdateNonCombatStop(float DeltaSeconds, const ACharacter* 
 		return;
 	}
 
+	// 급회전 중 점프하면 끊는다 (루트 모션이 공중 이동을 덮어쓴다). 대쉬·공격은 같은 슬롯 몽타주라 알아서 끊는다
+	if (bFalling || Character->bPressedJump)
+	{
+		for (UAnimMontage* Montage : { NonCombatSprintTurnMontage.Get(), NonCombatSprintTurnRMontage.Get() })
+		{
+			if (Montage && Montage_IsPlaying(Montage))
+			{
+				Montage_Stop(NonCombatStopCancelBlend, Montage);
+			}
+		}
+	}
+
+	// 질주 중 진행 방향 반대쪽(NonCombatSprintTurnAngle 이상)으로 누르면 급회전. 앞부분이 질주 멈춤과 같아 위상 계산도 같다
+	bool bTurn = false;
+	if (!bJustReleased && bHasAcceleration && (bSprinting || bPrevSprinting) && NonCombatSprintTurnMontage && NonCombatSprintTurnRMontage)
+	{
+		const FVector2D Input(Character->GetCharacterMovement()->GetCurrentAcceleration());
+		const FVector2D Move(Character->GetCharacterMovement()->Velocity);
+		bTurn = !Input.IsNearlyZero() && !Move.IsNearlyZero()
+			&& FVector2D::DotProduct(Input.GetSafeNormal(), Move.GetSafeNormal()) <= FMath::Cos(FMath::DegreesToRadians(NonCombatSprintTurnAngle));
+	}
+
 	// 위상은 본인 클라이언트의 달리기 기준으로 고르고 서버에 그대로 보낸다
-	if (!bJustReleased || !bOnGround || IsAnyMontagePlaying() || !Character->IsLocallyControlled())
+	if ((!bJustReleased && !bTurn) || !bOnGround || IsAnyMontagePlaying() || !Character->IsLocallyControlled())
 	{
 		return;
 	}
@@ -139,7 +161,7 @@ void UWHAnimInstance::UpdateNonCombatStop(float DeltaSeconds, const ACharacter* 
 	}
 
 	// 이번 프레임만큼 진행한 달리기 위치와 같은 자세인 지점 중 감속에 가장 가까운 곳. 반전본(질주는 R)은 반 바퀴 어긋난 자세
-	const bool bSprint = (bSprinting || bPrevSprinting) && NonCombatSprintStopMontage && NonCombatSprintStopRMontage;
+	const bool bSprint = bTurn || ((bSprinting || bPrevSprinting) && NonCombatSprintStopMontage && NonCombatSprintStopRMontage);
 	// 질주 멈춤 앞부분은 루프를 LeadRate로 튼 동작이라 루프 시간으로 계산하고 몽타주 시간으로 되돌린다
 	const float LeadRate = bSprint && NonCombatSprintStopLeadRate > 0.f ? NonCombatSprintStopLeadRate : 1.f;
 	const float Latest = bSprint ? NonCombatSprintStopLatestEntry * LeadRate : NonCombatStopLatestEntry;
@@ -151,17 +173,42 @@ void UWHAnimInstance::UpdateNonCombatStop(float DeltaSeconds, const ACharacter* 
 	};
 	const float Entry = LatestEntry(bSprint ? NonCombatSprintStopPhase.X : 0.f);
 	const float MirrorEntry = LatestEntry(bSprint ? NonCombatSprintStopPhase.Y : NonCombatStopMirrorPhase);
-	const bool bMirror = MirrorEntry > Entry;
-	const float StartTime = FMath::Max(Entry, MirrorEntry) / LeadRate;
+	bool bMirror = MirrorEntry > Entry;
+	float StartLoopTime = FMath::Max(Entry, MirrorEntry);
+	// 질주는 다음 디딤까지 기다리는 것보다 방금 지나간 다른 발 디딤이 더 가까우면 그 발로 바로 브레이크를 건다 (기다림·어긋남 모두 반 걸음의 절반 이하).
+	// 어긋난 자세는 몽타주 관성화 블렌드 인이 메운다
+	if (bSprint)
+	{
+		const float Wait = Latest - StartLoopTime;
+		const float Passed = FMath::Min(Entry, MirrorEntry) + LoopLength - Latest;
+		if (Passed < Wait)
+		{
+			bMirror = !bMirror;
+			StartLoopTime = Latest;
+		}
+	}
+	const float StartTime = StartLoopTime / LeadRate;
 	const float StopRate = bSprint && NonCombatSprintStopLeadSpeed > 0.f
 		? FMath::Max(FMath::Max(GroundSpeedCm, PrevGroundSpeed) / NonCombatSprintStopLeadSpeed, 0.1f) : RunPlayRate;
-	PlayNonCombatStop(bMirror, bSprint, StopRate, StartTime);
-	if (!Character->HasAuthority())
+	AWHCharacter* WHCharacter = Character->HasAuthority() ? nullptr : Cast<AWHCharacter>(TryGetPawnOwner());
+	if (bTurn)
 	{
-		if (AWHCharacter* WHCharacter = Cast<AWHCharacter>(TryGetPawnOwner()))
+		// 이동 방향 회전이 이번 프레임에 이미 입력 쪽으로 돌기 시작했다. 루트 모션 회전은 몸 방향 기준이라 진행 방향으로 되돌려 정확히 반대로 돌게 한다
+		if (ACharacter* Owner = Cast<ACharacter>(TryGetPawnOwner()))
 		{
-			WHCharacter->ServerPlayNonCombatStop(bMirror, bSprint, StopRate, StartTime);
+			Owner->SetActorRotation(FRotator(0.f, Character->GetCharacterMovement()->Velocity.Rotation().Yaw, 0.f));
 		}
+		PlaySprintTurn(bMirror, StopRate, StartTime);
+		if (WHCharacter)
+		{
+			WHCharacter->ServerPlaySprintTurn(bMirror, StopRate, StartTime);
+		}
+		return;
+	}
+	PlayNonCombatStop(bMirror, bSprint, StopRate, StartTime);
+	if (WHCharacter)
+	{
+		WHCharacter->ServerPlayNonCombatStop(bMirror, bSprint, StopRate, StartTime);
 	}
 }
 
@@ -206,6 +253,14 @@ void UWHAnimInstance::PlayNonCombatStop(bool bMirror, bool bSprint, float PlayRa
 	}
 }
 
+void UWHAnimInstance::PlaySprintTurn(bool bMirror, float PlayRate, float StartTime)
+{
+	if (UAnimMontage* Montage = bMirror ? NonCombatSprintTurnRMontage : NonCombatSprintTurnMontage)
+	{
+		Montage_Play(Montage, PlayRate, EMontagePlayReturnType::MontageLength, StartTime);
+	}
+}
+
 void UWHAnimInstance::UpdateStride(float DeltaSeconds, float GroundSpeed)
 {
 	float TargetPlayRate = 1.f;
@@ -236,7 +291,8 @@ void UWHAnimInstance::UpdateFootIK(float DeltaSeconds, const ACharacter* Charact
 	for (const FAnimMontageInstance* Instance : MontageInstances)
 	{
 		bMontageBlocksIK |= Instance && Instance->Montage != NonCombatStopMontage && Instance->Montage != NonCombatStopMirrorMontage
-			&& Instance->Montage != NonCombatSprintStopMontage && Instance->Montage != NonCombatSprintStopRMontage;
+			&& Instance->Montage != NonCombatSprintStopMontage && Instance->Montage != NonCombatSprintStopRMontage
+			&& Instance->Montage != NonCombatSprintTurnMontage && Instance->Montage != NonCombatSprintTurnRMontage;
 	}
 	const bool bEnable = bOnGround && !bMontageBlocksIK;
 	FootIKAlpha = FMath::FInterpTo(FootIKAlpha, bEnable ? 1.f : 0.f, DeltaSeconds, FootIKAlphaInterpSpeed);

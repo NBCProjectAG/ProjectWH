@@ -23,6 +23,9 @@ public:
 	/** 비전투 멈춤 몽타주 재생. 본인 클라이언트가 고르고, 서버는 RPC로 받은 값 그대로 튼다 */
 	void PlayNonCombatStop(bool bMirror, bool bSprint, float PlayRate, float StartTime);
 
+	/** 질주 급회전 몽타주 재생. 멈춤과 같이 본인 클라이언트가 고르고, 서버는 RPC로 받은 값 그대로 튼다 */
+	void PlaySprintTurn(bool bMirror, float PlayRate, float StartTime);
+
 	/** 걷기/달리기 블렌드 입력. 수평 속도 / MaxWalkSpeed */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
 	float Speed = 0.f;
@@ -100,6 +103,20 @@ public:
 	/** 질주 멈춤 브레이크 시작(앞부분 루프 한 바퀴 끝, 몽타주 시간). 이 안에서 가장 늦은 같은 자세 지점부터 튼다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
 	float NonCombatSprintStopLatestEntry = 27.f / 60.f;
+
+	/**
+	 * 질주 급회전 몽타주(L: 왼발 디딤 다음 오른발로 버티고 왼쪽으로 돈다 / R: 반대). 앞부분이 질주 멈춤과 같아 같은 위상 계산
+	 * (NonCombatSprintStopPhase·LeadRate·LatestEntry)으로 튼다. 둘 다 있으면 질주 중 반대쪽으로 누를 때 쓴다
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	TObjectPtr<UAnimMontage> NonCombatSprintTurnMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	TObjectPtr<UAnimMontage> NonCombatSprintTurnRMontage;
+
+	/** 진행 방향과 이동 입력이 이 각도(도) 이상 벌어지면 급회전 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
+	float NonCombatSprintTurnAngle = 120.f;
 
 	/** 멈추는 중 다시 이동 입력이 들어오면 멈춤 몽타주를 끊는 블렌드 시간 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
