@@ -159,6 +159,8 @@ bool FWHSacrificeLifecycleTest::RunTest(const FString& Parameters)
  if (!TestNotNull(TEXT("One persistent chest exists before ritual"),Chest)) return false;
  TestTrue(TEXT("Chest uses the split vintage base"),Chest->Mesh->GetStaticMesh()==Chest->ClosedBaseMesh);
  TestTrue(TEXT("Chest uses the matching hinged lid"),Chest->LidMesh->GetStaticMesh()==Chest->ClosedLidMesh);
+ TestFalse(TEXT("Chest base excludes the circle decal"),Chest->Mesh->bReceivesDecals);
+ TestFalse(TEXT("Chest lid excludes the circle decal"),Chest->LidMesh->bReceivesDecals);
  TestTrue(TEXT("Lid uses its two-sided material"),Chest->LidMesh->GetMaterial(0)==Chest->LidMaterial);
  TestTrue(TEXT("Chest lid rises from the rear hinge"),FRotator(0,0,Chest->LidOpenAngle).RotateVector(FVector(0,1,0)).Z>0.f);
  TestTrue(TEXT("Spawned chest mesh follows the room preview height"),Chest->Mesh->GetComponentLocation().Equals(Preview->GetComponentLocation(),.1f));

@@ -21,6 +21,7 @@ AWHSacrificeChest::AWHSacrificeChest()
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(VisualRoot);
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+	Mesh->SetReceivesDecals(false);
 	Mesh->SetRelativeLocation(FVector(0,0,40));
 	Mesh->SetRelativeScale3D(FVector(1.4f,.9f,.8f));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> BaseAsset(TEXT("/Game/WH/Maps/Dungeon/Blueprints/Content/Environment/Sacrifice/Meshes/SM_SacrificeChest_Base.SM_SacrificeChest_Base"));
@@ -37,6 +38,7 @@ AWHSacrificeChest::AWHSacrificeChest()
 	LidMesh->SetupAttachment(LidHinge);
 	LidMesh->SetRelativeLocation(FVector(0,38,-45));
 	LidMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	LidMesh->SetReceivesDecals(false);
 	Interaction = CreateDefaultSubobject<UWHSacrificeChestInteractionComponent>(TEXT("Interaction"));
 }
 
@@ -45,6 +47,8 @@ void AWHSacrificeChest::OnConstruction(const FTransform& Transform)
 	Super::OnConstruction(Transform);
 	if (ClosedBaseMesh) Mesh->SetStaticMesh(ClosedBaseMesh);
 	if (ClosedLidMesh) LidMesh->SetStaticMesh(ClosedLidMesh);
+	Mesh->SetReceivesDecals(false);
+	LidMesh->SetReceivesDecals(false);
 	LidMesh->SetMaterial(0,LidMaterial ? LidMaterial.Get() : Mesh->GetMaterial(0));
 }
 
