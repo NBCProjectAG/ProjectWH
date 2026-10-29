@@ -387,6 +387,35 @@ void UWHSessionSubsystem::TravelToRunServer(const TArray<FString>& InRunServerUR
 	}
 }
 
+bool UWHSessionSubsystem::StartSoloRun()
+{
+	const TSoftObjectPtr<UWorld>& SoloRunMap = GetDefault<AWHLobbyGameMode>()->GetSoloRunMap();
+	if (SoloRunMap.IsNull())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHSessionSubsystem] StartSoloRun failed: SoloRunMap is empty (DefaultGame.ini [/Script/ProjectWH.WHLobbyGameMode])"));
+		return false;
+	}
+
+	// AWHLobbyGameMode::StartRunTravel이 혼자 출발할 때 만드는 URL과 같은 모양 (파티 ID, 인원, ?Solo, 로딩화면 프리로드용 영웅, 자리 0)
+	FString URL = FString::Printf(TEXT("%s?PartySize=1?Party=%s?Solo"),
+		*SoloRunMap.GetLongPackageName(), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	const UWHFrontendFlowSubsystem* FrontendFlow = GetGameInstance()->GetSubsystem<UWHFrontendFlowSubsystem>();
+	const FPrimaryAssetId HeroId = FrontendFlow ? FrontendFlow->GetSelectedHeroId() : FPrimaryAssetId();
+	if (HeroId.IsValid())
+	{
+		URL += FString::Printf(TEXT("?PartyHeroes=%s"), *HeroId.PrimaryAssetName.ToString());
+	}
+	if (CustomRunSeed >= 0)
+	{
+		URL += FString::Printf(TEXT("?Seed=%d"), CustomRunSeed);
+	}
+	URL += TEXT("?Slot=0");
+
+	UE_LOG(LogTemp, Log, TEXT("[WHSessionSubsystem] StartSoloRun: %s"), *URL);
+	TravelToRunServer({ URL });
+	return true;
+}
+
 void UWHSessionSubsystem::PerformTravelToRunServer()
 {
 	const FString& URL = RunServerURLs[RunServerURLIndex];
