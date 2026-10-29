@@ -1,7 +1,11 @@
 #include "Connectors/DungeonDoor.h"
 #include "Components/BoxComponent.h"
+#include "Components/LightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
+#include "Particles/ParticleSystemComponent.h"
+#include "TimerManager.h"
 
 ADungeonDoor::ADungeonDoor()
 {
@@ -32,6 +36,7 @@ void ADungeonDoor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADungeonDoor, bIsOpen);
+	DOREPLIFETIME(ADungeonDoor, bChildActorEffectsEnabled);
 }
 
 void ADungeonDoor::PostInitializeComponents()
@@ -40,6 +45,13 @@ void ADungeonDoor::PostInitializeComponents()
 
 	// Before BeginPlay: a client can receive bIsOpen (OnRep) before its BeginPlay runs.
 	ClosedLocation = DoorMesh->GetRelativeLocation();
+}
+
+void ADungeonDoor::BeginPlay()
+{
+	Super::BeginPlay();
+	ApplyChildActorEffects();
+	GetWorldTimerManager().SetTimerForNextTick(this, &ADungeonDoor::ApplyChildActorEffects);
 }
 
 void ADungeonDoor::SetOpen(bool bOpen)
@@ -53,6 +65,18 @@ void ADungeonDoor::SetOpen(bool bOpen)
 	OnRep_IsOpen();
 }
 
+void ADungeonDoor::SetChildActorEffectsEnabled(bool bEnabled)
+{
+	if (!HasAuthority() || bChildActorEffectsEnabled == bEnabled)
+	{
+		return;
+	}
+
+	bChildActorEffectsEnabled = bEnabled;
+	OnRep_ChildActorEffectsEnabled();
+	ForceNetUpdate();
+}
+
 void ADungeonDoor::OnRep_IsOpen()
 {
 	StartMove();
@@ -64,6 +88,46 @@ void ADungeonDoor::OnRep_IsOpen()
 	}
 
 	OnOpenChanged(bIsOpen);
+}
+
+void ADungeonDoor::OnRep_ChildActorEffectsEnabled()
+{
+	ApplyChildActorEffects();
+	GetWorldTimerManager().SetTimerForNextTick(this, &ADungeonDoor::ApplyChildActorEffects);
+}
+
+void ADungeonDoor::ApplyChildActorEffects()
+{
+	// Child actor lights and fire effects follow the replicated room-clear signal.
+	TArray<AActor*> ChildActors;
+	GetAllChildActors(ChildActors, true);
+	for (AActor* ChildActor : ChildActors)
+	{
+		if (!IsValid(ChildActor))
+		{
+			continue;
+		}
+
+		TArray<ULightComponent*> Lights;
+		ChildActor->GetComponents<ULightComponent>(Lights);
+		for (ULightComponent* Light : Lights)
+		{
+			if (IsValid(Light))
+			{
+				Light->SetVisibility(bChildActorEffectsEnabled);
+			}
+		}
+
+		TArray<UFXSystemComponent*> Effects;
+		ChildActor->GetComponents<UFXSystemComponent>(Effects);
+		for (UFXSystemComponent* Effect : Effects)
+		{
+			if (IsValid(Effect))
+			{
+				Effect->SetVisibility(bChildActorEffectsEnabled);
+			}
+		}
+	}
 }
 
 void ADungeonDoor::StartMove()

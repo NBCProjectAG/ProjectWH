@@ -1,6 +1,9 @@
 #include "WHRoomClearRule.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "WHRoomComponent.h"
 #include "WHRoomMonsterSpawnerComponent.h"
+#include "WHRoomSpawnerScheduleComponent.h"
 #include "WHRoomSpotMonsterSpawnerComponent.h"
 #include "WHRoomSpotComponent.h"
 #include "Rooms/DungeonRoomBase.h"
@@ -65,6 +68,12 @@ void UWHRoomClearRule_KillAll::CheckMonsters()
 	if (Room->HasPendingSpawnerChoice())
 	{
 		return;
+	}
+	TArray<UWHRoomSpawnerScheduleComponent*> Schedules;
+	Room->GetOwner()->GetComponents<UWHRoomSpawnerScheduleComponent>(Schedules);
+	for (const UWHRoomSpawnerScheduleComponent* Schedule : Schedules)
+	{
+		if (IsValid(Schedule) && Schedule->HasPendingScheduledStarts()) return;
 	}
 	if (Room->GetLivingRoomMonsters().Num() > 0)
 	{
