@@ -1,4 +1,5 @@
-﻿#include "WHChampionCombatComponent.h"
+#include "WHChampionCombatComponent.h"
+#include "WHChampionBackstepAbility.h"
 #include "WHChampionTripleStompAbility.h"
 #include "WHChampionKickAbility.h"
 #include "WHChampionJumpSlamAbility.h"
@@ -19,6 +20,7 @@ UWHChampionCombatComponent::UWHChampionCombatComponent()
 {
 	// 설정만 보관하고 행동 판단은 전투 태스크에서 처리
     PrimaryComponentTick.bCanEverTick = false;
+    BackstepMontage = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Mixamo/AM_Champion_Backstep_RM.AM_Champion_Backstep_RM")));
     PhaseTwoRoarMontage = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Phase2/AM_Champion_GrandRoar.AM_Champion_GrandRoar")));
     JumpSlamMontage = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT("/Game/WH/Monster/BP/Anima/Champion/Phase2/AM_Champion_JumpSlam.AM_Champion_JumpSlam")));
     JumpSlamDamageEffect = TSoftClassPtr<UGameplayEffect>(FSoftObjectPath(TEXT("/Game/WH/AbilitySystem/GE_WHBasicDamage.GE_WHBasicDamage_C")));
@@ -150,4 +152,9 @@ FGameplayAbilitySpecHandle UWHChampionCombatComponent::GetJumpSlamHandle(UAbilit
 FGameplayAbilitySpecHandle UWHChampionCombatComponent::GetTripleStompHandle(UAbilitySystemComponent* ASC)
 {
     return bEnableTripleStomp && bPhaseTwo ? GetOrGrant(ASC,UWHChampionTripleStompAbility::StaticClass()) : FGameplayAbilitySpecHandle();
+}
+
+FGameplayAbilitySpecHandle UWHChampionCombatComponent::GetBackstepHandle(UAbilitySystemComponent* ASC)
+{
+    return bEnableHazardBackstep ? GetOrGrant(ASC,UWHChampionBackstepAbility::StaticClass()) : FGameplayAbilitySpecHandle();
 }

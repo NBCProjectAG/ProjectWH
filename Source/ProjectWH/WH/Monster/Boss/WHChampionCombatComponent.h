@@ -43,6 +43,35 @@ class PROJECTWH_API UWHChampionCombatComponent : public UActorComponent
 public:
 	UWHChampionCombatComponent();
 
+    // 실제로 생성된 플레이어 장판에 들어갔을 때만 백스텝. 간보기·접근 중에만 판단한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Backstep")
+    bool bEnableHazardBackstep = true;
+    // 원본 자세를 보존한 루트 모션 전용 몽타주. 이동량 180cm 기준 에셋을 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Backstep")
+    TSoftObjectPtr<UAnimMontage> BackstepMontage;
+    // 장판을 인식한 뒤 반응까지 기다리는 실제 시간. 공격 중에는 이 시간이 쌓이지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Backstep", meta=(ClampMin="0", Units="s"))
+    float BackstepReactionDelay = .3f;
+    // 시작 시점부터 재사용까지의 시간. 같은 장판 때문에 연속으로 뛰지 않게 제한한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Backstep", meta=(ClampMin="0.1", Units="s"))
+    float BackstepCooldown = 5.f;
+    // 최대 후퇴 거리. 뒤가 막혔거나 장판 밖에 착지할 수 없으면 발동하지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Backstep", meta=(ClampMin="50", ClampMax="600", Units="cm"))
+    float BackstepDistance = 360.f;
+    // 모션 전체 재생속도. 루트 이동도 같은 속도로 따라간다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Backstep", meta=(ClampMin="0.1"))
+    float BackstepPlayRate = 1.5f;
+    // 착지할 때 보스 캡슐과 장판 사이에 더 확보할 거리. 다른 장판도 함께 확인한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Backstep", meta=(ClampMin="0", Units="cm"))
+    float BackstepSafetyMargin = 30.f;
+    // 뒤쪽이 막히거나 장판에서 벗어날 수 없으면 기존 돌진으로 반격. 돌진 거리·시야·쿨타임은 그대로 검사한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Backstep")
+    bool bEnableHazardCharge = true;
+    // 장판 대응에서만 포효를 생략하고 돌진 준비부터 재생하기 위한 일회성 요청.
+    bool bHazardChargeRequested = false;
+    FGameplayAbilitySpecHandle GetBackstepHandle(UAbilitySystemComponent* ASC);
+
+
     // 체력 비율이 이 값 이하가 되면 2페이즈 예약. 현재 공격 연계와 기상이 끝난 뒤 대포효 시작
     // 0.5는 최대 체력의 50%. 체력이 회복돼도 이미 예약한 전환은 유지
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Boss|Phase2", meta=(ClampMin="0.01", ClampMax="1"))
