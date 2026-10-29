@@ -2,6 +2,7 @@
 
 
 #include "WHMonsterCharacterBase.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WH/Monster/Shield/WHGoblinShieldRushComponent.h"
 #include "WHMonsterEquipmentDissolveComponent.h"
 #include "Boss/WHChampionCombatComponent.h"
@@ -47,6 +48,7 @@ namespace WHMonsterTags
 
 AWHMonsterCharacterBase::AWHMonsterCharacterBase()
 {
+    MonsterAudio=CreateDefaultSubobject<UWHMonsterAudioComponent>(TEXT("MonsterAudio"));
 	PrimaryActorTick.bCanEverTick = false;
 	bReplicates = true;
 
@@ -320,6 +322,7 @@ void AWHMonsterCharacterBase::HandleDeath()
 	}
 
 	bIsDead = true;
+    UWHMonsterAudioComponent::Emit(this,TEXT("Death"),GetActorLocation());
 	StopBlocking();
 	
 	// 사망 시 경직 정리 (경직 GA는 죽은 몬스터의 AI를 다시 켜지 않음)

@@ -1,4 +1,4 @@
-#include "Misc/AutomationTest.h"
+﻿#include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "WHChampionArena.h"
 #include "WHChampionAIController.h"
@@ -72,7 +72,8 @@ bool FWHChampionArenaTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("퇴장 시 연출 정리"), Settings->IsEntrancePlaying());
     Player->SetActorLocation(FVector(200.f, 0.f, 0.f));
     AI->RefreshArenaTarget();
-    TestTrue(TEXT("재입장 시 새 교전 연출"), Settings->IsEntrancePlaying());
+    TestFalse(TEXT("벽 충돌 등으로 경계 이탈 후 돌아와도 입장 연출 재생 안 함"), Settings->IsEntrancePlaying());
+    TestEqual(TEXT("재진입 후 플레이어 추적은 정상 재개"), AI->RefreshArenaTarget(), static_cast<AActor*>(Player));
     AI->UnPossess();
     TestFalse(TEXT("제어 해제 시 연출 정리"), Settings->IsEntrancePlaying());
     return true;

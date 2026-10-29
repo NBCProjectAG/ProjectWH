@@ -1,4 +1,5 @@
 ﻿#include "WHChampionMeleeAbility.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WHChampionCombatComponent.h"
 #include "WH/Monster/Hitbox/WHMonsterWeaponHitbox.h"
 #include "Engine/World.h"
@@ -153,6 +154,7 @@ void UWHChampionMeleeAbility::ApplySwordHit(const FHitResult& Hit)
     Spec.Data->AddDynamicAssetTag(FGameplayTag::RequestGameplayTag(TEXT("Combat.Damage.Melee")));
     Spec.Data->GetContext().AddHitResult(Hit, true);
     ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+    UWHMonsterAudioComponent::Emit(Monster,TEXT("WeaponHit"),Target->GetActorLocation());
     UE_LOG(LogTemp, Log, TEXT("[ChampionMelee] Sword hit: %s -> %s"), *GetNameSafe(Monster), *GetNameSafe(Target));
 }
 

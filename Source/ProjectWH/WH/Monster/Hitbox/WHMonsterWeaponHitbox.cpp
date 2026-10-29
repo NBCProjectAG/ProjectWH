@@ -1,4 +1,5 @@
 ﻿#include "WHMonsterWeaponHitbox.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "Engine/Blueprint.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SCS_Node.h"
@@ -50,6 +51,8 @@ void UWHMonsterWeaponHitbox::OpenWindow()
     if (!GetOwner()->HasAuthority() || !bAttackActive) return;
     HitActors.Reset();
     LastContactTimes.Reset();WindowElapsed=0.;
+    // 실제 공격 구간이 열릴 때 기합. 발차기와 돌진은 제외한다.
+    if (HitboxId==TEXT("Weapon")) UWHMonsterAudioComponent::Emit(GetOwner(),TEXT("AttackGrunt"),GetOwner()->GetActorLocation());
     bWindowOpen = true;
     bHasPreviousTransform = false;
     SetComponentTickEnabled(true);

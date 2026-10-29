@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "WH/PCG/Environment/Rockfall/WHFallingRock.h"
@@ -34,6 +34,9 @@ public:
     static UGeometryCollection* CreateFracturedMesh(UStaticMesh* Mesh, const FString& AssetPath, int32 Pieces=14, int32 Seed=42);
 
 protected:
+    // 낙석 착지음. 공중에서 깨지거나 보스가 부술 때는 재생하지 않는다.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Monster|Audio")
+    TObjectPtr<class UWHMonsterAudioComponent> MonsterAudio;
     virtual void BeginPlay() override;
     virtual void StartBehavior() override;
 private:

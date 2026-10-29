@@ -1,4 +1,4 @@
-#include "WHChampionRoomLinkComponent.h"
+﻿#include "WHChampionRoomLinkComponent.h"
 #include "WHChampionArena.h"
 #include "WHChampionCombatComponent.h"
 #include "Components/ChildActorComponent.h"
@@ -6,6 +6,7 @@
 #include "TimerManager.h"
 #include "WH/PCG/WHRoomComponent.h"
 #include "WH/PCG/Phases/WHRoomPhaseComponent.h"
+#include "WH/PCG/Environment/Rockfall/WHRockfallComponent.h"
 
 UWHChampionRoomLinkComponent::UWHChampionRoomLinkComponent()
 {
@@ -18,6 +19,7 @@ void UWHChampionRoomLinkComponent::BeginPlay()
     if (!GetOwner()->HasAuthority()) return;
     Room = GetOwner()->FindComponentByClass<UWHRoomComponent>();
     Phase = GetOwner()->FindComponentByClass<UWHRoomPhaseComponent>();
+    Rockfall = GetOwner()->FindComponentByClass<UWHRockfallComponent>();
     if (!Room.IsValid() || !Phase.IsValid())
     {
         UE_LOG(LogTemp, Error, TEXT("[챔피언 방 연결] %s: WHRoom과 RoomPhase가 필요합니다."), *GetNameSafe(GetOwner()));
@@ -104,6 +106,42 @@ void UWHChampionRoomLinkComponent::RefreshLink()
     {
         if (Phase->RequestPhase(EWHRoomPhaseType::Phase2)) bPhaseTwoRequested = false;
     }
+    RefreshRockfall();
+}
+
+void UWHChampionRoomLinkComponent::RefreshRockfall()
+{
+    const bool bShouldRun = bUseDestructibleRockfall && !bStopped && Room.IsValid() && Phase.IsValid()
+        && Room->GetRoomState() == EWHRoomStateType::Active
+        && (Phase->GetCurrentPhase() == EWHRoomPhaseType::Phase2 || Phase->GetCurrentPhase() == EWHRoomPhaseType::Phase3);
+    if (!bShouldRun) { StopRockfall(); return; }
+    if (bRockfallRunning || !Rockfall.IsValid()) return;
+    bRockfallRunning = true;
+    SpawnRockfallWave();
+    if (bRockfallRunning)
+        GetWorld()->GetTimerManager().SetTimer(RockfallTimer, this, &ThisClass::SpawnRockfallWave,
+            FMath::Max(.1f, DestructibleRockfallInterval), true);
+}
+
+void UWHChampionRoomLinkComponent::SpawnRockfallWave()
+{
+    if (bStopped || !bRockfallRunning || !Room.IsValid() || !Phase.IsValid() || !Rockfall.IsValid()
+        || Room->GetRoomState() != EWHRoomStateType::Active
+        || (Phase->GetCurrentPhase() != EWHRoomPhaseType::Phase2 && Phase->GetCurrentPhase() != EWHRoomPhaseType::Phase3))
+    {
+        StopRockfall();
+        return;
+    }
+    // 회차마다 다른 이름을 써서 낙석 생성기의 중복 실행 방지에 막히지 않게 한다.
+    const int32 Spawned = Rockfall->TriggerRockfall(FName(*FString::Printf(TEXT("ChampionPhase_%d"), ++RockfallWaveNumber)));
+    UE_LOG(LogTemp, Log, TEXT("[챔피언 낙석] %s: %d회차 %d개 생성"), *GetNameSafe(GetOwner()), RockfallWaveNumber, Spawned);
+}
+
+void UWHChampionRoomLinkComponent::StopRockfall()
+{
+    if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(RockfallTimer);
+    if (bRockfallRunning && Rockfall.IsValid()) Rockfall->StopRockfall();
+    bRockfallRunning = false;
 }
 
 void UWHChampionRoomLinkComponent::HandleRoarStarted()
@@ -130,6 +168,7 @@ void UWHChampionRoomLinkComponent::DisconnectChampion()
 void UWHChampionRoomLinkComponent::StopLink()
 {
     bStopped = true;
+    StopRockfall();
     if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(RetryTimer);
     if (Room.IsValid())
     {

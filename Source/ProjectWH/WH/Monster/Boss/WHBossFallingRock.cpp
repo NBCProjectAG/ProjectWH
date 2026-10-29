@@ -1,10 +1,12 @@
-#include "WHBossFallingRock.h"
+﻿#include "WHBossFallingRock.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
+#include "GeometryCollection/GeometryCollectionActor.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "GeometryCollection/GeometryCollectionSimulationTypes.h"
 #include "TimerManager.h"
@@ -13,6 +15,7 @@
 
 AWHBossFallingRock::AWHBossFallingRock()
 {
+    MonsterAudio=CreateDefaultSubobject<UWHMonsterAudioComponent>(TEXT("MonsterAudio"));
     // 보스방의 새 낙석만 일회성으로 사용한다. 기존 방의 재생성 낙석에는 영향이 없다.
     bReusableTerrain=false;
     BreakDebrisGroups.Empty();
@@ -58,9 +61,31 @@ void AWHBossFallingRock::Tick(float DeltaSeconds)
         {
             if (IsBossActor(Hit.GetActor())) { BreakForBoss(FVector::UpVector); return; }
         }
+        // 새 낙석의 이전 위치부터 현재 위치까지 검사한다. 프레임 사이로 지나쳐도 놓치지 않는다.
+        // 같은 방에 먼저 착지한 바위만 부수며, 경고 중에는 기존 바위를 그대로 둔다.
+        for (TActorIterator<AWHBossFallingRock> It(GetWorld()); It; ++It)
+        {
+            AWHBossFallingRock* Existing=*It;
+            if (Existing==this || Existing->bBossBroken || Existing->GetOwner()!=GetOwner()) continue;
+            if (Existing->GetRockState()!=EWHRockfallStateType::Solid
+                && Existing->GetRockState()!=EWHRockfallStateType::Landed) continue;
+            const FBox OldBox=Existing->RockMesh->CalcBounds(Existing->RockMesh->GetComponentTransform()).GetBox();
+            // 메시 외곽 상자를 새 낙석 반크기만큼 넓힌 뒤 중심 이동선과의 접촉을 구한다.
+            const FBox ContactBox=OldBox.ExpandBy(Bounds.BoxExtent);
+            if (ContactBox.IsInsideOrOn(From) || ContactBox.IsInsideOrOn(Center)
+                || FMath::LineBoxIntersection(ContactBox,From,Center,Center-From))
+            {
+                Existing->BreakForBoss(FVector::DownVector);
+            }
+        }
         PreviousCenter=Center;bHasPreviousCenter=true;
     }
+    const auto PreviousState=GetRockState();
     Super::Tick(DeltaSeconds);
+    // 바닥 착지로 상태가 바뀐 순간에만 한 번. 기존 바위 접촉 파쇄와 구분한다.
+    if (HasAuthority() && PreviousState==EWHRockfallStateType::Falling
+        && (GetRockState()==EWHRockfallStateType::Landed || GetRockState()==EWHRockfallStateType::Solid || GetRockState()==EWHRockfallStateType::Broken))
+        UWHMonsterAudioComponent::Emit(this,TEXT("RockLanding"),GetActorLocation());
     if (HasAuthority() && GetRockState()==EWHRockfallStateType::Broken)
         BreakForBoss(FVector::UpVector);
 }
@@ -122,12 +147,14 @@ void AWHBossFallingRock::MulticastFracture_Implementation(UGeometryCollection* C
     if (!Collection || GetNetMode()==NM_DedicatedServer) return;
     FActorSpawnParameters Params;
     Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    AActor* Debris=GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),Transform,Params);
+    // 파편용 기본 컴포넌트가 만들어진 뒤 물리를 시작하도록 Chaos 전용 액터를 사용한다.
+    Params.bDeferConstruction=true;
+    AGeometryCollectionActor* Debris=GetWorld()->SpawnActor<AGeometryCollectionActor>(AGeometryCollectionActor::StaticClass(),Transform,Params);
     if (!Debris) return;
-    UGeometryCollectionComponent* Pieces=NewObject<UGeometryCollectionComponent>(Debris);
-    Debris->SetRootComponent(Pieces);Debris->AddInstanceComponent(Pieces);
-    Pieces->SetWorldTransform(Transform);
-    Pieces->SetRestCollection(Collection);
+    UGeometryCollectionComponent* Pieces=Debris->GetGeometryCollectionComponent();
+    Pieces->SetRestCollection(Collection,true);
+    // 이미 파괴된 뒤의 연출이므로 조각을 다시 한 덩어리로 묶지 않는다.
+    Pieces->EnableClustering=false;
     Pieces->SetCollisionObjectType(ECC_PhysicsBody);
     Pieces->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
     Pieces->SetCollisionResponseToAllChannels(ECR_Ignore);
@@ -137,15 +164,21 @@ void AWHBossFallingRock::MulticastFracture_Implementation(UGeometryCollection* C
     Pieces->InitialVelocityType=EInitialVelocityTypeEnum::Chaos_Initial_Velocity_User_Defined;
     Pieces->InitialLinearVelocity=(Direction+FVector::UpVector*.8f)*DebrisImpulse;
     Pieces->InitialAngularVelocity=FVector(1.5,2.,1.);
-    Pieces->RegisterComponent();
+    Debris->FinishSpawning(Transform);
+    Debris->SetReplicates(false);
     Pieces->SetSimulatePhysics(true);
-    Pieces->CrumbleActiveClusters();
+    // SetRestCollection에서 물리가 먼저 만들어질 수 있다. 모든 파편 설정을 넣은 뒤 다시 초기화해야
+    // 클러스터 해제와 초기 속도가 실제 물리 프록시에 반영된다.
+    Pieces->ResetState();
+    UE_LOG(LogTemp,Log,TEXT("[BossRockChaos] %s physics=%d proxy=%d clustering=%d"),
+        *GetNameSafe(Collection),Pieces->IsSimulatingPhysics(),Pieces->GetPhysicsProxy()!=nullptr,Pieces->EnableClustering);
     Debris->SetLifeSpan(FMath::Max(.2f,DebrisLifetime));
 }
 
 #if WITH_EDITOR
 #include "GeometryCollection/GeometryCollectionEngineConversion.h"
 #include "GeometryCollection/GeometryCollection.h"
+#include "GeometryCollection/GeometryCollectionConvexUtility.h"
 #include "FractureEngineFracturing.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/PackageName.h"
@@ -156,7 +189,15 @@ UGeometryCollection* AWHBossFallingRock::CreateFracturedMesh(UStaticMesh* Mesh,c
 #if WITH_EDITOR
     if (!Mesh || !FPackageName::IsValidLongPackageName(AssetPath)) return nullptr;
     const FString Name=FPackageName::GetLongPackageAssetName(AssetPath);
-    if (UGeometryCollection* Existing=LoadObject<UGeometryCollection>(nullptr,*(AssetPath+TEXT(".")+Name))) return Existing;
+    if (UGeometryCollection* Existing=LoadObject<UGeometryCollection>(nullptr,*(AssetPath+TEXT(".")+Name)))
+    {
+        // 이미 만든 에셋도 빠진 조각별 충돌 형상을 채운다. 메시와 재질은 그대로 유지한다.
+        FGeometryCollectionConvexUtility::GetValidConvexHullData(Existing->GetGeometryCollection().Get());
+        Existing->InvalidateCollection();
+        Existing->CreateSimulationData();
+        Existing->MarkPackageDirty();
+        return Existing;
+    }
     UPackage* Package=CreatePackage(*AssetPath);
     auto* Result=NewObject<UGeometryCollection>(Package,*Name,RF_Public|RF_Standalone);
     TArray<UMaterialInterface*> Materials;
@@ -169,6 +210,8 @@ UGeometryCollection* AWHBossFallingRock::CreateFracturedMesh(UStaticMesh* Mesh,c
     Settings.InternalMaterialID=0;Settings.RandomSeed=Seed;Settings.ChanceToFracture=1.f;
     Settings.GroupFracture=true;Settings.SplitIslands=true;Settings.CollisionSampleSpacing=20.f;
     FFractureEngineFracturing::UniformFracture(*Collection,Selection,Settings);
+    // 파쇄만 하면 조각의 겉모양만 생긴다. 각 조각에 볼록 충돌체를 만들어야 Chaos가 낙하와 충돌을 계산한다.
+    FGeometryCollectionConvexUtility::GetValidConvexHullData(Collection.Get());
     // 파쇄로 달라진 본 계층을 저장 전에 갱신한다.
     Result->InvalidateCollection();
     Result->EnableClustering=false;
