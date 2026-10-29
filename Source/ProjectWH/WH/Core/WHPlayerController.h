@@ -94,6 +94,13 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_OpenPartyBoard();
 
+	/** 층 이동 로딩화면 덮기 / 걷기 (UWHRunState_Floor가 층 생성 시작·완료 때 호출). 이 클라 화면에서만 */
+	UFUNCTION(Client, Reliable)
+	void Client_ShowFloorLoading(int32 Floor);
+
+	UFUNCTION(Client, Reliable)
+	void Client_HideFloorLoading();
+
 	/** 층 전환 포탈 컷신 (UWHRunState_Floor가 호출). Origin 위치/회전을 원점으로 재생. */
 	UFUNCTION(Client, Reliable)
 	void Client_PlayCutscene(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin);

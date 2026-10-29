@@ -37,6 +37,9 @@ public:
 	virtual void OnFloorReady(APlayerController* Player, AActor* StartRoom) override;
 	virtual void OnPlayerDied(APlayerState* Player, APawn* DeadPawn) override;
 
+	/** 맵에 들어오자마자 시작한 층 생성(1층, 이어 하기)은 층 로딩화면 대신 레벨 로딩화면이 끝까지 덮는다 */
+	virtual bool HoldsLoadingScreen() const override { return bPlayersInTransit; }
+
 private:
 	void MarkCleared();
 

@@ -94,6 +94,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	void PopWidget(UUserWidget* Widget);
 
+	/** 층 이동 로딩화면을 덮는다 (서버가 층 생성을 시작할 때, AWHPlayerController가 부른다). 표시 중에는 게임 입력을 막는다 */
+	void ShowFloorLoading(int32 Floor);
+
+	/** 층 생성이 끝났다 — 등장 연출이 끝나는 대로 퇴장하고 화면을 치운다 */
+	void HideFloorLoading();
+
+	/** 솔로 등반 확인창 (이어 하기/포기 또는 등반/취소). 솔로 출시용으로 파티 보드 대신 뜬다 (UWHUISettings::bSoloOnly) */
+	void ShowRunStartPrompt();
+
 	/** HUD 포함 매니저가 띄운 위젯을 모두 닫고 게임 입력으로 되돌린다 */
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	void ClearAll();
@@ -103,6 +112,9 @@ private:
 	void HandleLoadingScreenHidden();
 
 	void HandleLoadingStarted(FGameplayTag Channel, const FWHLoadingMessageStruct& Message);
+
+	UFUNCTION()
+	void HandleFloorLoadingOutroFinished();
 	void HandleAugmentSelectVisibilityChanged(bool bVisible);
 	void HandleScreenVisibilityChanged(bool bVisible, UWHScreenViewModelBase* ViewModel);
 	void ApplyInputMode();
@@ -119,6 +131,17 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> HUDWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UWHFloorLoadingWidget> FloorLoadingWidget;
+
+	/** 층 로딩화면 클래스. 첫 층 이동 때 동기 로드로 끊기지 않게 시작할 때 비동기로 올려 쥐고 있는다 (폰트 포함) */
+	UPROPERTY(Transient)
+	TSubclassOf<class UWHFloorLoadingWidget> FloorLoadingWidgetClass;
+
+	/** 떠 있는 솔로 등반 확인창 (닫히면 스스로 PopWidget) */
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UUserWidget> RunStartPrompt;
 
 	/** 적 머리 위 체력바, 전투 숫자, 상호작용 안내 (HUD와 같이 뜨고 같이 치운다) */
 	UPROPERTY(Transient)

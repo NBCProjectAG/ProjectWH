@@ -35,6 +35,12 @@ public:
 	 */
 	void NotifyPlayerLoaded(APlayerController* Player);
 
+	/**
+	 * 전 클라이언트의 레벨 로딩화면을 걷는다 (한 번만). 보통 전원 로딩 완료 때 바로 걷지만,
+	 * 그때 런 상태가 층을 만들고 있으면(HoldsLoadingScreen) 층 준비가 끝난 뒤 그 상태가 부른다.
+	 */
+	void ReleaseLoadingScreens();
+
 	/** 플레이어 캐릭터 사망 (AWHCharacter::HandleDeath에서 자동 호출) */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "RunPhase|Notify")
 	void NotifyPlayerDied(APlayerState* Player, APawn* DeadPawn);
@@ -199,6 +205,7 @@ private:
 	/** 이 서버를 쓰는 파티. 첫 접속 시도 때 정해지고, 맵 재시작(마지막 플레이어 퇴장) 때 풀린다 */
 	TOptional<FString> ReservedParty;
 	FTimerHandle ReservationCheckHandle;
+	bool bLoadingScreensReleased = false;
 
 	/** 예약만 하고 아무도 들어오지 못했으면(접속 실패) 예약을 푼다 */
 	void CheckReservation();

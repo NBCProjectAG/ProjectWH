@@ -88,6 +88,12 @@ public:
 	 */
 	void TravelToRunServer(const TArray<FString>& InRunServerURLs);
 
+	/**
+	 * 로비 없이 허브에서 바로 솔로 런 (솔로 출시용, 허브 비석의 등반 확인창이 호출).
+	 * 로비가 혼자 출발할 때와 같은 URL로 SoloRunMap(WHLobbyGameMode 설정)을 연다. 맵이 비어 있으면 false.
+	 */
+	bool StartSoloRun();
+
 	/** 방장: 파티원 이름(방장이 맨 앞)을 세션에 광고한다. 방 목록의 참가자 칸에 나온다 (AWHLobbyGameMode가 입장/퇴장 때 호출) */
 	void UpdateAdvertisedMembers(const TArray<FString>& MemberNames);
 

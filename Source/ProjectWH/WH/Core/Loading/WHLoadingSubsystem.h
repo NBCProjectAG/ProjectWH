@@ -7,6 +7,7 @@
 
 struct FTransitionRequest;
 class AWHPlayerController;
+class UWHFloorLoadingWidget;
 
 DECLARE_DYNAMIC_DELEGATE(FWHOnLoadingScreenHiddenDelegate);
 
@@ -73,7 +74,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WH|Loading")
 	bool IsLoadingScreenActive() const;
 
+	/** 지금 이동이 런 시작인가 (이어 하기 제외) — 레벨 로딩화면에 1층 카드를 보여줄지 */
+	bool IsRunStartTransition() const;
+
+	/** 층 카드 위젯이 레벨 로딩화면으로 띄워졌을 때 자기를 알린다. 걷을 때 카드 퇴장 연출을 먼저 보여준다 */
+	void SetLevelLoadingCard(UWHFloorLoadingWidget* Card);
+
 private:
+	/** 플러그인의 피어 게이트를 푼다 → MinDisplayDurationSeconds 뒤 로딩화면 제거 */
+	void ReleasePeerGate();
+
 	void BeginTransition(FTransitionRequest& Request, const FString& Destination, const TArray<FPrimaryAssetType>& PreloadTypes, const TArray<FPrimaryAssetId>& PreloadHeroIds);
 	TArray<FPrimaryAssetId> GetPreloadHeroIdsForLevel(const FString& LevelName) const;
 	TArray<FPrimaryAssetId> GetLocalHeroIds() const;
@@ -97,4 +107,6 @@ private:
 	bool bPendingLoadingReport = false;
 
 	TArray<FWHOnLoadingScreenHiddenDelegate> PendingHiddenCallbacks;
+
+	TWeakObjectPtr<UWHFloorLoadingWidget> LevelLoadingCard;
 };

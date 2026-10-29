@@ -183,6 +183,22 @@ void AWHPlayerController::Client_OpenPartyBoard_Implementation()
 	WHMessageTags::Broadcast(this, WHMessageTags::Party_BoardOpened, Message);
 }
 
+void AWHPlayerController::Client_ShowFloorLoading_Implementation(int32 Floor)
+{
+	if (UWHUIManagerSubsystem* UIManager = ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(GetLocalPlayer()))
+	{
+		UIManager->ShowFloorLoading(Floor);
+	}
+}
+
+void AWHPlayerController::Client_HideFloorLoading_Implementation()
+{
+	if (UWHUIManagerSubsystem* UIManager = ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(GetLocalPlayer()))
+	{
+		UIManager->HideFloorLoading();
+	}
+}
+
 void AWHPlayerController::Client_PlayCutscene_Implementation(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin)
 {
 	PlayCutscene(Type, Sequence.LoadSynchronous(), Origin);

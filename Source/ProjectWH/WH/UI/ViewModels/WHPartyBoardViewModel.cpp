@@ -7,6 +7,8 @@
 #include "WH/Core/SaveGame/WHRunSaveGame.h"
 #include "WH/Core/SaveGame/WHRunSaveSubsystem.h"
 #include "WH/UI/Core/WHUISettings.h"
+#include "WH/UI/Core/WHUIManagerSubsystem.h"
+#include "Engine/LocalPlayer.h"
 
 #define LOCTEXT_NAMESPACE "WHParty"
 
@@ -92,6 +94,17 @@ void UWHPartyBoardViewModel::HandleBoardOpened(FGameplayTag Channel, const FWHPa
 {
 	if (bVisible)
 	{
+		return;
+	}
+
+	// 솔로 출시용 임시 잠금: 방 목록 대신 바로 솔로 등반 확인창 (이어 하기/포기도 그 창이 맡는다)
+	if (GetDefault<UWHUISettings>()->bSoloOnly)
+	{
+		const APlayerController* PC = GetController();
+		if (UWHUIManagerSubsystem* UIManager = PC ? ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(PC->GetLocalPlayer()) : nullptr)
+		{
+			UIManager->ShowRunStartPrompt();
+		}
 		return;
 	}
 
