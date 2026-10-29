@@ -232,6 +232,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall|Break Debris")
 	TArray<FWHRockDebrisGroupStruct> BreakDebrisGroups;
 
+    // 보스 전용 자식도 서버에서 같은 낙하 위치로 충돌을 검사할 수 있게 한다.
+    // 일반 낙석의 호출 시점과 동작은 그대로 유지한다.
+    void UpdateRockVisual();
+
 private:
 	void BeginFalling();
 	void LandRock();
@@ -239,7 +243,6 @@ private:
 	void TryEnableTerrainCollision();
 	void RefreshGeometry();
 	void ApplyState();
-	void UpdateRockVisual();
 	double GetServerTime() const;
 	void ChangeRockState(EWHRockfallStateType NewState);
 	void CommitRockState(FWHRockfallStateStruct NewState);

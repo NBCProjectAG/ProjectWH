@@ -19,6 +19,8 @@ public class ProjectWH : ModuleRules
 			"GameplayTasks",
 			"GameplayMessageRuntime",
 			"Niagara",
+            "GeometryCollectionEngine",
+            "Chaos",
 			"AIModule",
 			"NavigationSystem",
 			"TransitionScreenCore",
@@ -38,5 +40,9 @@ public class ProjectWH : ModuleRules
             "SlateCore",
             "DeveloperSettings"
 		});
+        if (Target.bBuildEditor)
+        {
+            PrivateDependencyModuleNames.AddRange(new string[] { "FractureEngine", "DataflowCore", "AssetRegistry" });
+        }
 	}
 }

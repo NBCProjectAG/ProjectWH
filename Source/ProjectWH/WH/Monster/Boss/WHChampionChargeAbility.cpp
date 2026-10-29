@@ -1,4 +1,5 @@
-﻿#include "WHChampionChargeAbility.h"
+#include "WHChampionChargeAbility.h"
+#include "WHBossFallingRock.h"
 #include "WHChampionPatternDistance.h"
 #include "WHChampionChargeRootMotion.h"
 #include "WHChampionChargeSteering.h"
@@ -669,6 +670,7 @@ void UWHChampionChargeAbility::ApplyStompDamage()
     // 이미 놓아준 플레이어도 착지 전에 범위 밖으로 피하면 맞지 않음
     // 경고를 시작할 때 확정한 바닥 중심과 반경으로만 판정
     const FVector Center = StompCenter;
+    AWHBossFallingRock::BreakInWave(M,Center,0.f,StompRadius);
     for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
     {
         auto* Victim = *It;

@@ -6,6 +6,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
+#include "WH/Monster/Boss/WHBossFallingRock.h"
+#include "WH/Monster/Boss/WHChampionCombatComponent.h"
 
 UWHMonsterWeaponHitbox::UWHMonsterWeaponHitbox()
 {
@@ -79,6 +81,13 @@ void UWHMonsterWeaponHitbox::TickComponent(float DeltaTime, ELevelTick TickType,
     const int32 Steps = FMath::Clamp(FMath::CeilToInt(Angle / FMath::DegreesToRadians(5.f)), 1, 36);
     FCollisionQueryParams Query(SCENE_QUERY_STAT(MonsterWeapon), false, GetOwner());
     FCollisionObjectQueryParams Objects(ECC_Pawn);
+    // 보스의 공격 구간에서만 새 보스방 낙석도 검사한다. 일반 몬스터의 판정 대상은 그대로다.
+    const bool bBossAttack = GetOwner()->FindComponentByClass<UWHChampionCombatComponent>() != nullptr;
+    if (bBossAttack)
+    {
+        Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+        Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+    }
     FVector From = PreviousTransform.GetLocation();
     for (int32 Step = 1; Step <= Steps && bWindowOpen; ++Step)
     {
@@ -89,6 +98,18 @@ void UWHMonsterWeaponHitbox::TickComponent(float DeltaTime, ELevelTick TickType,
         GetWorld()->SweepMultiByObjectType(Hits, From, To, Rotation, Objects, FCollisionShape::MakeBox(Extent), Query);
         for (const FHitResult& Hit : Hits)
         {
+            if (bBossAttack)
+            {
+                if (auto* Rock = Cast<AWHBossFallingRock>(Hit.GetActor()))
+                {
+                    if (!HitActors.Contains(Rock))
+                    {
+                        HitActors.Add(Rock);
+                        Rock->NotifyAttackHit(GetOwner(),Hit.ImpactPoint,GetOwner()->GetActorForwardVector());
+                    }
+                    continue;
+                }
+            }
             auto* Pawn = Cast<APawn>(Hit.GetActor());
             if (!IsValid(Pawn) || (bOnlyPlayerTargets && !Pawn->IsPlayerControlled())) continue;
             if (HitActors.Contains(Pawn) && (RepeatHitInterval<=0.f || WindowElapsed-LastContactTimes.FindRef(Pawn)<FMath::Max(.1f,RepeatHitInterval))) continue;
