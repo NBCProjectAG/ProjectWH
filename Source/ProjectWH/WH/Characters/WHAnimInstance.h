@@ -204,7 +204,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
 	float LandVariant = 0.f;
 
-	/** 질주 중 땅을 떠남(전투 상태 무관). 다음에 땅을 떠날 때까지 유지(착지까지 같은 값) */
+	/** 질주 중 땅을 떠남 → 질주 점프 모션(아니면 전투 여부와 상관없이 일반 점프). 다음에 땅을 떠날 때까지 유지(착지까지 같은 값) */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
 	bool bSprintJump = false;
 
@@ -219,12 +219,6 @@ public:
 	/** 착지 상태 가산(Land 모션) 알파. 서 있으면 1, 달리기 속도면 0 */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
 	float LandAdditiveAlpha = 1.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
-	float JumpStartDuration = 0.3f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
-	float LandDuration = 0.5f;
 
 	/** 비전투 점프 시작 모션은 끝 자세가 낙하 루프와 맞물려 거의 끝까지 쓴다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
