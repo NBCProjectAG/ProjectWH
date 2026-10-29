@@ -141,6 +141,28 @@ bool UWHAugmentComponent::IsNodeSelectable(FName NodeID) const
 		return false;
 	}
 
+	// 조합 증강으로 이미 교체된 칸: 그 칸의 티어 노드는 닫고, 다른 조합으로는 갈아탈 수 없다 (같은 조합의 강화판만 허용).
+	// 열어 두면 교체된 스킬이 티어 노드를 고르는 순간 사라지거나 다른 조합이 덮어쓴다.
+	if (!AppliedNodeIDs.Contains(NodeID))
+	{
+		for (const FName& AppliedID : AppliedNodeIDs)
+		{
+			const FWHAugmentNodeRow* Applied = FindRow(AppliedID);
+			if (!Applied || Applied->ReplacementAbilityClass.IsNull() || Applied->SkillTag != Row->SkillTag)
+			{
+				continue;
+			}
+			if (!Row->IsComboNode())
+			{
+				return false;
+			}
+			if (!Row->ReplacementAbilityClass.IsNull() && Row->PrerequisiteNodeID != AppliedID)
+			{
+				return false;
+			}
+		}
+	}
+
 	// 조합 노드: 두 스킬 줄의 지금 티어가 조건과 정확히 같아야 한다
 	if (Row->RequiredSkill1Tier > 0 && GetAppliedSkillTier(FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill1"), false)) != Row->RequiredSkill1Tier)
 	{
@@ -267,12 +289,12 @@ bool UWHAugmentComponent::TryApplyAugmentNode(FName NodeID)
 	AppliedNodeIDs.Add(NodeID, &bAlreadyApplied);
 
 	// 런 전체 선택 이력 (GAME_FLOW_ARCHITECTURE.md §4.5). 폰이 아니라 PlayerState에 쌓는다.
-	if (!bAlreadyApplied && !bDevApplying)
+	if (!bAlreadyApplied)
 	{
 		const APawn* OwnerPawn = Cast<APawn>(GetOwner());
 		if (AWHPlayerState* WHPlayerState = OwnerPawn ? OwnerPawn->GetPlayerState<AWHPlayerState>() : nullptr)
 		{
-			WHPlayerState->AddPickedAugment(NodeID, bApplyingStartingElement);
+			WHPlayerState->AddPickedAugment(NodeID, bApplyingStartingElement, bDevApplying);
 		}
 	}
 	return true;
@@ -557,6 +579,13 @@ void UWHAugmentComponent::DevResetAugments(bool bClearElement)
 	AppliedNodeIDs.Reset();
 	LockedExclusiveGroups.Reset();
 	PendingOfferNodeIDs.Reset();
+	if (const APawn* ResetPawn = Cast<APawn>(GetOwner()))
+	{
+		if (AWHPlayerState* ResetState = ResetPawn->GetPlayerState<AWHPlayerState>())
+		{
+			ResetState->ClearSkillAugmentOrder();
+		}
+	}
 
 	if (!bClearElement)
 	{

@@ -8,6 +8,8 @@
 #include "WH/AbilitySystem/Component/WHAugmentTypes.h"
 #include "WHAugmentSelectViewModel.generated.h"
 
+class UTexture2D;
+
 /** 카드 한 장 */
 UCLASS()
 class PROJECTWH_API UWHAugmentCardViewModel : public UMVVMViewModelBase
@@ -15,13 +17,28 @@ class PROJECTWH_API UWHAugmentCardViewModel : public UMVVMViewModelBase
 	GENERATED_BODY()
 
 public:
-	void SetContent(const FText& InTitle, const FText& InDescription)
+	void SetContent(const FText& InTitle, const FText& InDescription, UTexture2D* InIcon, const FLinearColor& InRarityColor = FLinearColor::White)
 	{
+		UE_MVVM_SET_PROPERTY_VALUE(RarityColor, InRarityColor);
 		UE_MVVM_SET_PROPERTY_VALUE(Title, InTitle);
 		UE_MVVM_SET_PROPERTY_VALUE(Description, InDescription);
+		UE_MVVM_SET_PROPERTY_VALUE(Icon, InIcon);
+		UE_MVVM_SET_PROPERTY_VALUE(IconVisibility, InIcon ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden);
 	}
 
 protected:
+	/** 아이콘 테두리 색 = 증강 등급색 (아이템 등급과 같은 색) */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	FLinearColor RarityColor = FLinearColor::White;
+
+	/** 아이콘이 없으면 흰 네모가 그려지므로 숨긴다 (Hidden = 자리는 유지) */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	ESlateVisibility IconVisibility = ESlateVisibility::Hidden;
+
+	/** 스킬 아이콘. 없으면 null */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	TObjectPtr<UTexture2D> Icon;
+
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
 	FText Title;
 
@@ -53,6 +70,9 @@ public:
 	void SelectCard(int32 CardIndex);
 
 	FWHOnAugmentSelectVisibilityChanged OnVisibilityChanged;
+
+	/** 티어 노드: 1/2/3 = 일반/고급/희귀. 조합: 두 줄 티어 합 3 = 희귀, 4 이상 = 영웅. 조합의 강화판 = 영웅 (선택 카드와 스킬창 테두리가 같이 쓴다) */
+	static FLinearColor GetNodeRarityColor(const FWHAugmentNodeRow& Row);
 
 protected:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
@@ -98,7 +118,6 @@ private:
 
 	UWHAugmentCardViewModel* GetCard(int32 Index) const;
 	static const FWHAugmentNodeRow* FindNodeRow(FName NodeID);
-
 	TArray<FName> CardNodeIDs;
 	float EndTimeSeconds = -1.f;
 	FGameplayMessageListenerHandle OfferListener;

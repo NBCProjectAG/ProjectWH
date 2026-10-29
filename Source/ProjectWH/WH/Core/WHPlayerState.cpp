@@ -26,6 +26,7 @@ void AWHPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME_CONDITION(AWHPlayerState, PickedAugmentHistory, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AWHPlayerState, SkillAugmentOrder, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AWHPlayerState, bAutoLootEnabled, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AWHPlayerState, Gold, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AWHPlayerState, RunStats, COND_OwnerOnly);
@@ -37,17 +38,33 @@ void AWHPlayerState::Server_SetAutoLootEnabled_Implementation(bool bEnabled)
 	bAutoLootEnabled = bEnabled;
 }
 
-void AWHPlayerState::AddPickedAugment(FName NodeID, bool bStartingElement)
+void AWHPlayerState::AddPickedAugment(FName NodeID, bool bStartingElement, bool bDevApplied)
 {
 	if (!HasAuthority())
 	{
 		return;
 	}
+	SkillAugmentOrder.Add(NodeID);
+	if (bDevApplied)
+	{
+		OnPickedAugmentsChanged.Broadcast();
+		return;
+	}
 	PickedAugmentHistory.Add(NodeID);
+	OnPickedAugmentsChanged.Broadcast();
 	if (!bStartingElement)
 	{
 		ChosenAugments.Add(NodeID);
 		AddStat(EWHStatType::AugmentsAcquired);
+	}
+}
+
+void AWHPlayerState::ClearSkillAugmentOrder()
+{
+	if (HasAuthority())
+	{
+		SkillAugmentOrder.Reset();
+		OnPickedAugmentsChanged.Broadcast();
 	}
 }
 
@@ -159,6 +176,11 @@ void AWHPlayerState::SetStartingElement(FName InElement)
 		StartingElement = InElement;
 		OnRep_StartingElement();  // 리슨/스탠드얼론 호스트 화면
 	}
+}
+
+void AWHPlayerState::OnRep_PickedAugmentHistory()
+{
+	OnPickedAugmentsChanged.Broadcast();
 }
 
 void AWHPlayerState::OnRep_StartingElement()

@@ -18,6 +18,9 @@ public:
 	virtual void Bind(APlayerController* InController) override;
 	virtual void Unbind() override;
 
+	/** 메뉴/모달 화면이 위에 떠 있는 동안 안내를 숨긴다 (UI 매니저가 부른다) */
+	void SetSuppressed(bool bInSuppressed);
+
 protected:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
 	ESlateVisibility PromptVisibility = ESlateVisibility::Collapsed;
@@ -27,6 +30,10 @@ protected:
 
 private:
 	void HandleFocusChanged(FGameplayTag Channel, const FWHInteractionFocusMessageStruct& Message);
+	void RefreshVisibility();
+
+	bool bHasTarget = false;
+	bool bSuppressed = false;
 
 	FGameplayMessageListenerHandle FocusListener;
 };
