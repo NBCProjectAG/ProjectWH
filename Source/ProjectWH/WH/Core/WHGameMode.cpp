@@ -500,7 +500,6 @@ void AWHGameMode::HandleAllPlayersLoaded()
 	UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] All players loaded (%d loaded, expected %d)."),
 		LoadedPlayers.Num(), ExpectedPartySize);
 
-	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	if (UWHRunStateBase* State = GetCurrentRunState())
 	{
 		State->OnAllPlayersLoaded();
@@ -525,6 +524,7 @@ void AWHGameMode::ReleaseLoadingScreens()
 	bLoadingScreensReleased = true;
 
 	UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] Releasing loading screens."));
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		if (AWHPlayerController* WHPlayer = Cast<AWHPlayerController>(It->Get()))
 		{
