@@ -176,6 +176,7 @@ void UWHSessionSubsystem::CreateSession(const FWHCreateSessionSettingsStruct& Se
 	LastSessionSettings->Set(FName(TEXT("FriendsOnly")), CreateSettings.bFriendsOnly, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
 	LastSessionSettings->Set(FName(TEXT("ProjectName")), FString(TEXT("ProjectWH")), EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
 	LastSessionSettings->Set(FName(TEXT("SeedMode")), CreateSettings.bUseCustomSeed, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
+	LastSessionSettings->Set(FName(TEXT("Seed")), FMath::Max(CustomRunSeed, 0), EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
 
 	ULocalPlayer* LocalPlayer = GetGameInstance()->GetFirstGamePlayer();
 	if (!LocalPlayer)
@@ -935,6 +936,7 @@ void UWHSessionSubsystem::HandleFindSessionsComplete(const bool bWasSuccessful)
 				Entry.MemberNames.Add(Result.Session.OwningUserName);
 			}
 			Result.Session.SessionSettings.Get(FName(TEXT("SeedMode")), Entry.bCustomSeed);
+			Result.Session.SessionSettings.Get(FName(TEXT("Seed")), Entry.SeedValue);
 
 			// 3. 맵 이름 추출
 			FString ExtractedMapName;
