@@ -66,6 +66,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|LockOn")
 	float CameraPitchOffset = -10.f;
 
+	/** 락온 중 카메라 피치 범위 (도, 음수 = 아래). 가까운 적에게 수직으로 꺾이는 걸 막는다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|LockOn", meta = (ClampMin = "-89.0", ClampMax = "0.0"))
+	float LockPitchMin = -35.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|LockOn", meta = (ClampMin = "-89.0", ClampMax = "89.0"))
+	float LockPitchMax = 5.f;
+
 	/** 걸린 뒤 벽에 가려져도 이 시간(초) 동안은 유지 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|LockOn", meta = (ClampMin = "0.0"))
 	float LostSightGraceTime = 2.f;

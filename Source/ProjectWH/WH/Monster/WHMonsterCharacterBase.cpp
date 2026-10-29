@@ -51,7 +51,11 @@ AWHMonsterCharacterBase::AWHMonsterCharacterBase()
 	bReplicates = true;
 
 	StaggerAbilityClass = UWHMonsterAbility_Stagger::StaticClass();
-	
+
+	// 몬스터가 카메라 암을 밀어내지 않게 한다 (Pawn 프리셋은 Camera를 Block)
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+
 	// 컨트롤러 회전을 몸에 즉시 적용하지 않음
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = false;

@@ -54,6 +54,10 @@ AWHCharacter::AWHCharacter(const FObjectInitializer& ObjectInitializer)
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 
+	// 다른 플레이어가 내 카메라 암을 밀어내지 않게 한다 (Pawn 프리셋은 Camera를 Block)
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+
 	// Don't rotate character when the camera rotates. Let that just affect the camera.
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = false;
@@ -80,6 +84,7 @@ AWHCharacter::AWHCharacter(const FObjectInitializer& ObjectInitializer)
 	CameraBoom->TargetOffset = FVector(0.0f, 0.0f, 50.0f); // Look at upper body/shoulders, not pelvis
 	CameraBoom->bUsePawnControlRotation = true; // Rotate the arm based on the controller
 	CameraBoom->bDoCollisionTest = true;
+	CameraBoom->ProbeSize = 25.0f; // 벽에 바짝 붙어도 근접 클립 평면이 벽 안쪽을 자르지 않게
 
 	// Create a follow camera
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
