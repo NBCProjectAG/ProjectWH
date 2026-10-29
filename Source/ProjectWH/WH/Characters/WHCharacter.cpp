@@ -84,7 +84,7 @@ AWHCharacter::AWHCharacter(const FObjectInitializer& ObjectInitializer)
 	CameraBoom->TargetOffset = FVector(0.0f, 0.0f, 50.0f); // Look at upper body/shoulders, not pelvis
 	CameraBoom->bUsePawnControlRotation = true; // Rotate the arm based on the controller
 	CameraBoom->bDoCollisionTest = true;
-	CameraBoom->ProbeSize = 25.0f; // 벽에 바짝 붙어도 근접 클립 평면이 벽 안쪽을 자르지 않게
+	CameraBoom->ProbeSize = 12.0f; // 캡슐 반지름(26)보다 충분히 작게: 벽에 붙었을 때 시작점이 벽에 박혀 카메라가 튀지 않게
 
 	// Create a follow camera
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
