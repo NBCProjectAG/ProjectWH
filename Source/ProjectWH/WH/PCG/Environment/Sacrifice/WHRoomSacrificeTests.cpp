@@ -12,6 +12,7 @@
 #include "WH/Interaction/WHLootComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Components/StaticMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -146,12 +147,16 @@ bool FWHSacrificeLifecycleTest::RunTest(const FString& Parameters)
  Rule->SetObjectPropertyValue_InContainer(Room,NewObject<UWHRoomClearRule_Manual>(Room));
  UWHRoomSacrificeComponent* Ritual=NewObject<UWHRoomSacrificeComponent>(Owner);
  Owner->AddInstanceComponent(Ritual);Ritual->SetupAttachment(Root);Ritual->RegisterComponent();
+ USceneComponent* Preview=NewObject<USceneComponent>(Owner,TEXT("SacrificeChestPreview"));
+ Owner->AddInstanceComponent(Preview);Preview->SetupAttachment(Root);Preview->RegisterComponent();
+ Preview->SetRelativeLocation(FVector(0,0,-43.f));
  Ritual->RequiredSacrifices=2;Ritual->EligibleActorClasses={AActor::StaticClass()};Ritual->RequiredActorTags={TEXT("Offering")};
  Ritual->FallbackLootProfile=Profile(TestProfiles(),TEXT("Fallback"));
  Ritual->ChestTransitionDuration=.1f;
  Owner->DispatchBeginPlay();Room->InitRoom(true,{});Room->StartRoom();
  AWHSacrificeChest* Chest=Ritual->Chest;
  if (!TestNotNull(TEXT("One persistent chest exists before ritual"),Chest)) return false;
+ TestTrue(TEXT("Spawned chest mesh follows the room preview height"),Chest->Mesh->GetComponentLocation().Equals(Preview->GetComponentLocation(),.1f));
  // The prompt must read current state even when the component's tick is disabled.
  Chest->Interaction->SetComponentTickEnabled(false);
  const UWHInteractableComponent* PromptSource=Chest->Interaction;
