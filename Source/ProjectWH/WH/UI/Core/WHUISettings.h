@@ -10,6 +10,7 @@ class UFont;
 class UMaterialInterface;
 class UTexture2D;
 class UUserWidget;
+class UWHFloorLoadingWidget;
 
 /** 적 머리 위 체력바 모양과 표시 조건 */
 USTRUCT()
@@ -192,6 +193,23 @@ struct FWHStatusIconSettingsStruct
 	TSoftObjectPtr<UMaterialInterface> TimerMaterial;
 };
 
+/** 스테이지(장) 하나: 이름과 몇 층 동안 이어지는지. 로딩화면의 스테이지 이름이 여기서 나온다 */
+USTRUCT()
+struct FWHStageSettingsStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Stage")
+	FText Name;
+
+	UPROPERTY(EditAnywhere, Category = "Stage", meta = (ClampMin = "1"))
+	int32 FloorCount = 2;
+
+	/** 층 이동 로딩화면 하단 문구. 비워 두면 안 보인다 */
+	UPROPERTY(EditAnywhere, Category = "Stage")
+	FText Lore;
+};
+
 /**
  * 프로젝트 설정 → Game → WH UI. UI 매니저가 띄우는 위젯 클래스를 한 곳에서 지정한다.
  * C++에 에셋 경로를 하드코딩하지 않는다.
@@ -228,12 +246,46 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Party Board", meta = (ClampMin = "0"))
 	int32 PartyBoardMinSessionRows = 4;
 
+	/**
+	 * 솔로 출시용 임시 잠금: 파티 보드(비석)를 누르면 방 목록 대신 바로 솔로 등반 확인창 (UWHRunStartPromptWidget).
+	 * 멈춘 런이 있으면 이어 하기 / 포기, 없으면 등반 / 취소. 멀티를 다시 열 때 끈다.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Party Board")
+	bool bSoloOnly = true;
+
+	/** 등반 확인창 글꼴 (Light / Medium 타입페이스). 비워 두면 엔진 기본 글꼴 */
+	UPROPERTY(Config, EditAnywhere, Category = "Party Board")
+	TSoftObjectPtr<UFont> RunStartPromptFont;
+
 	/** 스킬 슬롯에 조작 키를 표시할 때 찾는 입력 액션 (키 변경을 따라감) */
 	UPROPERTY(Config, EditAnywhere, Category = "Input")
 	TSoftObjectPtr<UInputAction> Skill1InputAction;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Input")
 	TSoftObjectPtr<UInputAction> Skill2InputAction;
+
+	/** 스테이지 목록 (위에서부터 순서대로). 1층부터 FloorCount 층씩 이어 붙인다 */
+	UPROPERTY(Config, EditAnywhere, Category = "Loading")
+	TArray<FWHStageSettingsStruct> Stages;
+
+	/** 층 이동 로딩화면 위젯 (WHFloorLoadingWidget 상속) */
+	UPROPERTY(Config, EditAnywhere, Category = "Loading")
+	TSoftClassPtr<UWHFloorLoadingWidget> FloorLoadingWidgetClass;
+
+	/** 층이 속한 스테이지. 목록을 넘어선 층은 마지막 스테이지, 목록이 비면 nullptr */
+	const FWHStageSettingsStruct* FindStage(int32 Floor) const
+	{
+		int32 Remaining = Floor;
+		for (const FWHStageSettingsStruct& Stage : Stages)
+		{
+			Remaining -= Stage.FloorCount;
+			if (Remaining <= 0)
+			{
+				return &Stage;
+			}
+		}
+		return Stages.IsEmpty() ? nullptr : &Stages.Last();
+	}
 
 	/** 스킬 슬롯 아이콘 (TODO: 원소별 아이콘이 생기면 원소에 따라 바꾸기) */
 	UPROPERTY(Config, EditAnywhere, Category = "Icons")

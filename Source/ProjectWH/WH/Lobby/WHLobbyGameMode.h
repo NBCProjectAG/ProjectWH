@@ -29,6 +29,9 @@ public:
 	/** 방장이 "등반 시작" (AWHLobbyPlayerController::Server_StartRun) — 전원 준비됐으면 출발 */
 	void RequestStartRun(APlayerController* Requester);
 
+	/** 혼자 출발할 때 여는 맵 (허브에서 바로 솔로 런을 시작할 때도 이 설정을 쓴다) */
+	const TSoftObjectPtr<UWorld>& GetSoloRunMap() const { return SoloRunMap; }
+
 protected:
 	/**
 	 * 런 데디서버 주소 목록 (IP:Port). DefaultGame.ini [/Script/ProjectWH.WHLobbyGameMode] +RunServerAddresses=

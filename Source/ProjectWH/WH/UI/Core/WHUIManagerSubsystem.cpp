@@ -1,6 +1,7 @@
 #include "WHUIManagerSubsystem.h"
 #include "WHUISettings.h"
 #include "Blueprint/UserWidget.h"
+#include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/IInputProcessor.h"
@@ -12,6 +13,7 @@
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/UI/InGame/WHCombatTextWidget.h"
 #include "WH/UI/InGame/WHEnemyBarsWidget.h"
+#include "WH/UI/InGame/WHFloorLoadingWidget.h"
 #include "WH/UI/InGame/WHInteractionPromptWidget.h"
 #include "WH/UI/ViewModels/WHAugmentSelectViewModel.h"
 #include "WH/UI/ViewModels/WHBossViewModel.h"
@@ -24,6 +26,7 @@
 #include "WH/UI/ViewModels/WHRunResultViewModel.h"
 #include "WH/UI/ViewModels/WHSkillBarViewModel.h"
 #include "WH/UI/ViewModels/WHToastViewModel.h"
+#include "WH/UI/Widgets/WHRunStartPromptWidget.h"
 
 namespace
 {
@@ -74,6 +77,17 @@ void UWHUIManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 
 	CreateViewModels();
+
+	// 층 로딩화면은 첫 층 이동 때 뜨는 순간 동기 로드로 끊기지 않게 미리 올려 둔다 (레벨 이동과 무관하게 이 서브시스템이 쥐고 있음)
+	const FSoftObjectPath FloorLoadingPath = GetDefault<UWHUISettings>()->FloorLoadingWidgetClass.ToSoftObjectPath();
+	if (FloorLoadingPath.IsValid())
+	{
+		UAssetManager::GetStreamableManager().RequestAsyncLoad(FloorLoadingPath, FStreamableDelegate::CreateWeakLambda(this, [this]()
+		{
+			FloorLoadingWidgetClass = GetDefault<UWHUISettings>()->FloorLoadingWidgetClass.Get();
+			UE_LOG(LogTemp, Log, TEXT("[WHUIManager] Floor loading widget preloaded: %s"), *GetNameSafe(FloorLoadingWidgetClass));
+		}));
+	}
 
 	if (FSlateApplication::IsInitialized())
 	{
@@ -239,6 +253,82 @@ void UWHUIManagerSubsystem::PopWidget(UUserWidget* Widget)
 	}
 }
 
+void UWHUIManagerSubsystem::ShowFloorLoading(int32 Floor)
+{
+	// 맵 이동 직후의 층(1층, 이어 하기)은 레벨 로딩화면이 층 준비까지 덮는다 (AWHGameMode::ReleaseLoadingScreens)
+	const UWHLoadingSubsystem* LoadingSubsystem = GetLocalPlayer()->GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>();
+	if (LoadingSubsystem && LoadingSubsystem->IsLoadingScreenActive())
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHUIManager] ShowFloorLoading(%d) skipped: level loading screen is covering this floor"), Floor);
+		return;
+	}
+
+	const UWHUISettings* Settings = GetDefault<UWHUISettings>();
+	if (!FloorLoadingWidgetClass)
+	{
+		// 프리로드가 아직 안 끝났으면 지금 올린다 (여기서 끊김이 생긴다)
+		FloorLoadingWidgetClass = Settings->FloorLoadingWidgetClass.LoadSynchronous();
+		if (FloorLoadingWidgetClass)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[WHUIManager] ShowFloorLoading(%d): widget was not preloaded yet, loaded synchronously"), Floor);
+		}
+	}
+	const TSubclassOf<UWHFloorLoadingWidget> WidgetClass = FloorLoadingWidgetClass;
+	if (!WidgetClass)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHUIManager] ShowFloorLoading(%d) skipped: FloorLoadingWidgetClass is not set in Project Settings > WH UI"), Floor);
+		return;
+	}
+
+	if (FloorLoadingWidget)
+	{
+		PopWidget(FloorLoadingWidget);
+		FloorLoadingWidget = nullptr;
+	}
+
+	FloorLoadingWidget = Cast<UWHFloorLoadingWidget>(PushWidget(EWHUILayerType::Modal, WidgetClass));
+	if (!FloorLoadingWidget)
+	{
+		return;
+	}
+
+	// 입력은 막되(Modal 입력 모드) 로딩화면에 마우스 커서는 보이지 않게
+	if (APlayerController* PC = GetPlayerController())
+	{
+		PC->SetShowMouseCursor(false);
+	}
+
+	const FWHStageSettingsStruct* Stage = Settings->FindStage(Floor);
+	UE_LOG(LogTemp, Log, TEXT("[WHUIManager] ShowFloorLoading(%d): %d stages configured, stage '%s'"), Floor, Settings->Stages.Num(), Stage ? *Stage->Name.ToString() : TEXT("(none)"));
+	FloorLoadingWidget->OnOutroFinished.AddDynamic(this, &ThisClass::HandleFloorLoadingOutroFinished);
+	FloorLoadingWidget->PlayIntro(Floor, Stage ? Stage->Name : FText::GetEmpty(), Stage ? Stage->Lore : FText::GetEmpty());
+}
+
+void UWHUIManagerSubsystem::ShowRunStartPrompt()
+{
+	if (RunStartPrompt.IsValid() && RunStartPrompt->IsInViewport())
+	{
+		return;
+	}
+	RunStartPrompt = PushWidget(EWHUILayerType::Modal, UWHRunStartPromptWidget::StaticClass());
+}
+
+void UWHUIManagerSubsystem::HideFloorLoading()
+{
+	if (!FloorLoadingWidget)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHUIManager] HideFloorLoading ignored: no floor loading screen is showing (skipped under the level loading screen?)"));
+		return;
+	}
+	FloorLoadingWidget->RequestOutro();
+}
+
+void UWHUIManagerSubsystem::HandleFloorLoadingOutroFinished()
+{
+	PopWidget(FloorLoadingWidget);
+	FloorLoadingWidget = nullptr;
+}
+
 void UWHUIManagerSubsystem::ClearAll()
 {
 	for (const FWHUIStackEntryStruct& Entry : WidgetStack)
@@ -250,6 +340,7 @@ void UWHUIManagerSubsystem::ClearAll()
 	}
 	WidgetStack.Reset();
 	AugmentSelectWidget = nullptr;
+	FloorLoadingWidget = nullptr;
 	LobbyWidget = nullptr;
 	for (FWHUIScreenStruct& Screen : Screens)
 	{

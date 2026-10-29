@@ -50,6 +50,9 @@ public:
 	virtual void OnPortalVoteRequested(APlayerState* Player) {}
 	virtual void OnPortalVote(APlayerState* Player, bool bAgree) {}
 
+	/** 맵 로드 직후 화면을 덮어야 하는 작업(층 생성 등)을 하는 중이면 true — 그동안 레벨 로딩화면을 걷지 않는다 */
+	virtual bool HoldsLoadingScreen() const { return false; }
+
 	UFUNCTION(BlueprintPure, Category = "RunPhase")
 	AWHGameState* GetGameState() const;
 

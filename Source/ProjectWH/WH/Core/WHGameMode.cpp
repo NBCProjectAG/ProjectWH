@@ -467,10 +467,14 @@ void AWHGameMode::NotifyPlayerLoaded(APlayerController* Player)
 		return;
 	}
 
-	// 이미 출발한 뒤 들어온 사람(재접속 등)은 본인 로딩화면만 바로 걷어준다
+	// 이미 출발한 뒤 들어온 사람(재접속 등)은 본인 로딩화면만 바로 걷어준다.
+	// 아직 1층을 만드는 중이면 끝날 때 ReleaseLoadingScreens가 접속 중인 전원과 함께 걷는다.
 	if (bAllPlayersLoaded)
 	{
-		WHPlayer->Client_NotifyAllPeersReady();
+		if (bLoadingScreensReleased)
+		{
+			WHPlayer->Client_NotifyAllPeersReady();
+		}
 		return;
 	}
 
@@ -493,20 +497,39 @@ void AWHGameMode::HandleAllPlayersLoaded()
 	bAllPlayersLoaded = true;
 	GetWorldTimerManager().ClearTimer(LoadWaitTimeoutHandle);
 
-	UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] All players loaded (%d loaded, expected %d). Releasing loading screens."),
+	UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] All players loaded (%d loaded, expected %d)."),
 		LoadedPlayers.Num(), ExpectedPartySize);
 
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnAllPlayersLoaded();
+	}
+
+	// 위에서 전이한 상태가 층 생성을 시작했으면(1층) 층이 준비될 때까지 레벨 로딩화면으로 덮어 둔다
+	const UWHRunStateBase* Current = GetCurrentRunState();
+	if (Current && Current->HoldsLoadingScreen())
+	{
+		UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] Keeping loading screens up until %s finishes its transition"), *GetNameSafe(Current));
+		return;
+	}
+	ReleaseLoadingScreens();
+}
+
+void AWHGameMode::ReleaseLoadingScreens()
+{
+	if (bLoadingScreensReleased)
+	{
+		return;
+	}
+	bLoadingScreensReleased = true;
+
+	UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] Releasing loading screens."));
 	{
 		if (AWHPlayerController* WHPlayer = Cast<AWHPlayerController>(It->Get()))
 		{
 			WHPlayer->Client_NotifyAllPeersReady();
 		}
-	}
-
-	if (UWHRunStateBase* State = GetCurrentRunState())
-	{
-		State->OnAllPlayersLoaded();
 	}
 }
 

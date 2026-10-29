@@ -11,6 +11,7 @@
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Core/Flow/WHFrontendFlowSubsystem.h"
 #include "WH/Characters/WHHeroData.h"
+#include "WH/UI/InGame/WHFloorLoadingWidget.h"
 
 const FPrimaryAssetType UWHLoadingSubsystem::AugmentTableAssetType(TEXT("WHAugmentTable"));
 
@@ -108,10 +109,35 @@ void UWHLoadingSubsystem::ClientTravel(const FString& URL, bool bIsRunServer)
 
 void UWHLoadingSubsystem::NotifyAllPeersReady()
 {
+	// 층 카드가 레벨 로딩화면이면 등장 연출이 끝나고 퇴장을 시작할 때 게이트를 푼다.
+	// 플러그인은 그 뒤 MinDisplayDurationSeconds(1.5초)만큼 더 붙잡고 위젯을 지우므로, 퇴장(0.9초)이 끝까지 보인다.
+	UWHFloorLoadingWidget* Card = LevelLoadingCard.Get();
+	LevelLoadingCard.Reset();
+	if (Card && Card->IsWaitingForOutro())
+	{
+		Card->OnOutroStarted.AddWeakLambda(this, [this]() { ReleasePeerGate(); });
+		Card->RequestOutro();
+		return;
+	}
+	ReleasePeerGate();
+}
+
+void UWHLoadingSubsystem::ReleasePeerGate()
+{
 	if (UTransitionScreenMultiplayerSubsystem* Multiplayer = GetGameInstance()->GetSubsystem<UTransitionScreenMultiplayerSubsystem>())
 	{
 		Multiplayer->NotifyAllPeersReady();
 	}
+}
+
+void UWHLoadingSubsystem::SetLevelLoadingCard(UWHFloorLoadingWidget* Card)
+{
+	LevelLoadingCard = Card;
+}
+
+bool UWHLoadingSubsystem::IsRunStartTransition() const
+{
+	return bCurrentRequiresPeerSync && !CurrentDestination.Contains(TEXT("?Resume"));
 }
 
 void UWHLoadingSubsystem::BeginTransition(FTransitionRequest& Request, const FString& Destination, const TArray<FPrimaryAssetType>& PreloadTypes, const TArray<FPrimaryAssetId>& PreloadHeroIds)
@@ -131,7 +157,7 @@ void UWHLoadingSubsystem::BeginTransition(FTransitionRequest& Request, const FSt
 			*Destination, *UEnum::GetValueAsString(Transition->GetCurrentState()));
 		if (bCurrentRequiresPeerSync)
 		{
-			NotifyAllPeersReady();
+			ReleasePeerGate();
 		}
 		return;
 	}
@@ -181,6 +207,8 @@ void UWHLoadingSubsystem::HandleTransitionBegan(const FTransitionRequest& Reques
 
 void UWHLoadingSubsystem::HandleTransitionHidden()
 {
+	LevelLoadingCard.Reset();
+
 	FWHLoadingMessageStruct Message;
 	Message.Destination = CurrentDestination;
 	Message.bPreloadTimedOut = bPreloadTimedOut;

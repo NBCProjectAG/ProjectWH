@@ -465,17 +465,36 @@ void UWHRunState_Floor::PlayCutsceneForAll(EWHBonfireCutsceneType Type, const TS
 		return;
 	}
 
+			// 암전은 로딩화면이 뜨기 전 빈틈을 메우고, 먼저 풀려도 로딩화면이 화면을 가린다
+			AWHPlayerController* WHPC = Cast<AWHPlayerController>(PC);
 	for (FConstPlayerControllerIterator It = GetGameState()->GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		if (AWHPlayerController* PC = Cast<AWHPlayerController>(It->Get()))
+				if (WHPC)
+				{
+					WHPC->Client_ShowFloorLoading(GS->GetCurrentFloor());
+				}
 		{
 			PC->Client_PlayCutscene(Type, Sequence, Origin);
 		}
 	}
+				if (WHPC)
+				{
+					WHPC->Client_HideFloorLoading();
+				}
 }
 
 void UWHRunState_Floor::HandleAllRoomsCleared()
 {
+	// 맵에 들어오자마자 만든 층(1층)은 레벨 로딩화면이 덮고 있었다 — 층이 준비됐으니 이제 걷는다 (이미 걷혔으면 무시됨)
+	if (!bInTransit)
+	{
+		if (AWHGameMode* GameMode = GS->GetWorld()->GetAuthGameMode<AWHGameMode>())
+		{
+			GameMode->ReleaseLoadingScreens();
+		}
+	}
+
 	const UWHFloorModeData* Mode = GetGameState() ? GetGameState()->GetCurrentFloorMode() : nullptr;
 	if (Mode && Mode->bRequireAllRoomsClearedForBonfire)
 	{
