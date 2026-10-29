@@ -6,6 +6,7 @@
 #include "WHAugmentTypes.generated.h"
 
 class UGameplayEffect;
+class UTexture2D;
 class UWHGameplayAbility;
 
 /** Stage1 starting element choice. Drives which per-element T1 rows get auto-applied to Skill1/Skill2. */
@@ -123,6 +124,10 @@ struct PROJECTWH_API FWHAugmentNodeRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, Category = "UI")
 	FText Description;
+
+	/** 증강 선택 카드와 스킬창에 보일 스킬 아이콘. 비우면 카드는 그림 없이, 스킬창은 기본 아이콘 유지 */
+	UPROPERTY(EditAnywhere, Category = "UI")
+	TSoftObjectPtr<UTexture2D> Icon;
 };
 
 /** GMR payload broadcast on the Augment.Selected channel when a player picks a node. */

@@ -1,9 +1,11 @@
 #include "WHAugmentSelectViewModel.h"
 #include "Engine/DataTable.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "WH/AbilitySystem/Component/WHAugmentComponent.h"
 #include "WH/Core/Message/WHMessageTags.h"
+#include "WH/Item/Types/WHItemRarityStyle.h"
 #include "WH/Record/WHRecordSettings.h"
 
 #define LOCTEXT_NAMESPACE "WHAugmentSelect"
@@ -56,7 +58,11 @@ void UWHAugmentSelectViewModel::HandleOffer(FGameplayTag Channel, const FWHAugme
 	for (int32 Index = 0; Index < CardCount; ++Index)
 	{
 		const FWHAugmentNodeRow* Row = CardNodeIDs.IsValidIndex(Index) ? FindNodeRow(CardNodeIDs[Index]) : nullptr;
-		GetCard(Index)->SetContent(Row ? Row->DisplayName : FText::GetEmpty(), Row ? Row->Description : FText::GetEmpty());
+		const bool bHasName = Row && !Row->DisplayName.IsEmpty();
+		GetCard(Index)->SetContent(bHasName ? Row->DisplayName : (CardNodeIDs.IsValidIndex(Index) ? FText::FromName(CardNodeIDs[Index]) : FText::GetEmpty()),
+			Row ? Row->Description : FText::GetEmpty(),
+			Row && !Row->Icon.IsNull() ? Row->Icon.LoadSynchronous() : nullptr,
+			Row ? GetNodeRarityColor(*Row) : FLinearColor::White);
 	}
 	Open(false, Message.SelectEndTimeSeconds);
 }
@@ -69,9 +75,9 @@ void UWHAugmentSelectViewModel::HandleElementPrompt(FGameplayTag Channel, const 
 	}
 
 	CardNodeIDs.Reset();
-	Card1->SetContent(LOCTEXT("Fire", "불"), LOCTEXT("FireDesc", "스킬이 불 속성이 됩니다"));
-	Card2->SetContent(LOCTEXT("Ice", "얼음"), LOCTEXT("IceDesc", "스킬이 얼음 속성이 됩니다"));
-	Card3->SetContent(LOCTEXT("Cosmic", "코스믹"), LOCTEXT("CosmicDesc", "스킬이 코스믹 속성이 됩니다"));
+	Card1->SetContent(LOCTEXT("Fire", "불"), LOCTEXT("FireDesc", "스킬이 불 속성이 됩니다"), nullptr);
+	Card2->SetContent(LOCTEXT("Ice", "얼음"), LOCTEXT("IceDesc", "스킬이 얼음 속성이 됩니다"), nullptr);
+	Card3->SetContent(LOCTEXT("Cosmic", "코스믹"), LOCTEXT("CosmicDesc", "스킬이 코스믹 속성이 됩니다"), nullptr);
 	Open(true, -1.f);
 }
 
@@ -180,6 +186,22 @@ const FWHAugmentNodeRow* UWHAugmentSelectViewModel::FindNodeRow(FName NodeID)
 		}
 	}
 	return nullptr;
+}
+
+FLinearColor UWHAugmentSelectViewModel::GetNodeRarityColor(const FWHAugmentNodeRow& Row)
+{
+	EWHItemRarityType Rarity = EWHItemRarityType::Common;
+	if (Row.IsComboNode())
+	{
+		const FWHAugmentNodeRow* Prerequisite = Row.PrerequisiteNodeID.IsNone() ? nullptr : FindNodeRow(Row.PrerequisiteNodeID);
+		const bool bComboUpgrade = Prerequisite && Prerequisite->IsComboNode();
+		Rarity = bComboUpgrade || Row.RequiredSkill1Tier + Row.RequiredSkill2Tier >= 4 ? EWHItemRarityType::Epic : EWHItemRarityType::Rare;
+	}
+	else
+	{
+		Rarity = Row.Tier >= 3 ? EWHItemRarityType::Rare : (Row.Tier == 2 ? EWHItemRarityType::Uncommon : EWHItemRarityType::Common);
+	}
+	return WHItemRarityStyle::GetBaseColor(Rarity);
 }
 
 #undef LOCTEXT_NAMESPACE

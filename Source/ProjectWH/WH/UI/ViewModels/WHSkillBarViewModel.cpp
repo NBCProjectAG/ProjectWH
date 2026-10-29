@@ -8,7 +8,13 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/Texture2D.h"
 #include "InputAction.h"
+#include "Engine/DataTable.h"
+#include "WH/AbilitySystem/Component/WHAugmentTypes.h"
+#include "WH/Core/WHPlayerState.h"
+#include "WH/Record/WHRecordSettings.h"
+#include "WH/Item/Types/WHItemRarityStyle.h"
 #include "WH/UI/Core/WHUISettings.h"
+#include "WHAugmentSelectViewModel.h"
 
 namespace
 {
@@ -37,12 +43,14 @@ void UWHSkillBarViewModel::Bind(APlayerController* InController)
 			InputSubsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::HandleControlMappingsRebuilt);
 		}
 	}
+	BindPlayerState();
 	RefreshKeyTexts();
 	RefreshIcons();
 }
 
 void UWHSkillBarViewModel::Unbind()
 {
+	UnbindPlayerState();
 	if (APlayerController* PC = GetController())
 	{
 		PC->OnPossessedPawnChanged.RemoveDynamic(this, &ThisClass::HandlePossessedPawnChanged);
@@ -69,6 +77,8 @@ void UWHSkillBarViewModel::HandleControlMappingsRebuilt()
 void UWHSkillBarViewModel::SetPawn(APawn* InPawn)
 {
 	UnbindAbilitySystem();
+	BindPlayerState();	// 컨트롤러가 처음 묶일 땐 PlayerState가 아직 없을 수 있다
+	RefreshIcons();
 
 	UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InPawn);
 	AbilitySystem = ASC;
@@ -141,6 +151,9 @@ void UWHSkillBarViewModel::HandleCooldownTagChanged(const FGameplayTag Tag, int3
 void UWHSkillBarViewModel::HandleElementTagChanged(const FGameplayTag Tag, int32 NewCount)
 {
 	RefreshLocked();
+	// HUD가 PlayerState보다 먼저 묶였을 수 있다 — 원소를 고르는 시점에 다시 시도하고 아이콘을 읽는다
+	BindPlayerState();
+	RefreshIcons();
 }
 
 void UWHSkillBarViewModel::RefreshCooldown(int32 SlotIndex)
@@ -251,11 +264,71 @@ void UWHSkillBarViewModel::RefreshKeyTexts()
 	}
 }
 
+void UWHSkillBarViewModel::BindPlayerState()
+{
+	const APlayerController* PC = GetController();
+	AWHPlayerState* PlayerState = PC ? PC->GetPlayerState<AWHPlayerState>() : nullptr;
+	if (PlayerState == BoundPlayerState.Get())
+	{
+		return;
+	}
+	UnbindPlayerState();
+	if (PlayerState)
+	{
+		BoundPlayerState = PlayerState;
+		PickedAugmentsHandle = PlayerState->OnPickedAugmentsChanged.AddUObject(this, &ThisClass::RefreshIcons);
+	}
+}
+
+void UWHSkillBarViewModel::UnbindPlayerState()
+{
+	if (AWHPlayerState* PlayerState = BoundPlayerState.Get())
+	{
+		PlayerState->OnPickedAugmentsChanged.Remove(PickedAugmentsHandle);
+	}
+	PickedAugmentsHandle.Reset();
+	BoundPlayerState.Reset();
+}
+
 void UWHSkillBarViewModel::RefreshIcons()
 {
 	const UWHUISettings* Settings = GetDefault<UWHUISettings>();
-	Skill1->SetIcon(Settings->Skill1Icon.LoadSynchronous());
-	Skill2->SetIcon(Settings->Skill2Icon.LoadSynchronous());
+	TSoftObjectPtr<UTexture2D> Icons[SlotCount] = { Settings->Skill1Icon, Settings->Skill2Icon };
+	FLinearColor Rarities[SlotCount] = { WHItemRarityStyle::GetBaseColor(EWHItemRarityType::Common), WHItemRarityStyle::GetBaseColor(EWHItemRarityType::Common) };
+	const FGameplayTag SkillTags[SlotCount] = {
+		FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill1"), false),
+		FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill2"), false) };
+
+	// 적용된 증강 중 그 칸 노드에 아이콘이 있으면 가장 최근 것이 이긴다 (티어가 오르거나 조합으로 바뀌면 따라간다)
+	if (const AWHPlayerState* PlayerState = BoundPlayerState.Get())
+	{
+		for (const FName& NodeId : PlayerState->GetSkillAugmentOrder())
+		{
+			for (const TSoftObjectPtr<UDataTable>& TablePtr : GetDefault<UWHRecordSettings>()->AugmentTables)
+			{
+				const UDataTable* Table = TablePtr.LoadSynchronous();
+				const FWHAugmentNodeRow* Row = Table ? Table->FindRow<FWHAugmentNodeRow>(NodeId, TEXT("SkillBar"), false) : nullptr;
+				if (!Row)
+				{
+					continue;
+				}
+				for (int32 SlotIndex = 0; SlotIndex < SlotCount; ++SlotIndex)
+				{
+					if (!Row->Icon.IsNull() && Row->SkillTag == SkillTags[SlotIndex])
+					{
+						Icons[SlotIndex] = Row->Icon;
+						Rarities[SlotIndex] = UWHAugmentSelectViewModel::GetNodeRarityColor(*Row);
+					}
+				}
+				break;
+			}
+		}
+	}
+
+	Skill1->SetIcon(Icons[0].LoadSynchronous());
+	Skill2->SetIcon(Icons[1].LoadSynchronous());
+	Skill1->SetRarityColor(Rarities[0]);
+	Skill2->SetRarityColor(Rarities[1]);
 }
 
 UWHSkillSlotViewModel* UWHSkillBarViewModel::GetSlot(int32 SlotIndex) const

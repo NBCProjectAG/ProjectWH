@@ -19,12 +19,17 @@ class PROJECTWH_API UWHSkillSlotViewModel : public UMVVMViewModelBase
 public:
 	void SetIcon(UTexture2D* InIcon) { UE_MVVM_SET_PROPERTY_VALUE(Icon, InIcon); }
 	void SetKeyText(const FText& InKeyText) { UE_MVVM_SET_PROPERTY_VALUE(KeyText, InKeyText); }
+	void SetRarityColor(const FLinearColor& InColor) { UE_MVVM_SET_PROPERTY_VALUE(RarityColor, InColor); }
 	void SetLocked(bool bLocked) { UE_MVVM_SET_PROPERTY_VALUE(LockVisibility, bLocked ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
 
 	/** 쿨타임 진행 갱신. Remaining <= 0이면 쿨타임 끝 */
 	void SetCooldown(float Remaining, float Duration);
 
 protected:
+	/** 슬롯 테두리 색 = 지금 스킬의 증강 등급색 */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	FLinearColor RarityColor = FLinearColor(0.55f, 0.55f, 0.55f, 1.0f);
+
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
 	TObjectPtr<UTexture2D> Icon;
 

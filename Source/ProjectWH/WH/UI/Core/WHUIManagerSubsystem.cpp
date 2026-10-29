@@ -410,6 +410,23 @@ void UWHUIManagerSubsystem::UnbindViewModels()
 
 void UWHUIManagerSubsystem::ApplyInputMode()
 {
+	// 메뉴/모달이 떠 있는 동안은 뒤에 남은 상호작용 안내("[F] 화톳불")를 숨긴다
+	for (UWHViewModelBase* ViewModel : ViewModels)
+	{
+		if (UWHInteractionViewModel* Interaction = Cast<UWHInteractionViewModel>(ViewModel))
+		{
+			Interaction->SetSuppressed(!WidgetStack.IsEmpty());
+		}
+	}
+
+	for (UUserWidget* Widget : WorldWidgets)
+	{
+		if (Cast<UWHInteractionPromptWidget>(Widget))
+		{
+			Widget->SetVisibility(WidgetStack.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+	}
+
 	APlayerController* PC = GetPlayerController();
 	if (!PC)
 	{
