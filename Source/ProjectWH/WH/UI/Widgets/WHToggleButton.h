@@ -26,6 +26,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetPressedLook, Category = "WH|UI")
 	bool bPressedLook = false;
 
+	/** 눌린 모양일 때 내용(글자 등) 색. 평소엔 버튼의 ColorAndOpacity */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WH|UI")
+	FLinearColor PressedLookContentColor = FLinearColor::White;
+
 private:
 	void ApplyPressedLook();
 

@@ -25,6 +25,7 @@ void UWHToggleButton::ApplyPressedLook()
 
 	if (!bPressedLook)
 	{
+		MyButton->SetColorAndOpacity(GetColorAndOpacity());
 		MyButton->SetButtonStyle(&GetStyle());
 		return;
 	}
@@ -34,5 +35,6 @@ void UWHToggleButton::ApplyPressedLook()
 	PressedLookStyle.Normal = Style.Pressed;
 	PressedLookStyle.Hovered = Style.Pressed;
 	PressedLookStyle.NormalPadding = Style.PressedPadding;
+	MyButton->SetColorAndOpacity(PressedLookContentColor);
 	MyButton->SetButtonStyle(&PressedLookStyle);
 }

@@ -120,6 +120,10 @@ struct PROJECTWH_API FWHLobbySessionEntryStruct
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
 	bool bCustomSeed = false;
 
+	/** 방장이 입력한 시드 (bCustomSeed일 때만 뜻이 있다) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
+	int32 SeedValue = 0;
+
 	/** @brief 방 입장 시 JoinSession에 전달할 세션 데이터 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Session")
 	FBlueprintSessionResult SessionResult;
