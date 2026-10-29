@@ -51,7 +51,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dungeon")
 	bool IsOpen() const { return bIsOpen; }
 
+	// Server: show child actor lights and effects once an adjacent room is cleared.
+	void SetChildActorEffectsEnabled(bool bEnabled);
+
 protected:
+	virtual void BeginPlay() override;
 	virtual void PostInitializeComponents() override;
 
 	// Every machine, whenever the door starts opening/closing — hook extra effects here.
@@ -61,12 +65,18 @@ protected:
 private:
 	UFUNCTION()
 	void OnRep_IsOpen();
+	UFUNCTION()
+	void OnRep_ChildActorEffectsEnabled();
 
 	void StartMove();
 	void TickMove();
+	void ApplyChildActorEffects();
 
 	UPROPERTY(ReplicatedUsing = OnRep_IsOpen)
 	bool bIsOpen = false;
+
+	UPROPERTY(ReplicatedUsing = OnRep_ChildActorEffectsEnabled)
+	bool bChildActorEffectsEnabled = false;
 
 	FVector ClosedLocation = FVector::ZeroVector;
 	FVector MoveStartLocation = FVector::ZeroVector;

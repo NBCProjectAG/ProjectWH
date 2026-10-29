@@ -2,11 +2,13 @@
 #include "PCGDungeon.h"
 #include "Rooms/DungeonRoomBase.h"
 #include "Connectors/DungeonClosingWall.h"
+#include "Connectors/DungeonDoor.h"
 #include "Components/DungeonExitPointComponent.h"
 #include "Components/DungeonContentZoneComponent.h"
 #include "Generation/DungeonRoomSet.h"
 #include "Generation/DungeonContentSet.h"
 #include "NavigationSystem.h"
+#include "TimerManager.h"
 #include "Components/SceneComponent.h"
 
 namespace
@@ -528,8 +530,10 @@ void ADungeonGenerator::FinishGeneration()
 	}
 
 	int32 ConnectorsSpawned = 0;
+	int32 BackDoorsSpawned = 0;
 	if (Layout.ConnectorClass)
 	{
+		const bool bSpawnBackDoors = Layout.ConnectorClass->IsChildOf(ADungeonDoor::StaticClass());
 		for (int32 i = 0; i < ConnectionExits.Num(); ++i)
 		{
 			const UDungeonExitPointComponent* Exit = ConnectionExits[i].Get();
@@ -542,12 +546,34 @@ void ADungeonGenerator::FinishGeneration()
 				SpawnedActors.Add(Connector);
 				Connections[i].Connector = Connector;
 				++ConnectorsSpawned;
+
+				if (bSpawnBackDoors && IsValid(Connections[i].ToRoom))
+				{
+				for (UDungeonExitPointComponent* BackExit : Connections[i].ToRoom->GetExitPoints())
+				{
+					if (BackExit->Side != EDungeonRoomSideType::Back)
+					{
+						continue;
+					}
+
+					FActorSpawnParameters SpawnParams;
+					SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					if (AActor* BackDoor = GetWorld()->SpawnActor<AActor>(Layout.ConnectorClass,
+						ComputeConnectorTransform(BackExit), SpawnParams))
+					{
+						SpawnedActors.Add(BackDoor);
+						Connections[i].BackConnector = BackDoor;
+						++BackDoorsSpawned;
+					}
+					break;
+				}
+				}
 			}
 		}
 	}
 
-	UE_LOG(LogDungeonGeneration, Log, TEXT("FinishGeneration: done — Rooms=%d ClosingWalls=%d Connectors=%d"),
-		PlacedRooms.Num(), ClosingWallsSpawned, ConnectorsSpawned);
+	UE_LOG(LogDungeonGeneration, Log, TEXT("FinishGeneration: done — Rooms=%d ClosingWalls=%d Connectors=%d BackDoors=%d"),
+		PlacedRooms.Num(), ClosingWallsSpawned, ConnectorsSpawned, BackDoorsSpawned);
 
 	// Global-selection content needs the full room list, so it only runs now, not as each room is placed.
 	PopulateGlobalContent(EDungeonContentCategoryType::Puzzle, Layout.PuzzleSet, Layout.PuzzleCount);

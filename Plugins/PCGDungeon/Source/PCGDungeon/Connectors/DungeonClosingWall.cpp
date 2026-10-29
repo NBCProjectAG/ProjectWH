@@ -1,4 +1,6 @@
 #include "Connectors/DungeonClosingWall.h"
+#include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
 
 ADungeonClosingWall::ADungeonClosingWall()
 {
@@ -6,6 +8,9 @@ ADungeonClosingWall::ADungeonClosingWall()
 	bReplicates = true;
 	bAlwaysRelevant = true;
 
+	USceneComponent* SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
+	SetRootComponent(SceneRoot);
+
 	WallMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WallMesh"));
-	SetRootComponent(WallMesh);
+	WallMesh->SetupAttachment(SceneRoot);
 }
