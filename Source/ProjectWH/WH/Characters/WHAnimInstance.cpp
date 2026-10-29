@@ -60,13 +60,31 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		LandVariant = 1.f - JumpFoot;
 	}
 
+	// 질주 점프는 땅을 떠나는 순간 정하고, 착지 → 질주는 발이 닿는 순간 정한다 (착지 중엔 JumpFoot이 다시 바뀐다)
+	if (bPrevOnGround && !bOnGround)
+	{
+		// 질주 중에만 질주 점프. 그 외(질주 멈춘 직후의 전투 상태 포함)는 전투 여부와 상관없이 일반 점프
+		bSprintJump = bSprinting;
+		bJumpMirror = bSprintJump && JumpFoot > 0.5f;
+	}
+	else if (!bPrevOnGround && bOnGround)
+	{
+		bSprintLand = bSprintJump && bSprinting && bHasAcceleration;
+	}
+	bPrevOnGround = bOnGround;
+
 	bToJump = bInAir && bJumped;
 	bToFall = bInAir && !bJumped;
-	bStartDone = FallTime > (bCombat ? JumpStartDuration : NonCombatJumpStartDuration);
+	// 점프 모션은 질주 점프 / 일반 점프 두 가지만 쓴다
+	bStartDone = FallTime > (bSprintJump ? NonCombatSprintJumpStartDuration : NonCombatJumpStartDuration);
 	// 이동 입력 중이면 발이 닿자마자 달리기로, 높은 착지는 이동이 풀릴 때까지 착지 모션 유지
+	// 착지 → 질주는 모션 끝(= 질주 루프 처음)까지 쓰고, 입력을 떼면 바로 끊는다
 	const AWHCharacter* WHCharacter = Cast<AWHCharacter>(Character);
-	const float LandTime = bCombat ? LandDuration : NonCombatLandDuration;
-	bLandInterrupt = (LandTimer > LandTime || bHasAcceleration) && !(WHCharacter && WHCharacter->IsHeavyLanding());
+	const float LandTime = NonCombatLandDuration;
+	const bool bLandDone = bSprintLand
+		? LandTimer > (bJumpMirror ? NonCombatSprintLandDuration.Y : NonCombatSprintLandDuration.X) || !bHasAcceleration
+		: LandTimer > LandTime || bHasAcceleration;
+	bLandInterrupt = bLandDone && !(WHCharacter && WHCharacter->IsHeavyLanding());
 
 	// 착지 모션은 선 자세 기준 가산이라 달리기 자세에 그대로 더하면 이미 접힌 무릎이 180도 가까이 꺾인다
 	LandAdditiveAlpha = 1.f - FMath::Clamp(Speed, 0.f, 1.f);
@@ -102,10 +120,11 @@ void UWHAnimInstance::UpdateNonCombatStop(float DeltaSeconds, const ACharacter* 
 		return;
 	}
 
-	// 급회전 중 점프하면 끊는다 (루트 모션이 공중 이동을 덮어쓴다). 대쉬·공격은 같은 슬롯 몽타주라 알아서 끊는다
+	// 멈춤·급회전 중 점프하면 끊는다 (몽타주가 점프 모션을 덮고, 급회전은 루트 모션이 공중 이동도 덮어쓴다). 대쉬·공격은 같은 슬롯 몽타주라 알아서 끊는다
 	if (bFalling || Character->bPressedJump)
 	{
-		for (UAnimMontage* Montage : { NonCombatSprintTurnMontage.Get(), NonCombatSprintTurnRMontage.Get() })
+		for (UAnimMontage* Montage : { NonCombatStopMontage.Get(), NonCombatStopMirrorMontage.Get(), NonCombatSprintStopMontage.Get(),
+			NonCombatSprintStopRMontage.Get(), NonCombatSprintTurnMontage.Get(), NonCombatSprintTurnRMontage.Get() })
 		{
 			if (Montage && Montage_IsPlaying(Montage))
 			{

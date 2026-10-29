@@ -204,15 +204,21 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
 	float LandVariant = 0.f;
 
+	/** 질주 중 땅을 떠남 → 질주 점프 모션(아니면 전투 여부와 상관없이 일반 점프). 다음에 땅을 떠날 때까지 유지(착지까지 같은 값) */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
+	bool bSprintJump = false;
+
+	/** 질주 점프를 오른발로 밂(Foot_L이 앞). 이륙·공중·착지 모두 반전 클립 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
+	bool bJumpMirror = false;
+
+	/** 질주 점프 후 이동 입력을 유지한 채 착지 → 착지하며 바로 질주 */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
+	bool bSprintLand = false;
+
 	/** 착지 상태 가산(Land 모션) 알파. 서 있으면 1, 달리기 속도면 0 */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
 	float LandAdditiveAlpha = 1.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
-	float JumpStartDuration = 0.3f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
-	float LandDuration = 0.5f;
 
 	/** 비전투 점프 시작 모션은 끝 자세가 낙하 루프와 맞물려 거의 끝까지 쓴다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
@@ -221,6 +227,14 @@ public:
 	/** 비전투 착지(Jump01_End, 발 닿는 0.2초부터) 길이 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
 	float NonCombatLandDuration = 0.7f;
+
+	/** 질주 점프 이륙 모션 길이 (끝 자세가 낙하 루프와 맞물림) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
+	float NonCombatSprintJumpStartDuration = 0.667f;
+
+	/** 착지 → 질주 모션 길이 (원본 / 반전). 끝 자세 = 질주 루프 처음 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump")
+	FVector2D NonCombatSprintLandDuration = FVector2D(0.3f, 0.533f);
 
 	/** 점프 없이 이 시간(초) 이상 떨어져야 낙하 상태로 본다 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Jump")
@@ -307,6 +321,7 @@ private:
 	bool bPrevHasAcceleration = false;
 	/** 직전 프레임 bSprinting. 입력을 뗀 프레임엔 최고 속도가 달리기로 내려가 이미 속도가 깎여 있다 */
 	bool bPrevSprinting = false;
+	bool bPrevOnGround = true;
 	/** 수평 속도(cm/s) 이번 / 직전 프레임. 질주 멈춤 재생 속도용 (입력을 뗀 프레임엔 이미 깎여 있다) */
 	float GroundSpeedCm = 0.f;
 	float PrevGroundSpeed = 0.f;

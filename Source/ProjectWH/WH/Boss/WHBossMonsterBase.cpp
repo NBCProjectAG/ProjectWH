@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "GameplayAbilitySpec.h"
 
+#include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Boss/Ability/WHGA_BossCharge.h"
@@ -14,7 +15,11 @@ AWHBossMonsterBase::AWHBossMonsterBase()
 	// 서버의 보스 이동을 클라이언트에 복제
 	bReplicates = true;
 	SetReplicateMovement(true);
-	
+
+	// 보스가 카메라 암을 밀어내지 않게 한다 (Pawn 프리셋은 Camera를 Block)
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+
 	AbilitySystemComponent = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AbilitySystemComponent->SetIsReplicated(true);
 	AbilitySystemComponent->SetReplicationMode(EGameplayEffectReplicationMode::Minimal);

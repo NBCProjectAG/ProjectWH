@@ -241,7 +241,25 @@ void UWHRoomSacrificeComponent::BeginPlay()
 	{
 		const FTransform Pose(GetComponentQuat(),GetComponentLocation());
 		Chest=GetWorld()->SpawnActorDeferred<AWHSacrificeChest>(ChestClass,Pose,GetOwner(),nullptr,ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		if (Chest) { Chest->SetRitual(this);Chest->FinishSpawning(Pose);Room->AddRoomActor(Chest); }
+		if (Chest)
+		{
+			Chest->SetRitual(this);
+			Chest->FinishSpawning(Pose);
+			if (!ChestPreviewComponentName.IsNone() && Chest->Mesh)
+			{
+				TInlineComponentArray<USceneComponent*> Components(GetOwner());
+				for (const USceneComponent* Component : Components)
+				{
+					if (Component && Component->GetFName()==ChestPreviewComponentName)
+					{
+						// The actor mesh has its own relative offset; align its pivot with the editor preview.
+						Chest->SetActorLocation(Chest->GetActorLocation()+Component->GetComponentLocation()-Chest->Mesh->GetComponentLocation());
+						break;
+					}
+				}
+			}
+			Room->AddRoomActor(Chest);
+		}
 	}
 	if (bInitializeStandalonePreview && GetNetMode()==NM_Standalone)
 	{
