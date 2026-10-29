@@ -1,4 +1,5 @@
 ﻿#include "WHChampionTripleStompAbility.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WHChampionCombatComponent.h"
 #include "WHChampionArena.h"
 #include "WHChampionLandingShockwave.h"
@@ -94,6 +95,8 @@ void UWHChampionTripleStompAbility::SpawnWave(int32 Index)
     if(GetWorld()->LineTraceSingleByChannel(Ground,Center+FVector(0,0,100),Center-FVector(0,0,400),ECC_WorldStatic,Query))Center=Ground.ImpactPoint;
     else Center.Z=M->GetActorLocation().Z-M->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     Center.Z+=2.f;
+    UWHMonsterAudioComponent::Emit(M,TEXT("GroundImpact"),Center);
+    UWHMonsterAudioComponent::Emit(M,TEXT("Shockwave"),Center);
     float Radius=Index==0 ? FMath::Max(1.f,S->TripleStompFirstRadius) : FMath::Max(S->TripleStompFirstRadius,S->TripleStompSecondRadius);
     if(Index==2)
     {

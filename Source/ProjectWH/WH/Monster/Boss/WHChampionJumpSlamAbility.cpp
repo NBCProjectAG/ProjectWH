@@ -1,4 +1,6 @@
 ﻿#include "WHChampionJumpSlamAbility.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
+#include "WHBossFallingRock.h"
 #include "WHChampionCombatComponent.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
 #include "WHChampionArena.h"
@@ -189,7 +191,11 @@ void UWHChampionJumpSlamAbility::UpdateJump()
 void UWHChampionJumpSlamAbility::ApplyLandingDamage()
 {
     auto* M=Monster.Get(); auto* S=M ? M->FindComponentByClass<UWHChampionCombatComponent>() : nullptr;
-    if (!IsActive() || !M || !M->HasAuthority() || M->IsDead() || !S || S->JumpSlamDamageMultiplier<=0.f) return;
+    if (!IsActive() || !M || !M->HasAuthority() || M->IsDead() || !S) return;
+    UWHMonsterAudioComponent::Emit(M,TEXT("GroundImpact"),LandingPoint);
+    UWHMonsterAudioComponent::Emit(M,TEXT("Shockwave"),LandingPoint);
+    if (S->JumpSlamDamageMultiplier<=0.f) return;
+    AWHBossFallingRock::BreakInWave(M,LandingPoint,0.f,Radius);
     for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
     {
         auto* V=*It; if (!V->IsPlayerControlled()) continue;

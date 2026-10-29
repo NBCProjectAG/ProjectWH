@@ -1,4 +1,5 @@
 ﻿#include "WHChampionKickAbility.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WHChampionPushComponent.h"
 #include "WHChampionCombatComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
@@ -97,6 +98,7 @@ void UWHChampionKickAbility::ApplyKickHit(const FHitResult& Hit)
             ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
         }
     }
+    UWHMonsterAudioComponent::Emit(M,TEXT("KickHit"),Victim->GetActorLocation());
     // 단순 Launch는 피격 루트 모션에 덮여 짧게 밀렸으므로 도착 거리를 직접 지정
     // 보스 BP의 돌진 최소거리까지 벌리고, 벽이 앞에 있으면 충돌로 멈춤
     if (!ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"))))

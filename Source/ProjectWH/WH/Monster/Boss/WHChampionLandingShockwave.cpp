@@ -1,4 +1,5 @@
-﻿#include "WHChampionLandingShockwave.h"
+#include "WHChampionLandingShockwave.h"
+#include "WHBossFallingRock.h"
 #include "WHChampionArena.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -84,6 +85,7 @@ void AWHChampionLandingShockwave::Tick(float DeltaSeconds)
     if(Material)Material->SetScalarParameterValue(TEXT("WaveOpacity"),FMath::Clamp((TravelTime+.15f-Age)/.15f,0.f,1.f));
     UpdateWaveVisuals(Age,CurrentRadius);
     if(!HasAuthority() || PreviousRadius>=Radius)return;
+    if (DamageSpec.IsValid()) AWHBossFallingRock::BreakInWave(GetOwner(),GetActorLocation(),PreviousRadius,CurrentRadius);
     for(TActorIterator<ACharacter> It(GetWorld());It;++It)
     {
         ACharacter* V=*It;if(!V->IsPlayerControlled() || Processed.Contains(V))continue;

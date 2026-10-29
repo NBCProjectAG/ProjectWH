@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "WH/Monster/AI/WHMonsterAIController.h"
@@ -21,7 +21,8 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
     TWeakObjectPtr<AActor> ArenaTarget;
-    bool bEncounterActive = false;
+    // 대상 유실과 별도로 기록한다. 새 보스를 제어할 때만 초기화한다.
+    bool bEntrancePlayed = false;
     FTimerHandle ArenaRefreshTimer;
 protected:
 	// 전투 설정과 행동 트리를 준비한 뒤 부모의 감지 및 행동 시작 처리 실행

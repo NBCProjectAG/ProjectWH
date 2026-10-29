@@ -1,4 +1,4 @@
-#include "WHChampionAIController.h"
+﻿#include "WHChampionAIController.h"
 #include "WHChampionCombatComponent.h"
 #include "WHChampionArena.h"
 #include "Perception/AIPerceptionComponent.h"
@@ -43,7 +43,7 @@ void AWHChampionAIController::OnPossess(APawn* InPawn)
     Super::OnPossess(InPawn);
     GetWorldTimerManager().ClearTimer(TargetRefreshTimerHandle);
     ArenaTarget.Reset();
-    bEncounterActive = false;
+    bEntrancePlayed = false;
     RefreshArenaTarget();
     // 경직으로 행동 트리가 멈춰도 퇴장과 사망, 연출 종료는 계속 확인
     GetWorldTimerManager().SetTimer(ArenaRefreshTimer, FTimerDelegate::CreateWeakLambda(this,
@@ -75,9 +75,9 @@ AActor* AWHChampionAIController::RefreshArenaTarget()
     }
     if (Settings)
     {
-        if (ArenaTarget.IsValid() && !bEncounterActive)
+        if (ArenaTarget.IsValid() && !bEntrancePlayed)
         {
-            bEncounterActive = true;
+            bEntrancePlayed = true;
             StopMovement();
             Monster->GetCharacterMovement()->StopMovementImmediately();
             SetFocus(ArenaTarget.Get());
@@ -85,7 +85,8 @@ AActor* AWHChampionAIController::RefreshArenaTarget()
         }
         else if (!ArenaTarget.IsValid())
         {
-            bEncounterActive = false;
+            // 돌진에 끌려 경계를 잠깐 넘어가도 입장 연출을 다시 허용하지 않는다.
+            // 대상 추적은 다시 시작할 수 있지만 입장 연출은 이 보스 제어 중 한 번만 재생한다.
             Settings->EndEntrance();
         }
         Settings->UpdateEntrance();
@@ -106,7 +107,7 @@ void AWHChampionAIController::OnUnPossess()
     if (APawn* ControlledPawn = GetPawn())
         if (auto* Settings = ControlledPawn->FindComponentByClass<UWHChampionCombatComponent>()) Settings->EndEntrance();
     ArenaTarget.Reset();
-    bEncounterActive = false;
+    bEntrancePlayed = false;
     Super::OnUnPossess();
 }
 

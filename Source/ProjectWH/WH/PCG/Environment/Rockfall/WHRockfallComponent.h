@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
@@ -38,14 +38,20 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall")
 	TArray<TSubclassOf<AWHFallingRock>> RockClasses;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall", meta = (ClampMin = "1", ClampMax = "5"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall", meta = (ClampMin = "1", ClampMax = "7"))
 	int32 RocksPerBatch = 5;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall", meta = (ClampMin = "1", ClampMax = "10"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall", meta = (ClampMin = "1", ClampMax = "12"))
 	int32 MaxTotalRocks = 10;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall", meta = (ClampMin = "0.0"))
 	float MinimumSpacing = 100.f;
+
+    // 보스방에서만 켠다. 이미 땅에 박힌 낙석 위에도 새 낙석 위치를 고를 수 있게 한다.
+    // 이 컴포넌트가 기존 바위를 삭제하지는 않는다. 실제 접촉 파쇄는 보스 낙석이 처리한다.
+    // 경고 중이거나 낙하 중인 낙석끼리는 계속 간격을 유지한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="WH|Rockfall")
+    bool bAllowLandingOnExistingRocks = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Rockfall", meta = (ClampMin = "1", ClampMax = "100"))
 	int32 PlacementAttempts = 40;

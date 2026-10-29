@@ -1,4 +1,6 @@
 ﻿#include "WHChampionChargeAbility.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
+#include "WHBossFallingRock.h"
 #include "WHChampionPatternDistance.h"
 #include "WHChampionChargeRootMotion.h"
 #include "WHChampionChargeSteering.h"
@@ -389,6 +391,7 @@ void UWHChampionChargeAbility::BeginRecovery(bool bBlocked, const FHitResult* Wa
     {
         Monster->GetCharacterMovement()->StopMovementImmediately();
         Stage = EStage::Fall;
+        UWHMonsterAudioComponent::Emit(Monster.Get(),TEXT("WallStun"),Monster->GetActorLocation());
         EndStageStartedAt = GetWorld()->GetTimeSeconds();
         auto* Fall = Settings ? Settings->ChargeWallFallAnimation.LoadSynchronous() : nullptr;
         FallDuration = Fall ? Fall->GetPlayLength() : 0.;
@@ -664,11 +667,15 @@ void UWHChampionChargeAbility::ApplyStompDamage()
 {
     auto* M = Monster.Get();
     auto* Settings = M ? M->FindComponentByClass<UWHChampionCombatComponent>() : nullptr;
-    if (!M || !M->HasAuthority() || M->IsDead() || !Settings || Settings->ChargeStompDamageMultiplier <= 0.f) return;
+    if (!M || !M->HasAuthority() || M->IsDead() || !Settings) return;
+    UWHMonsterAudioComponent::Emit(M,TEXT("GroundImpact"),StompCenter);
+    UWHMonsterAudioComponent::Emit(M,TEXT("Shockwave"),StompCenter);
+    if (Settings->ChargeStompDamageMultiplier<=0.f) return;
     if (!M->GetMesh()->DoesSocketExist(TEXT("Ankle_L"))) return;
     // 이미 놓아준 플레이어도 착지 전에 범위 밖으로 피하면 맞지 않음
     // 경고를 시작할 때 확정한 바닥 중심과 반경으로만 판정
     const FVector Center = StompCenter;
+    AWHBossFallingRock::BreakInWave(M,Center,0.f,StompRadius);
     for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
     {
         auto* Victim = *It;

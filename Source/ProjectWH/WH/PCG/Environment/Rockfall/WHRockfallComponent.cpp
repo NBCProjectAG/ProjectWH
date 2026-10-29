@@ -1,4 +1,4 @@
-#include "WHRockfallComponent.h"
+﻿#include "WHRockfallComponent.h"
 
 #include "WHFallingRock.h"
 #include "Components/BoxComponent.h"
@@ -113,8 +113,8 @@ int32 UWHRockfallComponent::TriggerRockfall(FName BatchId)
 		return 0;
 	}
 	SpawnedRocks.RemoveAll([](const TWeakObjectPtr<AWHFallingRock>& Rock) { return !Rock.IsValid(); });
-	const int32 Limit = FMath::Clamp(MaxTotalRocks, 1, 10);
-	const int32 Count = FMath::Min(FMath::Clamp(RocksPerBatch, 1, 5), FMath::Max(0, Limit - SpawnedRocks.Num()));
+	const int32 Limit = FMath::Clamp(MaxTotalRocks, 1, 12);
+	const int32 Count = FMath::Min(FMath::Clamp(RocksPerBatch, 1, 7), FMath::Max(0, Limit - SpawnedRocks.Num()));
 	if (Count <= 0) return 0;
 
 	TGuardValue<bool> GenerationGuard(bGeneratingBatch, true);
@@ -152,6 +152,14 @@ bool UWHRockfallComponent::FindLandingPoint(const AWHFallingRock* Defaults, cons
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(WHRockfallPlacement), false);
 	// 위치 선정에서는 캐릭터를 무시하고, 착지 피해는 별도로 검사한다.
 	for (TActorIterator<APawn> PawnIt(GetWorld()); PawnIt; ++PawnIt) Query.AddIgnoredActor(*PawnIt);
+    // 바위 윗면을 바닥으로 잘못 선택하지 않도록 교체 가능한 낙석만 검사에서 제외한다.
+    const auto CanOverlapRock = [this](const AWHFallingRock* Rock)
+    {
+        return bAllowLandingOnExistingRocks && IsValid(Rock) && !Rock->IsActorBeingDestroyed()
+            && (Rock->GetRockState()==EWHRockfallStateType::Solid || Rock->GetRockState()==EWHRockfallStateType::Landed);
+    };
+    for (const auto& Existing : SpawnedRocks)
+        if (CanOverlapRock(Existing.Get())) Query.AddIgnoredActor(Existing.Get());
 	for (int32 Attempt = 0; Attempt < FMath::Clamp(PlacementAttempts, 1, 100); ++Attempt)
 	{
 		UBoxComponent* Area = Areas[RandomStream.RandRange(0, Areas.Num() - 1)];
@@ -185,7 +193,7 @@ bool UWHRockfallComponent::FindLandingPoint(const AWHFallingRock* Defaults, cons
 		// 경고 중인 바위도 착지 위치를 점유한 것으로 취급한다.
 		for (const TWeakObjectPtr<AWHFallingRock>& Existing : SpawnedRocks)
 		{
-			if (!Existing.IsValid()) continue;
+			if (!Existing.IsValid() || CanOverlapRock(Existing.Get())) continue;
 			const FVector OtherExtent = Existing->GetRockHalfExtent();
 			const double OtherRadius = FVector(OtherExtent.X, OtherExtent.Y, 0.0).Size();
 			const double RequiredDistance = Radius + OtherRadius + FMath::Max(0.f, MinimumSpacing);

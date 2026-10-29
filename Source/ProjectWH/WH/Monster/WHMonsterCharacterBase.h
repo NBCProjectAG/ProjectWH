@@ -12,6 +12,7 @@
 #include "ActiveGameplayEffectHandle.h"
 #include "WHMonsterCharacterBase.generated.h"
 
+class UWHMonsterAudioComponent;
 class UBrainComponent;
 
 namespace WHMonsterTags
@@ -147,6 +148,9 @@ private:
     bool bDistanceAimEnded = false;
 
 protected:
+    // 몬스터별 소리와 거리 감쇠는 이 컴포넌트의 Sounds에서 설정한다.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Monster|Audio")
+    TObjectPtr<UWHMonsterAudioComponent> MonsterAudio;
 	virtual void BeginPlay() override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Monster|GAS")
