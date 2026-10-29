@@ -246,6 +246,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Party Board", meta = (ClampMin = "0"))
 	int32 PartyBoardMinSessionRows = 4;
 
+	/** 새 공략조 인원 버튼 1인 ~ 이 값 (처음엔 이 값이 골라져 있다) */
+	UPROPERTY(Config, EditAnywhere, Category = "Party Board", meta = (ClampMin = "1", ClampMax = "3"))
+	int32 PartyBoardMaxPlayers = 3;
+
 	/**
 	 * 솔로 출시용 임시 잠금: 파티 보드(비석)를 누르면 방 목록 대신 바로 솔로 등반 확인창 (UWHRunStartPromptWidget).
 	 * 멈춘 런이 있으면 이어 하기 / 포기, 없으면 등반 / 취소. 멀티를 다시 열 때 끈다.

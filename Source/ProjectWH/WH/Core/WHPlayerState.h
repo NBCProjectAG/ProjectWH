@@ -80,7 +80,10 @@ public:
 	 * 서버: 증강 노드가 적용될 때마다 호출 (UWHAugmentComponent). 직접 고른 것 / 시간 초과 강제 선택 / 시작 속성 구분 없이 적용 순서대로 쌓인다.
 	 * bStartingElement = 원소 선택으로 자동 적용된 노드 (획득한 증강 수 / 가장 많이 고른 증강에서 제외)
 	 */
-	void AddPickedAugment(FName NodeID, bool bStartingElement = false);
+	void AddPickedAugment(FName NodeID, bool bStartingElement = false, bool bDevApplied = false);
+
+	/** 서버: 개발 도구로 적용한 증강 되돌리기 등 스킬창 표시 목록 초기화 */
+	void ClearSkillAugmentOrder();
 
 	// --- 한 판 통계 (RECORDS.md §4.1). 서버가 세고 본인에게만 복제 ---
 
@@ -132,6 +135,12 @@ public:
 	/** 이번 런에서 적용된 증강 노드 (DT_WHAugmentNodes RowName). 결과 화면 "이번 런에 탄 테크트리" 표시용. 본인에게만 복제된다. */
 	UFUNCTION(BlueprintPure, Category = "WH|Augment")
 	const TArray<FName>& GetPickedAugmentHistory() const { return PickedAugmentHistory; }
+
+	/** 적용된 증강 목록이 바뀌었을 때 (서버/호스트는 추가 즉시, 클라이언트는 복제 수신 시). 스킬창 아이콘 갱신용 */
+	FSimpleMulticastDelegate OnPickedAugmentsChanged;
+
+	/** 스킬창 아이콘용: 적용된 노드를 적용 순서대로. 개발 도구로 적용한 것도 들어가며 결과 기록(PickedAugmentHistory)에는 안 들어간다. 본인에게만 복제된다 */
+	const TArray<FName>& GetSkillAugmentOrder() const { return SkillAugmentOrder; }
 
 	/**
 	 * 옵션: 시체 근처에 가면 자동 루팅 (UWHLootComponent가 서버에서 판단). 기본 꺼짐.
@@ -204,8 +213,14 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Gold)
 	int32 Gold = 0;
 
-	UPROPERTY(Replicated)
+	UFUNCTION()
+	void OnRep_PickedAugmentHistory();
+
+	UPROPERTY(ReplicatedUsing = OnRep_PickedAugmentHistory)
 	TArray<FName> PickedAugmentHistory;
+
+	UPROPERTY(ReplicatedUsing = OnRep_PickedAugmentHistory)
+	TArray<FName> SkillAugmentOrder;
 
 	UPROPERTY(Replicated)
 	bool bAutoLootEnabled = false;

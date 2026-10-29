@@ -16,6 +16,7 @@ void UWHInteractionViewModel::Bind(APlayerController* InController)
 void UWHInteractionViewModel::Unbind()
 {
 	FocusListener.Unregister();
+	bHasTarget = false;
 	UE_MVVM_SET_PROPERTY_VALUE(PromptVisibility, ESlateVisibility::Collapsed);
 	Super::Unbind();
 }
@@ -23,5 +24,17 @@ void UWHInteractionViewModel::Unbind()
 void UWHInteractionViewModel::HandleFocusChanged(FGameplayTag Channel, const FWHInteractionFocusMessageStruct& Message)
 {
 	UE_MVVM_SET_PROPERTY_VALUE(PromptText, Message.Text);
-	UE_MVVM_SET_PROPERTY_VALUE(PromptVisibility, Message.Target ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	bHasTarget = Message.Target != nullptr;
+	RefreshVisibility();
+}
+
+void UWHInteractionViewModel::SetSuppressed(bool bInSuppressed)
+{
+	bSuppressed = bInSuppressed;
+	RefreshVisibility();
+}
+
+void UWHInteractionViewModel::RefreshVisibility()
+{
+	UE_MVVM_SET_PROPERTY_VALUE(PromptVisibility, bHasTarget && !bSuppressed ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }

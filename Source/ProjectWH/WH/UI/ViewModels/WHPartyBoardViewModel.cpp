@@ -14,34 +14,73 @@
 
 // --- 세션 줄 ---
 
-void UWHPartySessionEntryViewModel::SetSession(int32 InIndex, const FWHLobbySessionEntryStruct& Entry)
+void UWHPartySessionEntryViewModel::SetSession(int32 InIndex, const FWHLobbySessionEntryStruct& Entry, bool bInCanJoin)
 {
 	SessionIndex = InIndex;
-	UE_MVVM_SET_PROPERTY_VALUE(Name, FText::FromString(Entry.RoomName));
-	UE_MVVM_SET_PROPERTY_VALUE(CountText, FText::Format(LOCTEXT("PlayerCount", "{0}명 / {1}명"), Entry.CurrentPlayers, Entry.MaxPlayers));
-	UE_MVVM_SET_PROPERTY_VALUE(bClickable, true);
+	const FText Host = Entry.MemberNames.IsEmpty() ? FText::FromString(Entry.RoomName) : FText::FromString(Entry.MemberNames[0]);
+	UE_MVVM_SET_PROPERTY_VALUE(Name, FText::Format(LOCTEXT("SessionName", "{0}의 공략조"), Host));
+	UE_MVVM_SET_PROPERTY_VALUE(SeedText, Entry.bCustomSeed
+		? FText::Format(LOCTEXT("FixedSeed", "시드 고정 · {0}"), FText::AsNumber(Entry.SeedValue, &FNumberFormattingOptions::DefaultNoGrouping()))
+		: LOCTEXT("RandomSeed", "무작위 시드"));
+	UE_MVVM_SET_PROPERTY_VALUE(CountText, FText::Format(LOCTEXT("PlayerCount", "{0} / {1}"), Entry.CurrentPlayers, Entry.MaxPlayers));
+	UE_MVVM_SET_PROPERTY_VALUE(ContentIndex, 0);
+	UE_MVVM_SET_PROPERTY_VALUE(bCanJoin, bInCanJoin && Entry.CurrentPlayers < Entry.MaxPlayers);
+
+	// 정원이 바뀔 때만 패널이 칸 위젯을 다시 만든다
+	const bool bCountChanged = Members.Num() != Entry.MaxPlayers;
+	while (Members.Num() < Entry.MaxPlayers)
+	{
+		Members.Add(NewObject<UWHPartyMemberViewModel>(this));
+	}
+	Members.SetNum(Entry.MaxPlayers);
+	for (int32 SlotIndex = 0; SlotIndex < Members.Num(); ++SlotIndex)
+	{
+		if (SlotIndex < Entry.CurrentPlayers)
+		{
+			Members[SlotIndex]->SetMember(Entry.MemberNames.IsValidIndex(SlotIndex) ? Entry.MemberNames[SlotIndex] : FString(), SlotIndex == 0, false, FText::GetEmpty());
+		}
+		else
+		{
+			Members[SlotIndex]->SetEmpty();
+		}
+	}
+	if (bCountChanged)
+	{
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Members);
+	}
 }
 
 void UWHPartySessionEntryViewModel::SetEmpty()
 {
 	SessionIndex = INDEX_NONE;
-	UE_MVVM_SET_PROPERTY_VALUE(Name, LOCTEXT("EmptySession", "빈 세션"));
-	UE_MVVM_SET_PROPERTY_VALUE(CountText, FText::GetEmpty());
-	UE_MVVM_SET_PROPERTY_VALUE(bClickable, false);
-	SetSelected(false);
+	UE_MVVM_SET_PROPERTY_VALUE(ContentIndex, 1);
+	UE_MVVM_SET_PROPERTY_VALUE(bCanJoin, false);
 }
 
-void UWHPartySessionEntryViewModel::SetSelected(bool bSelected)
+void UWHPartySessionEntryViewModel::Join()
 {
-	UE_MVVM_SET_PROPERTY_VALUE(SelectedVisibility, bSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
-}
-
-void UWHPartySessionEntryViewModel::Click()
-{
-	if (SessionIndex != INDEX_NONE)
+	if (SessionIndex != INDEX_NONE && bCanJoin)
 	{
-		OnClicked.ExecuteIfBound(SessionIndex);
+		OnJoinClicked.ExecuteIfBound(SessionIndex);
 	}
+}
+
+// --- 인원 버튼 ---
+
+void UWHPartySizeOptionViewModel::Init(int32 InPlayerCount)
+{
+	PlayerCount = InPlayerCount;
+	UE_MVVM_SET_PROPERTY_VALUE(Label, FText::Format(LOCTEXT("SizeOption", "{0}인"), InPlayerCount));
+}
+
+void UWHPartySizeOptionViewModel::SetSelected(bool bInSelected)
+{
+	UE_MVVM_SET_PROPERTY_VALUE(bSelected, bInSelected);
+}
+
+void UWHPartySizeOptionViewModel::Pick()
+{
+	OnPicked.ExecuteIfBound(PlayerCount);
 }
 
 // --- 파티 보드 ---
@@ -110,7 +149,6 @@ void UWHPartyBoardViewModel::HandleBoardOpened(FGameplayTag Channel, const FWHPa
 
 	// 열 때마다 처음 상태에서 시작한다
 	Sessions.Reset();
-	SelectedIndex = INDEX_NONE;
 	bJoining = false;
 	SetUseCustomSeed(false);
 	UE_MVVM_SET_PROPERTY_VALUE(bCanCreate, true);
@@ -118,7 +156,7 @@ void UWHPartyBoardViewModel::HandleBoardOpened(FGameplayTag Channel, const FWHPa
 
 	BindSessionEvents(true);
 	RebuildSessionEntries();
-	ShowSelected();
+	RebuildSizeOptions();
 	RefreshSuspendedRun();
 	SetVisible(true);
 	Refresh();
@@ -141,20 +179,9 @@ void UWHPartyBoardViewModel::Refresh()
 
 void UWHPartyBoardViewModel::HandleFindSessionsComplete(bool bWasSuccessful, const TArray<FWHLobbySessionEntryStruct>& Results)
 {
-	// 고른 방이 목록에 남아 있으면 선택 유지
-	const FString SelectedId = Sessions.IsValidIndex(SelectedIndex)
-		? Sessions[SelectedIndex].SessionResult.OnlineResult.GetSessionIdStr()
-		: FString();
-
 	Sessions = Results;
-	SelectedIndex = SelectedId.IsEmpty() ? INDEX_NONE : Sessions.IndexOfByPredicate([&SelectedId](const FWHLobbySessionEntryStruct& Entry)
-	{
-		return Entry.SessionResult.OnlineResult.GetSessionIdStr() == SelectedId;
-	});
-
 	SetStatus(bWasSuccessful ? FText::GetEmpty() : LOCTEXT("SearchFailed", "목록을 불러오지 못했습니다."));
 	RebuildSessionEntries();
-	ShowSelected();
 }
 
 void UWHPartyBoardViewModel::RebuildSessionEntries()
@@ -164,7 +191,7 @@ void UWHPartyBoardViewModel::RebuildSessionEntries()
 	while (SessionEntries.Num() < RowCount)
 	{
 		UWHPartySessionEntryViewModel* Entry = NewObject<UWHPartySessionEntryViewModel>(this);
-		Entry->OnClicked.BindUObject(this, &ThisClass::HandleEntryClicked);
+		Entry->OnJoinClicked.BindUObject(this, &ThisClass::HandleJoinClicked);
 		SessionEntries.Add(Entry);
 	}
 	SessionEntries.SetNum(RowCount);
@@ -173,8 +200,7 @@ void UWHPartyBoardViewModel::RebuildSessionEntries()
 	{
 		if (Sessions.IsValidIndex(Index))
 		{
-			SessionEntries[Index]->SetSession(Index, Sessions[Index]);
-			SessionEntries[Index]->SetSelected(Index == SelectedIndex);
+			SessionEntries[Index]->SetSession(Index, Sessions[Index], !bJoining);
 		}
 		else
 		{
@@ -189,57 +215,59 @@ void UWHPartyBoardViewModel::RebuildSessionEntries()
 	}
 }
 
-void UWHPartyBoardViewModel::HandleEntryClicked(int32 Index)
+void UWHPartyBoardViewModel::RebuildSizeOptions()
 {
-	SelectedIndex = (Index == SelectedIndex) ? INDEX_NONE : Index;
-	for (int32 i = 0; i < SessionEntries.Num(); ++i)
+	const int32 MaxPlayers = FMath::Max(GetDefault<UWHUISettings>()->PartyBoardMaxPlayers, 1);
+	if (SizeOptions.Num() != MaxPlayers)
 	{
-		SessionEntries[i]->SetSelected(i == SelectedIndex && Sessions.IsValidIndex(i));
+		SizeOptions.Reset();
+		for (int32 Count = 1; Count <= MaxPlayers; ++Count)
+		{
+			UWHPartySizeOptionViewModel* Option = NewObject<UWHPartySizeOptionViewModel>(this);
+			Option->Init(Count);
+			Option->OnPicked.BindUObject(this, &ThisClass::SetPlayerCount);
+			SizeOptions.Add(Option);
+		}
+		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(SizeOptions);
 	}
-	ShowSelected();
+	SetPlayerCount(MaxPlayers);
 }
 
-void UWHPartyBoardViewModel::ShowSelected()
+void UWHPartyBoardViewModel::SetPlayerCount(int32 InPlayerCount)
 {
-	if (!Sessions.IsValidIndex(SelectedIndex))
+	PlayerCount = InPlayerCount;
+	for (UWHPartySizeOptionViewModel* Option : SizeOptions)
 	{
-		UE_MVVM_SET_PROPERTY_VALUE(DetailIndex, 0);
+		Option->SetSelected(Option->GetPlayerCount() == PlayerCount);
+	}
+}
+
+void UWHPartyBoardViewModel::HandleJoinClicked(int32 Index)
+{
+	UWHSessionSubsystem* Subsystem = GetSessions();
+	if (!Subsystem || bJoining || !Sessions.IsValidIndex(Index))
+	{
 		return;
 	}
 
-	const FWHLobbySessionEntryStruct& Session = Sessions[SelectedIndex];
-	UE_MVVM_SET_PROPERTY_VALUE(DetailIndex, 1);
-	UE_MVVM_SET_PROPERTY_VALUE(bSelectedCustomSeed, Session.bCustomSeed);
-	UE_MVVM_SET_PROPERTY_VALUE(bCanJoin, !bJoining && Session.CurrentPlayers < Session.MaxPlayers);
+	SetStatus(LOCTEXT("Joining", "참가하는 중..."));
+	bJoining = true;
+	RebuildSessionEntries();
+	Subsystem->JoinSession(Sessions[Index].SessionResult);
+}
 
-	// 영웅은 세션 광고에 없어서 이름만 (영웅 이름 칸은 비움)
-	TArray<TObjectPtr<UWHPartyMemberViewModel>> Members;
-	for (int32 SlotIndex = 0; SlotIndex < Session.MaxPlayers; ++SlotIndex)
-	{
-		UWHPartyMemberViewModel* Member = SelectedMembers.IsValidIndex(SlotIndex) ? SelectedMembers[SlotIndex].Get() : NewObject<UWHPartyMemberViewModel>(this);
-		if (Session.MemberNames.IsValidIndex(SlotIndex))
-		{
-			Member->SetMember(Session.MemberNames[SlotIndex], SlotIndex == 0, false, FText::GetEmpty());
-		}
-		else
-		{
-			Member->SetEmpty();
-		}
-		Members.Add(Member);
-	}
-	if (Members.Num() != SelectedMembers.Num())
-	{
-		SelectedMembers = MoveTemp(Members);
-		UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(SelectedMembers);
-	}
+void UWHPartyBoardViewModel::ToggleCustomSeed()
+{
+	SetUseCustomSeed(!bUseCustomSeed);
 }
 
 void UWHPartyBoardViewModel::SetUseCustomSeed(bool bInUseCustomSeed)
 {
 	UE_MVVM_SET_PROPERTY_VALUE(bUseCustomSeed, bInUseCustomSeed);
+	UE_MVVM_SET_PROPERTY_VALUE(SeedSwitchIndex, bInUseCustomSeed ? 1 : 0);
 }
 
-void UWHPartyBoardViewModel::Create(int32 InPlayerCountIndex, FText InSeedText)
+void UWHPartyBoardViewModel::Create(FText InSeedText)
 {
 	UWHSessionSubsystem* Subsystem = GetSessions();
 	if (!Subsystem || !bCanCreate)
@@ -248,7 +276,7 @@ void UWHPartyBoardViewModel::Create(int32 InPlayerCountIndex, FText InSeedText)
 	}
 
 	FWHCreateSessionSettingsStruct Settings;
-	Settings.PlayerCount = FMath::Clamp(InPlayerCountIndex + 1, 1, 3);
+	Settings.PlayerCount = PlayerCount;
 	Settings.bUseCustomSeed = bUseCustomSeed;
 	if (Settings.bUseCustomSeed)
 	{
@@ -267,20 +295,6 @@ void UWHPartyBoardViewModel::Create(int32 InPlayerCountIndex, FText InSeedText)
 	Subsystem->CreateSession(Settings);
 }
 
-void UWHPartyBoardViewModel::Join()
-{
-	UWHSessionSubsystem* Subsystem = GetSessions();
-	if (!Subsystem || !bCanJoin || !Sessions.IsValidIndex(SelectedIndex))
-	{
-		return;
-	}
-
-	SetStatus(LOCTEXT("Joining", "참가하는 중..."));
-	bJoining = true;
-	UE_MVVM_SET_PROPERTY_VALUE(bCanJoin, false);
-	Subsystem->JoinSession(Sessions[SelectedIndex].SessionResult);
-}
-
 void UWHPartyBoardViewModel::HandleCreateSessionComplete(bool bWasSuccessful)
 {
 	// 성공하면 곧 L_Lobby로 이동하면서 이 창도 닫힌다
@@ -294,7 +308,7 @@ void UWHPartyBoardViewModel::HandleCreateSessionComplete(bool bWasSuccessful)
 void UWHPartyBoardViewModel::HandleJoinFailed(const FText& FailureReason)
 {
 	bJoining = false;
-	ShowSelected();
+	RebuildSessionEntries();
 	SetStatus(FailureReason);
 }
 
