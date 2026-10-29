@@ -13,6 +13,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/DecalComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "AIController.h"
 #include "Perception/AIPerceptionComponent.h"
@@ -252,7 +253,9 @@ void UWHRoomSacrificeComponent::BeginPlay()
 				{
 					if (Component && Component->GetFName()==ChestPreviewComponentName)
 					{
-						// The actor mesh has its own relative offset; align its pivot with the editor preview.
+						// The chest mesh can have its own relative transform; match the preview mesh in world space.
+						const FQuat RotationDelta=Component->GetComponentQuat()*Chest->Mesh->GetComponentQuat().Inverse();
+						Chest->SetActorRotation(RotationDelta*Chest->GetActorQuat());
 						Chest->SetActorLocation(Chest->GetActorLocation()+Component->GetComponentLocation()-Chest->Mesh->GetComponentLocation());
 						break;
 					}
@@ -447,19 +450,20 @@ void UWHRoomSacrificeComponent::UpdateVisuals()
 	if (!GetOwner()) return;
 	if (!Circle)
 	{
-		TInlineComponentArray<UStaticMeshComponent*> Meshes(GetOwner());
-		for (UStaticMeshComponent* Mesh : Meshes) if (Mesh->ComponentHasTag(TEXT("SacrificeCircle"))) { Circle=Mesh;break; }
+		TInlineComponentArray<UDecalComponent*> Decals(GetOwner());
+		for (UDecalComponent* Decal : Decals) if (Decal->ComponentHasTag(TEXT("SacrificeCircle"))) { Circle=Decal;break; }
 	}
 	if (!Circle) return;
 	const bool Game=GetWorld() && GetWorld()->IsGameWorld();
 	const float Radius=Game ? GetCurrentRadius() : InitialRadius;
-	// A 100cm surface plane uses normal depth testing: bodies occlude it, never receive a projection.
-	const float Scale=Radius/(50.f*FMath::Max(.1f,TextureRadiusFraction));
-	Circle->SetRelativeScale3D(FVector(Scale,Scale,1.f));
+	const float ArtworkRadius=Radius/FMath::Max(.1f,TextureRadiusFraction);
+	const FVector DesiredSize(FMath::Max(1.f,CircleProjectionDepth),ArtworkRadius,ArtworkRadius);
+	if (!Circle->DecalSize.Equals(DesiredSize,.1f)) { Circle->DecalSize=DesiredSize;Circle->MarkRenderStateDirty(); }
 	Circle->SetVisibility(!Game || State!=EWHSacrificeState::Waiting);
 	if (!CircleMID && CircleMaterial)
 	{
-		CircleMID=Circle->CreateDynamicMaterialInstance(0,CircleMaterial);
+		Circle->SetDecalMaterial(CircleMaterial);
+		CircleMID=Circle->CreateDynamicMaterialInstance();
 	}
 	if (CircleMID)
 	{
