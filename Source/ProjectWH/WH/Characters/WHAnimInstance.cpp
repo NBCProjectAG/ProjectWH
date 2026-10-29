@@ -60,13 +60,30 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		LandVariant = 1.f - JumpFoot;
 	}
 
+	// 질주 점프는 땅을 떠나는 순간 정하고, 착지 → 질주는 발이 닿는 순간 정한다 (착지 중엔 JumpFoot이 다시 바뀐다)
+	if (bPrevOnGround && !bOnGround)
+	{
+		bSprintJump = bSprinting;
+		bJumpMirror = bSprintJump && JumpFoot > 0.5f;
+	}
+	else if (!bPrevOnGround && bOnGround)
+	{
+		bSprintLand = bSprintJump && bSprinting && bHasAcceleration;
+	}
+	bPrevOnGround = bOnGround;
+
 	bToJump = bInAir && bJumped;
 	bToFall = bInAir && !bJumped;
-	bStartDone = FallTime > (bCombat ? JumpStartDuration : NonCombatJumpStartDuration);
+	// 질주는 대시로만 들어가 늘 전투 상태라, 질주 점프는 전투 여부와 상관없이 질주 점프 모션을 쓴다
+	bStartDone = FallTime > (bSprintJump ? NonCombatSprintJumpStartDuration : (bCombat ? JumpStartDuration : NonCombatJumpStartDuration));
 	// 이동 입력 중이면 발이 닿자마자 달리기로, 높은 착지는 이동이 풀릴 때까지 착지 모션 유지
+	// 착지 → 질주는 모션 끝(= 질주 루프 처음)까지 쓰고, 입력을 떼면 바로 끊는다
 	const AWHCharacter* WHCharacter = Cast<AWHCharacter>(Character);
-	const float LandTime = bCombat ? LandDuration : NonCombatLandDuration;
-	bLandInterrupt = (LandTimer > LandTime || bHasAcceleration) && !(WHCharacter && WHCharacter->IsHeavyLanding());
+	const float LandTime = bCombat && !bSprintJump ? LandDuration : NonCombatLandDuration;
+	const bool bLandDone = bSprintLand
+		? LandTimer > (bJumpMirror ? NonCombatSprintLandDuration.Y : NonCombatSprintLandDuration.X) || !bHasAcceleration
+		: LandTimer > LandTime || bHasAcceleration;
+	bLandInterrupt = bLandDone && !(WHCharacter && WHCharacter->IsHeavyLanding());
 
 	// 착지 모션은 선 자세 기준 가산이라 달리기 자세에 그대로 더하면 이미 접힌 무릎이 180도 가까이 꺾인다
 	LandAdditiveAlpha = 1.f - FMath::Clamp(Speed, 0.f, 1.f);
