@@ -203,8 +203,11 @@ void UWHLockOnComponent::TrackCamera(float DeltaTime)
 
 	// 7. 화면 중앙에서 일정 각도를 벗어나면 그때부터 따라가고, 중앙 가까이 돌아오면 멈춘다
 	const APlayerCameraManager* Camera = PC->PlayerCameraManager;
-	FRotator Desired = (GetTargetPoint(Target) - Camera->GetCameraLocation()).Rotation();
-	Desired.Pitch = FMath::Clamp(Desired.Pitch + CameraPitchOffset, Camera->ViewPitchMin, Camera->ViewPitchMax);
+	// 카메라 위치가 아니라 캐릭터 기준으로 각도를 잡는다 (카메라는 피치에 따라 움직여서 기준이 되면 계속 가팔라진다)
+	const FVector Pivot = GetOwner()->GetActorLocation();
+	FRotator Desired = (GetTargetPoint(Target) - Pivot).Rotation();
+	Desired.Pitch = FMath::Clamp(Desired.Pitch + CameraPitchOffset,
+		FMath::Max(LockPitchMin, Camera->ViewPitchMin), FMath::Min(LockPitchMax, Camera->ViewPitchMax));
 	Desired.Roll = 0.f;
 
 	const float OffAngle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
