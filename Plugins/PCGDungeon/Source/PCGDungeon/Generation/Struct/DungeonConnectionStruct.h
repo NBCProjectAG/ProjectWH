@@ -21,6 +21,10 @@ struct FDungeonConnectionStruct
 	UPROPERTY(BlueprintReadOnly, Category = "Dungeon")
 	TObjectPtr<AActor> Connector = nullptr;
 
+	// A second door facing the attached room's Back exit. Only spawned for door connectors.
+	UPROPERTY(BlueprintReadOnly, Category = "Dungeon")
+	TObjectPtr<AActor> BackConnector = nullptr;
+
 	// Where the two rooms meet: on the floor, facing from FromRoom into ToRoom.
 	UPROPERTY(BlueprintReadOnly, Category = "Dungeon")
 	FTransform Opening;

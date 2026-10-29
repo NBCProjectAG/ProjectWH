@@ -1,4 +1,5 @@
 #include "WHRoomProgression.h"
+#include "Engine/World.h"
 #include "WHDungeonConfigData.h"
 #include "WHFloorModeData.h"
 #include "WHRoomComponent.h"
@@ -152,15 +153,27 @@ void UWHRoomProgression::RefreshDoors()
 	for (const FDungeonConnectionStruct& Connection : Connections)
 	{
 		ADungeonDoor* Door = Cast<ADungeonDoor>(Connection.Connector);
+		ADungeonDoor* BackDoor = Cast<ADungeonDoor>(Connection.BackConnector);
 		const UWHRoomComponent* From = GetRoomComponent(Connection.FromRoom);
 		const UWHRoomComponent* To = GetRoomComponent(Connection.ToRoom);
-		if (!Door || !From || !To)
+		if ((!Door && !BackDoor) || !From || !To)
 		{
 			continue;
 		}
 
 		// 안 간 방의 문은 열리지 않는다 — 넘어가는 건 항상 순간이동
-		Door->SetOpen(From->GetRoomState() == EWHRoomStateType::Cleared && To->GetRoomState() == EWHRoomStateType::Cleared);
+		const bool bFromCleared = From->GetRoomState() == EWHRoomStateType::Cleared;
+		const bool bToCleared = To->GetRoomState() == EWHRoomStateType::Cleared;
+		if (Door)
+		{
+			Door->SetChildActorEffectsEnabled(bFromCleared);
+			Door->SetOpen(bFromCleared && bToCleared);
+		}
+		if (BackDoor)
+		{
+			BackDoor->SetChildActorEffectsEnabled(bToCleared);
+			BackDoor->SetOpen(bFromCleared && bToCleared);
+		}
 	}
 }
 

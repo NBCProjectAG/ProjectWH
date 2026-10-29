@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "TimerManager.h"
 #include "UObject/Object.h"
 #include "Generation/Struct/DungeonConnectionStruct.h"
 #include "WHRoomProgression.generated.h"
