@@ -52,14 +52,18 @@ void UWHChampionChargeAbility::ActivateAbility(const FGameplayAbilitySpecHandle 
     Monster = ActorInfo ? Cast<AWHMonsterCharacterBase>(ActorInfo->AvatarActor.Get()) : nullptr;
     auto* M = Monster.Get();
     auto* KickSettings = M ? M->FindComponentByClass<UWHChampionCombatComponent>() : nullptr;
-    const bool bFromKick = KickSettings && KickSettings->bKickChargeRequested;
+    const bool bFromKick = KickSettings && (KickSettings->bKickChargeRequested || KickSettings->bHazardChargeRequested);
     bJumpFollowup = KickSettings && KickSettings->bJumpChargeRequested;
     bHoldingJumpPreparation = false; JumpTargetFreeSince = -1.;
     JumpLaunchNotBefore = bJumpFollowup ? KickSettings->JumpLandedAt
         + FMath::Max(0.f,KickSettings->JumpShockwaveTravelTime)
         + FMath::Max(0.f,KickSettings->JumpShockwaveStaggerTime)
         + FMath::Max(0.f,KickSettings->JumpFollowupDodgeGrace) : 0.;
-    if (KickSettings) KickSettings->bKickChargeRequested = false;
+    if (KickSettings)
+    {
+        KickSettings->bKickChargeRequested = false;
+        KickSettings->bHazardChargeRequested = false;
+    }
     auto* AI = M ? Cast<AAIController>(M->GetController()) : nullptr;
     Target = AI && AI->GetBlackboardComponent() ? Cast<AActor>(AI->GetBlackboardComponent()->GetValueAsObject(TEXT("TargetActor"))) : nullptr;
     if (!M || !M->HasAuthority() || M->IsDead() || !Target.IsValid() || !M->GetMesh()->GetAnimInstance()

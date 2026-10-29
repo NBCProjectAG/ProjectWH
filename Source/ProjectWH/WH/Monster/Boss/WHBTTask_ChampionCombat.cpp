@@ -1,4 +1,5 @@
 ﻿#include "WHBTTask_ChampionCombat.h"
+#include "WHChampionBackstepAbility.h"
 #include "WHChampionPatternDistance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "WHChampionPushComponent.h"
@@ -237,6 +238,44 @@ void UWHBTTask_ChampionCombat::TickTask(UBehaviorTreeComponent& OwnerComp, uint8
             PhaseEndsAt = Now + Settings->PhaseTwoRoarMontage.Get()->GetPlayLength()
                 / FMath::Max(.1f, Settings->PhaseTwoRoarPlayRate) + 2.f;
             return;
+        }
+    }
+    // 패턴 연계·페이즈 전환을 우선 처리한 뒤, 여유 행동 중에만 장판 회피 검사.
+    if (!ActiveHandle.IsValid() && (Phase == EWHChampionCombatPhaseType::Approach || Phase == EWHChampionCombatPhaseType::Watch))
+    {
+        auto* DodgeASC = Monster->GetAbilitySystemComponent();
+        const auto DodgeHandle = Settings->GetBackstepHandle(DodgeASC);
+        const auto* DodgeSpec = DodgeASC ? DodgeASC->FindAbilitySpecFromHandle(DodgeHandle) : nullptr;
+        auto* Dodge = DodgeSpec ? Cast<UWHChampionBackstepAbility>(DodgeSpec->GetPrimaryInstance()) : nullptr;
+        if (Dodge && Dodge->PollThreat(Monster, Settings))
+        {
+            FVector SafeDestination;
+            const bool bSafeBackstep = Dodge->FindSafeDestination(Monster, Settings, SafeDestination);
+            if (bSafeBackstep && StartAbility(Monster,DodgeHandle))
+            {
+                Phase = EWHChampionCombatPhaseType::Watch;
+                PhaseEndsAt = Now + Settings->BackstepMontage.Get()->GetPlayLength()/FMath::Max(.1f,Settings->BackstepPlayRate)+1.f;
+                return;
+            }
+            // 뒤로 못 피할 때만 반격 돌진. 장판이 생겼다고 기존 쿨타임을 초기화하거나 공격을 끊지는 않는다.
+            const float ChargeDistance = FVector::Dist2D(Monster->GetActorLocation(), CurrentTarget->GetActorLocation());
+            if (!bSafeBackstep && Settings->bEnableHazardCharge && Now >= Settings->NextApproachTime
+                && ChargeDistance >= Settings->ApproachMinDistance && ChargeDistance <= Settings->ApproachMaxDistance
+                && AI->LineOfSightTo(CurrentTarget))
+            {
+                Settings->bHazardChargeRequested = true;
+                const bool bStarted = StartAbility(Monster, Settings->GetApproachHandle(DodgeASC));
+                Settings->bHazardChargeRequested = false;
+                if (bStarted)
+                {
+                    Dodge->ConsumeThreatResponse(Settings);
+                    Settings->NextApproachTime = Now + FMath::Max(0.f, Settings->ApproachCooldown);
+                    Phase = EWHChampionCombatPhaseType::ApproachSkill;
+                    PhaseEndsAt = Now + FMath::Max(1.f, Settings->ActionTimeout);
+                    UE_LOG(LogTemp, Log, TEXT("[ChampionHazard] Backstep blocked; charge response at %.3f"), Now);
+                    return;
+                }
+            }
         }
     }
 	const float Distance = FVector::Dist2D(Monster->GetActorLocation(), CurrentTarget->GetActorLocation());
