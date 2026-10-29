@@ -150,13 +150,21 @@ bool FWHSacrificeLifecycleTest::RunTest(const FString& Parameters)
  USceneComponent* Preview=NewObject<USceneComponent>(Owner,TEXT("SacrificeChestPreview"));
  Owner->AddInstanceComponent(Preview);Preview->SetupAttachment(Root);Preview->RegisterComponent();
  Preview->SetRelativeLocation(FVector(0,0,-43.f));
+ Preview->SetRelativeRotation(FRotator(0,37.f,0));
  Ritual->RequiredSacrifices=2;Ritual->EligibleActorClasses={AActor::StaticClass()};Ritual->RequiredActorTags={TEXT("Offering")};
  Ritual->FallbackLootProfile=Profile(TestProfiles(),TEXT("Fallback"));
  Ritual->ChestTransitionDuration=.1f;
  Owner->DispatchBeginPlay();Room->InitRoom(true,{});Room->StartRoom();
  AWHSacrificeChest* Chest=Ritual->Chest;
  if (!TestNotNull(TEXT("One persistent chest exists before ritual"),Chest)) return false;
+ TestTrue(TEXT("Chest uses the split vintage base"),Chest->Mesh->GetStaticMesh()==Chest->ClosedBaseMesh);
+ TestTrue(TEXT("Chest uses the matching hinged lid"),Chest->LidMesh->GetStaticMesh()==Chest->ClosedLidMesh);
+ TestFalse(TEXT("Chest base excludes the circle decal"),Chest->Mesh->bReceivesDecals);
+ TestFalse(TEXT("Chest lid excludes the circle decal"),Chest->LidMesh->bReceivesDecals);
+ TestTrue(TEXT("Lid uses its two-sided material"),Chest->LidMesh->GetMaterial(0)==Chest->LidMaterial);
+ TestTrue(TEXT("Chest lid rises from the rear hinge"),FRotator(0,0,Chest->LidOpenAngle).RotateVector(FVector(0,1,0)).Z>0.f);
  TestTrue(TEXT("Spawned chest mesh follows the room preview height"),Chest->Mesh->GetComponentLocation().Equals(Preview->GetComponentLocation(),.1f));
+ TestTrue(TEXT("Spawned chest mesh follows the room preview rotation"),Chest->Mesh->GetComponentQuat().Equals(Preview->GetComponentQuat(),.001f));
  // The prompt must read current state even when the component's tick is disabled.
  Chest->Interaction->SetComponentTickEnabled(false);
  const UWHInteractableComponent* PromptSource=Chest->Interaction;

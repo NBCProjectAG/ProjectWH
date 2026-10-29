@@ -12,6 +12,7 @@ class UWHSacrificeParticipantComponent;
 class AWHSacrificeChest;
 class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
+class UDecalComponent;
 class UMaterialInterface;
 class UNiagaraSystem;
 class UNiagaraComponent;
@@ -81,7 +82,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Reward") FName FallbackGrade = TEXT("Default");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Reward", meta=(RowType="WHLootTableRowStruct")) FDataTableRowHandle FallbackLootProfile;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Chest") TSubclassOf<AWHSacrificeChest> ChestClass;
-	/** Optional room component whose mesh pivot marks the spawned chest mesh position. */
+	/** Optional room component whose mesh pivot and rotation mark the spawned chest mesh pose. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Chest") FName ChestPreviewComponentName = TEXT("SacrificeChestPreview");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Chest", meta=(ClampMin="0.1")) float ChestTransitionDuration = 1.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Chest", meta=(ClampMin="1.0")) float ChestSinkDepth = 150.f;
@@ -100,6 +101,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Spawn Awareness", meta=(ClampMin="0.0",Units="cm")) float SpawnSightRadius = 2800.f;
 	/** Calibrated to the alpha artwork so the drawn outer ring matches the gameplay radius. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Visual", meta=(ClampMin="0.1",ClampMax="1.0")) float TextureRadiusFraction = .9f;
+	/** Half-depth of the downward decal volume. Increase if the floor varies more in height. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Visual", meta=(ClampMin="1.0",Units="cm")) float CircleProjectionDepth = 160.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Visual") FLinearColor StartColor = FLinearColor(.72f,.69f,.58f);
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Visual") FLinearColor EndColor = FLinearColor(.55f,.025f,.008f);
 	/** Standalone preview/test rooms can opt in; generated dungeon rooms are initialized by progression. */
@@ -148,7 +151,7 @@ private:
 	TArray<FTimerHandle> SpawnerTimers;
 	FTimerHandle RewardTimer;
 	FDataTableRowHandle ChosenProfile;
-	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Circle;
+	UPROPERTY(Transient) TObjectPtr<UDecalComponent> Circle;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CircleMID;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Wisps;
 	UPROPERTY(Transient) TArray<FWHRitualDeathCue> DeathCues;
