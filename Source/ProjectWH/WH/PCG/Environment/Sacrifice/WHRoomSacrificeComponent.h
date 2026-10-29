@@ -81,7 +81,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Reward") FName FallbackGrade = TEXT("Default");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Reward", meta=(RowType="WHLootTableRowStruct")) FDataTableRowHandle FallbackLootProfile;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Chest") TSubclassOf<AWHSacrificeChest> ChestClass;
-	/** Optional room component whose mesh pivot marks the spawned chest mesh position. */
+	/** Optional room component whose mesh pivot and rotation mark the spawned chest mesh pose. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Chest") FName ChestPreviewComponentName = TEXT("SacrificeChestPreview");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Chest", meta=(ClampMin="0.1")) float ChestTransitionDuration = 1.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Chest", meta=(ClampMin="1.0")) float ChestSinkDepth = 150.f;

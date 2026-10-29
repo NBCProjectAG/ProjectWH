@@ -1,6 +1,7 @@
 #include "WHSacrificeChestInteractionComponent.h"
 #include "WHSacrificeChest.h"
 #include "WHRoomSacrificeComponent.h"
+#include "GameFramework/Pawn.h"
 
 UWHSacrificeChestInteractionComponent::UWHSacrificeChestInteractionComponent()
 {
@@ -23,7 +24,12 @@ void UWHSacrificeChestInteractionComponent::Interact(APawn* Instigator)
 	AWHSacrificeChest* Chest = Cast<AWHSacrificeChest>(GetOwner());
 	if (!Chest || !Chest->HasAuthority() || !CanInteract(Instigator)) return;
 	if (Chest->Ritual->State == EWHSacrificeState::Waiting) Chest->Ritual->TryStart(Instigator);
-	else if (Chest->Ritual->State == EWHSacrificeState::RewardReady) Super::Interact(Instigator);
+	else if (Chest->Ritual->State == EWHSacrificeState::RewardReady)
+	{
+		Super::Interact(Instigator);
+		// An inventory that is full leaves the reward claimable; show the opened state only after completion.
+		if (!Super::CanInteract(Instigator)) Chest->MarkOpened(Instigator->GetPlayerState());
+	}
 }
 
 const FText& UWHSacrificeChestInteractionComponent::GetInteractionText() const

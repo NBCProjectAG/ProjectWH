@@ -252,7 +252,9 @@ void UWHRoomSacrificeComponent::BeginPlay()
 				{
 					if (Component && Component->GetFName()==ChestPreviewComponentName)
 					{
-						// The actor mesh has its own relative offset; align its pivot with the editor preview.
+						// The chest mesh can have its own relative transform; match the preview mesh in world space.
+						const FQuat RotationDelta=Component->GetComponentQuat()*Chest->Mesh->GetComponentQuat().Inverse();
+						Chest->SetActorRotation(RotationDelta*Chest->GetActorQuat());
 						Chest->SetActorLocation(Chest->GetActorLocation()+Component->GetComponentLocation()-Chest->Mesh->GetComponentLocation());
 						break;
 					}

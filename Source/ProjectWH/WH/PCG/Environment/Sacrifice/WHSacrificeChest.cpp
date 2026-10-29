@@ -2,6 +2,9 @@
 #include "WHSacrificeChestInteractionComponent.h"
 #include "WHRoomSacrificeComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -20,15 +23,63 @@ AWHSacrificeChest::AWHSacrificeChest()
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
 	Mesh->SetRelativeLocation(FVector(0,0,40));
 	Mesh->SetRelativeScale3D(FVector(1.4f,.9f,.8f));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (Cube.Succeeded()) Mesh->SetStaticMesh(Cube.Object);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> BaseAsset(TEXT("/Game/WH/Maps/Dungeon/Blueprints/Content/Environment/Sacrifice/Meshes/SM_SacrificeChest_Base.SM_SacrificeChest_Base"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> LidAsset(TEXT("/Game/WH/Maps/Dungeon/Blueprints/Content/Environment/Sacrifice/Meshes/SM_SacrificeChest_Lid.SM_SacrificeChest_Lid"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> LidMaterialAsset(TEXT("/Game/WH/Maps/Dungeon/Blueprints/Content/Environment/Sacrifice/Materials/MI_SacrificeChestLid.MI_SacrificeChestLid"));
+	if (BaseAsset.Succeeded()) ClosedBaseMesh = BaseAsset.Object;
+	if (LidAsset.Succeeded()) ClosedLidMesh = LidAsset.Object;
+	if (LidMaterialAsset.Succeeded()) LidMaterial = LidMaterialAsset.Object;
+	LidHinge = CreateDefaultSubobject<USceneComponent>(TEXT("LidHinge"));
+	LidHinge->SetupAttachment(Mesh);
+	// The imported mesh faces +Y in Unreal: its rear edge is at -Y.
+	LidHinge->SetRelativeLocation(FVector(0,-38,45));
+	LidMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LidMesh"));
+	LidMesh->SetupAttachment(LidHinge);
+	LidMesh->SetRelativeLocation(FVector(0,38,-45));
+	LidMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Interaction = CreateDefaultSubobject<UWHSacrificeChestInteractionComponent>(TEXT("Interaction"));
+}
+
+void AWHSacrificeChest::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	if (ClosedBaseMesh) Mesh->SetStaticMesh(ClosedBaseMesh);
+	if (ClosedLidMesh) LidMesh->SetStaticMesh(ClosedLidMesh);
+	LidMesh->SetMaterial(0,LidMaterial ? LidMaterial.Get() : Mesh->GetMaterial(0));
 }
 
 void AWHSacrificeChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AWHSacrificeChest, Ritual);
+	DOREPLIFETIME(AWHSacrificeChest, OpenedPlayers);
+}
+
+void AWHSacrificeChest::MarkOpened(APlayerState* Player)
+{
+	if (!HasAuthority() || !Player || OpenedPlayers.Contains(Player)) return;
+	OpenedPlayers.Add(Player);
+	UpdateOpenedVisual();
+	ForceNetUpdate();
+}
+
+void AWHSacrificeChest::OnRep_OpenedPlayers()
+{
+	UpdateOpenedVisual();
+}
+
+void AWHSacrificeChest::UpdateOpenedVisual()
+{
+	if (!GetWorld() || GetNetMode()==NM_DedicatedServer) return;
+	bool bOpened = false;
+	for (FConstPlayerControllerIterator It=GetWorld()->GetPlayerControllerIterator();It;++It)
+	{
+		const APlayerController* PC=It->Get();
+		if (PC && PC->IsLocalController() && OpenedPlayers.Contains(PC->PlayerState)) { bOpened=true;break; }
+	}
+	if (bOpened==bLocalOpened) return;
+	bLocalOpened=bOpened;
+	OnLocalOpenedChanged(bOpened);
 }
 
 void AWHSacrificeChest::SetRitual(UWHRoomSacrificeComponent* InRitual)
@@ -56,4 +107,7 @@ void AWHSacrificeChest::Tick(float DeltaSeconds)
 	Mesh->SetVisibility(Sink < .995f, true);
 	const bool Solid = Ritual->State == EWHSacrificeState::Waiting || Ritual->State == EWHSacrificeState::RewardReady;
 	Mesh->SetCollisionEnabled(Solid ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+	UpdateOpenedVisual();
+	CurrentLidAngle=FMath::FInterpConstantTo(CurrentLidAngle,bLocalOpened?LidOpenAngle:0.f,DeltaSeconds,FMath::Max(1.f,LidOpenSpeed));
+	LidHinge->SetRelativeRotation(FRotator(0,0,CurrentLidAngle));
 }
