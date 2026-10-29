@@ -52,6 +52,12 @@ struct PROJECTWH_API FWHLootTableRowStruct : public FTableRowBase
 		meta = (TitleProperty = "ItemId"))
 	TArray<FWHLootEntryStruct> Entries;
 
+	// 이 중 하나만 골라 지급합니다. DropChance는 뽑힐 비중으로 사용합니다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+		Category = "WH|Loot",
+		meta = (TitleProperty = "ItemId"))
+	TArray<FWHLootEntryStruct> PickOneEntries;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly,
 		Category = "WH|Loot",
 		meta = (ClampMin = "0"))

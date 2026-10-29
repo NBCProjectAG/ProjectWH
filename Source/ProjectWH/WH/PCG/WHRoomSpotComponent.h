@@ -10,7 +10,8 @@ enum class EWHRoomSpotType : uint8
 	PlayerSpot,		// 층 시작 시 플레이어를 세우는 자리 (시작 방)
 	StartFeature,	// 원소 선택 화톳불 / 시작 방 상인 (시작 방)
 	PortalExit,		// 포탈에서 빠져나오는 컷신 기준 (시작 방)
-	Boss			// 보스 등장 자리 (보스 방, UWHRoomClearRule_KillBoss)
+	Boss,			// 보스 등장 자리 (보스 방, UWHRoomClearRule_KillBoss)
+	StarterCorpse	// 1층 시작 보급 시체 (시작 방)
 };
 
 /**

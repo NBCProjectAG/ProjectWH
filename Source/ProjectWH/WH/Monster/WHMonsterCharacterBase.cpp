@@ -93,8 +93,12 @@ AWHMonsterCharacterBase::AWHMonsterCharacterBase()
 void AWHMonsterCharacterBase::BeginPlay()
 {
 	Super::BeginPlay();
-	
-	InitializePhysicalHitReaction();
+
+	// 죽은 채로 복제되면 OnRep_IsDead가 BeginPlay보다 먼저 시체 충돌을 잡아 두므로 덮어쓰지 않는다
+	if (!bIsDead)
+	{
+		InitializePhysicalHitReaction();
+	}
 
 	// 서버와 클라이언트 모두 GAS 초기화
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
@@ -315,6 +319,16 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
 
 void AWHMonsterCharacterBase::HandleDeath()
 {
+	EnterDeadState(true);
+}
+
+void AWHMonsterCharacterBase::BecomeCorpse()
+{
+	EnterDeadState(false);
+}
+
+void AWHMonsterCharacterBase::EnterDeadState(bool bReportNoise)
+{
 	// 사망 중복 처리 방지
 	if (!HasAuthority() || bIsDead)
 	{
@@ -365,7 +379,10 @@ void AWHMonsterCharacterBase::HandleDeath()
 	}
 	
 	// 피격 소음 간격과 관계없이 사망 소음 발생
-	ReportMonsterNoise(FName(TEXT("MonsterDeath")));
+	if (bReportNoise)
+	{
+		ReportMonsterNoise(FName(TEXT("MonsterDeath")));
+	}
 	
 	// 진행 중인 능력 취소
 	AbilitySystemComponent->CancelAllAbilities();

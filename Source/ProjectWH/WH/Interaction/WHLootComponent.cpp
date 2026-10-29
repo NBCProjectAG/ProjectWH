@@ -38,6 +38,16 @@ namespace
 		const FGameplayTag DeadTag = GetDeadTag();
 		return ASC && DeadTag.IsValid() && ASC->HasMatchingGameplayTag(DeadTag);
 	}
+
+	float GetPickOneTotalWeight(const TArray<FWHLootEntryStruct>& Entries)
+	{
+		float Total = 0.0f;
+		for (const FWHLootEntryStruct& Entry : Entries)
+		{
+			Total += Entry.DropChance;
+		}
+		return Total;
+	}
 }
 
 UWHLootComponent::UWHLootComponent()
@@ -247,7 +257,10 @@ bool UWHLootComponent::TryResolveLootProfile(
 
 	TMap<FName, int64> MaxCountsByItem;
 
-	for (const FWHLootEntryStruct& Entry : OutProfile.Entries)
+	TArray<FWHLootEntryStruct> AllEntries = OutProfile.Entries;
+	AllEntries.Append(OutProfile.PickOneEntries);
+
+	for (const FWHLootEntryStruct& Entry : AllEntries)
 	{
 		if (Entry.ItemId.IsNone()
 			|| Entry.MinCount < 1
@@ -274,6 +287,15 @@ bool UWHLootComponent::TryResolveLootProfile(
 				*Entry.ItemId.ToString());
 			return false;
 		}
+	}
+
+	if (!OutProfile.PickOneEntries.IsEmpty()
+		&& GetPickOneTotalWeight(OutProfile.PickOneEntries) <= 0.0f)
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("[WHLootTable] PickOneEntries total weight is 0. Owner=%s"),
+			*GetNameSafe(GetOwner()));
+		return false;
 	}
 
 	return true;
@@ -329,7 +351,10 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 			// 아이템 정의가 없는 보상을 생성하지 않음.
 		if (LootProfile.DataTable)
 		{
-			for (const FWHLootEntryStruct& Entry : ResolvedProfile.Entries)
+			TArray<FWHLootEntryStruct> AllEntries = ResolvedProfile.Entries;
+			AllEntries.Append(ResolvedProfile.PickOneEntries);
+
+			for (const FWHLootEntryStruct& Entry : AllEntries)
 			{
 				if (!ItemTable->FindRow<FWHItemDefinitionRowStruct>(
 					Entry.ItemId,
@@ -377,6 +402,25 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 			{
 				Items->FindOrAdd(Entry.ItemId) +=
 					Stream.RandRange(Entry.MinCount, Entry.MaxCount);
+			}
+		}
+
+		// 하나만 지급하는 후보는 비중대로 하나를 고릅니다. 비어 있으면 난수를 소비하지 않습니다.
+		if (!ResolvedProfile.PickOneEntries.IsEmpty())
+		{
+			float WeightRoll = Stream.FRand()
+				* GetPickOneTotalWeight(ResolvedProfile.PickOneEntries);
+
+			for (const FWHLootEntryStruct& Entry : ResolvedProfile.PickOneEntries)
+			{
+				WeightRoll -= Entry.DropChance;
+
+				if (WeightRoll < 0.0f || &Entry == &ResolvedProfile.PickOneEntries.Last())
+				{
+					Items->FindOrAdd(Entry.ItemId) +=
+						Stream.RandRange(Entry.MinCount, Entry.MaxCount);
+					break;
+				}
 			}
 		}
 
