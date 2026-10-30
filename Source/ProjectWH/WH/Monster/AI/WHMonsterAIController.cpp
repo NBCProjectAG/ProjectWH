@@ -17,6 +17,8 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "AITypes.h"
+#include "Engine/OverlapResult.h"
+#include "CollisionQueryParams.h"
 
 namespace WHMonsterBB
 {
@@ -92,6 +94,9 @@ void AWHMonsterAIController::OnPossess(APawn* InPawn)
 	GetWorldTimerManager().ClearTimer(TargetRefreshTimerHandle);
 	
 	UnreachableTargets.Empty();
+	SharedObservedTarget.Reset();
+	SharedObserver.Reset();
+	NextSharedSightRefreshTime = 0.0;
 	
 	// 이전 교전의 지원 상태 초기화
 	bSupportAlertHandled = false;
@@ -204,6 +209,9 @@ void AWHMonsterAIController::OnUnPossess()
 	GetWorldTimerManager().ClearTimer(TargetRefreshTimerHandle);
 	
 	UnreachableTargets.Empty();
+	SharedObservedTarget.Reset();
+	SharedObserver.Reset();
+	NextSharedSightRefreshTime = 0.0;
 	
 	// 이전 교전의 지원 상태 초기화
 	bSupportAlertHandled = false;
@@ -411,6 +419,8 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 		LastKnownTargetLocation = Archer ? Archer->GetShotAimLocation(CurrentTarget) : CurrentTarget->GetActorLocation();
 		bHasLastKnownTargetLocation = true;
 		
+		// 재발견했으면 이전 복귀 요청도 취소한다.
+		BB->SetValueAsBool(WHMonsterBB::ShouldReturnHome, false);
 		// 플레이어 추적이 우선이므로 이전 조사 요청 정리
 		bHasHeardLocation = false;
 		LastHeardLocation = FVector::ZeroVector;
@@ -439,6 +449,11 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 			continue;
 		}
 		
+		// 감지 이벤트가 갱신되기 전의 오래된 목록으로 멀어진 적의 현재 위치를 읽지 않는다.
+		const float SightLimit = FMath::Max(Monster->GetMonsterSightRadius(), Monster->GetMonsterLoseSightRadius());
+		if (FVector::DistSquared(Monster->GetActorLocation(), PlayerPawn->GetActorLocation()) > FMath::Square(SightLimit)
+			|| !LineOfSightTo(PlayerPawn)) continue;
+
 		// 접근 실패 후 보류 중인 플레이어는 건너뜀
 		if (ShouldSkipUnreachableTarget(PlayerPawn))
 		{
@@ -474,6 +489,8 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 		LastKnownTargetLocation = Archer ? Archer->GetShotAimLocation(SelectedTarget) : SelectedTarget->GetActorLocation();
 		bHasLastKnownTargetLocation = true;
 		
+		// 재발견했으면 이전 복귀 요청도 취소한다.
+		BB->SetValueAsBool(WHMonsterBB::ShouldReturnHome, false);
 		// 플레이어 추적이 우선이므로 이전 조사 요청 정리
 		bHasHeardLocation = false;
 		LastHeardLocation = FVector::ZeroVector;
@@ -488,6 +505,21 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 	}
 	else
 	{
+		FVector SharedLocation;
+		if (AActor* Observed = FindSharedObservedTarget(SharedLocation))
+		{
+			// 동료가 보는 위치로 합류하되, 벽 너머 대상을 바로 공격하지 않는다.
+			// 기존 지원 이동 대신 적 위치를 따라가므로 동료 뒤에서 뭉치지 않는다.
+			SupportStartTime = -1.0;
+			BB->ClearValue(WHMonsterBB::SupportActor);
+			BB->SetValueAsBool(WHMonsterBB::ShouldReturnHome, false);
+			BB->SetValueAsVector(WHMonsterBB::InvestigateLocation, SharedLocation);
+			BB->SetValueAsBool(WHMonsterBB::HasInvestigateLocation, true);
+			BB->ClearValue(WHMonsterBB::TargetActor);
+			LastKnownTarget.Reset();
+			bHasLastKnownTargetLocation = false;
+			return;
+		}
 		if (IsValid(CurrentTarget)
 			&& !IsValidCombatTarget(CurrentTarget))
 		{
@@ -551,6 +583,18 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 
 void AWHMonsterAIController::FinishInvestigation()
 {
+	FVector SharedLocation;
+	if (!IsValid(GetCombatTarget()) && FindSharedObservedTarget(SharedLocation))
+	{
+		// 조사 지점에 도착했어도 동료가 계속 보고 있으면 최신 위치를 따라간다.
+		if (auto* BB = GetBlackboardComponent())
+		{
+			BB->SetValueAsBool(WHMonsterBB::ShouldReturnHome, false);
+			BB->SetValueAsVector(WHMonsterBB::InvestigateLocation, SharedLocation);
+			BB->SetValueAsBool(WHMonsterBB::HasInvestigateLocation, true);
+		}
+		return;
+	}
 	// 조사에 사용한 소음 기억 정리
 	bHasHeardLocation = false;
 	LastHeardLocation = FVector::ZeroVector;
@@ -1123,4 +1167,66 @@ bool AWHMonsterAIController::IsValidCombatTarget(
 	return IsValid(Player)
 		&& Player->IsPlayerControlled()
 		&& !Player->IsDead();
+}
+
+bool AWHMonsterAIController::IsSharedSightMember(const AWHMonsterCharacterBase* Monster)
+{
+    if (!Monster || Monster->IsDead()) return false;
+    for (const UClass* Class = Monster->GetClass(); Class; Class = Class->GetSuperClass())
+    {
+        const FName Name = Class->GetFName();
+        if (Name == TEXT("BP_WHGoblin_C") || Name == TEXT("BP_WHGoblin_Shaman_C")) return true;
+    }
+    return false;
+}
+
+AActor* AWHMonsterAIController::FindSharedObservedTarget(FVector& OutLocation)
+{
+    const auto* Monster = Cast<AWHMonsterCharacterBase>(GetPawn());
+    UWorld* World = GetWorld();
+    if (!HasAuthority() || !World || !IsSharedSightMember(Monster)) return nullptr;
+    // 기존 몬스터 BP의 청각 범위를 동료 정보가 전달되는 범위로 사용한다.
+    const float Radius = FMath::Max(0.f, Monster->GetMonsterHearingRange());
+    const double Now = World->GetTimeSeconds();
+    if (Now >= NextSharedSightRefreshTime)
+    {
+        NextSharedSightRefreshTime = Now + .25;
+        SharedObservedTarget.Reset();
+        SharedObserver.Reset();
+        TArray<FOverlapResult> Nearby;
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(GoblinSharedSight), false, Monster);
+        World->OverlapMultiByObjectType(Nearby, Monster->GetActorLocation(), FQuat::Identity,
+            FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(Radius), Params);
+        TSet<AActor*> Checked;
+        double BestDistance = TNumericLimits<double>::Max();
+        for (const FOverlapResult& Hit : Nearby)
+        {
+            auto* Ally = Cast<AWHMonsterCharacterBase>(Hit.GetActor());
+            if (!Ally || Checked.Contains(Ally) || !IsSharedSightMember(Ally)) continue;
+            Checked.Add(Ally);
+            if (FVector::DistSquared(Monster->GetActorLocation(), Ally->GetActorLocation()) > FMath::Square(Radius)) continue;
+            auto* AI = Cast<AWHMonsterAIController>(Ally->GetController());
+            if (!AI || !AI->MonsterPerception) continue;
+            TArray<AActor*> Seen;
+            // Blackboard 타깃을 공유하면 공유받은 정보가 서로 순환한다.
+            // 반드시 현재 직접 감지 중이며 실제 시선이 닿는 대상만 사용한다.
+            AI->MonsterPerception->GetCurrentlyPerceivedActors(UAISense_Sight::StaticClass(), Seen);
+            for (AActor* Candidate : Seen)
+            {
+                if (!IsValidCombatTarget(Candidate) || ShouldSkipUnreachableTarget(Candidate) || !AI->LineOfSightTo(Candidate)) continue;
+                const float SightLimit = FMath::Max(Ally->GetMonsterSightRadius(), Ally->GetMonsterLoseSightRadius());
+                if (FVector::DistSquared(Ally->GetActorLocation(), Candidate->GetActorLocation()) > FMath::Square(SightLimit)) continue;
+                const double Distance = FVector::DistSquared(Monster->GetActorLocation(), Candidate->GetActorLocation());
+                if (Distance >= BestDistance) continue;
+                BestDistance = Distance;
+                SharedObservedTarget = Candidate;
+                SharedObserver = Ally;
+                SharedObservedLocation = Candidate->GetActorLocation();
+            }
+        }
+    }
+    if (!IsValidCombatTarget(SharedObservedTarget.Get()) || ShouldSkipUnreachableTarget(SharedObservedTarget.Get()) || !IsSharedSightMember(SharedObserver.Get())
+        || FVector::DistSquared(Monster->GetActorLocation(), SharedObserver->GetActorLocation()) > FMath::Square(Radius)) return nullptr;
+    OutLocation = SharedObservedLocation;
+    return SharedObservedTarget.Get();
 }

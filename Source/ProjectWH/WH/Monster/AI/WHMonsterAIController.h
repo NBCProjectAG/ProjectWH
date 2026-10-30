@@ -1,4 +1,4 @@
-
+﻿
 
 
 #pragma once
@@ -28,6 +28,9 @@ class PROJECTWH_API AWHMonsterAIController : public AAIController
 
 public:
 	AWHMonsterAIController();
+
+	// 일반 고블린 계열과 별도 상속인 샤먼만 공유한다. 챔피언은 제외한다.
+	static bool IsSharedSightMember(const AWHMonsterCharacterBase* Monster);
 	
 	// 조사 완료 시 기억한 소음 위치 정리
 	void FinishInvestigation();
@@ -94,6 +97,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Monster|AI")
 	TObjectPtr<UBehaviorTree> MonsterBehaviorTree;
 	
+	// 주변 고블린이 직접 보고 있는 플레이어의 위치만 전달받는다.
+	// 전달받은 정보는 재전파하지 않고, 직접 발견 전에는 조사 위치로만 사용한다.
+	AActor* FindSharedObservedTarget(FVector& OutLocation);
+	double NextSharedSightRefreshTime = 0.0;
+	TWeakObjectPtr<AActor> SharedObservedTarget;
+	TWeakObjectPtr<AWHMonsterCharacterBase> SharedObserver;
+	FVector SharedObservedLocation = FVector::ZeroVector;
+
 	// 현재 보이는 플레이어 중 타깃 선택
 	void RefreshVisibleTarget();
 	

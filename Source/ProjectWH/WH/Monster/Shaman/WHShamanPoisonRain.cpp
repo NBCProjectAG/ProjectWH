@@ -14,6 +14,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "Materials/MaterialInterface.h"
@@ -72,22 +74,86 @@ AWHShamanPoisonRain::AWHShamanPoisonRain()
     ShockwaveEffect = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/WH/Monster/VFX/Shaman/NS_ShamanRainShockwave.NS_ShamanRainShockwave")));
 }
 
+void AWHShamanPoisonRain::GatherVisualAssets(TArray<FSoftObjectPath>& Paths) const
+{
+    for (const FSoftObjectPath& Path : { OrbEffect.ToSoftObjectPath(), ImpactEffect.ToSoftObjectPath(),
+        ShockwaveEffect.ToSoftObjectPath(), CloudEffect.ToSoftObjectPath(), CircleMaterial.ToSoftObjectPath() })
+        if (Path.IsValid()) Paths.AddUnique(Path);
+}
+
+void AWHShamanPoisonRain::PrepareVisualAssets() const
+{
+    // 에디터는 파일을 읽은 뒤에도 첫 재생 때 Niagara를 컴파일할 수 있다.
+    // 시전 전에 비동기 컴파일/렌더 상태 준비를 요청하고 완료를 강제로 기다리지는 않는다.
+    for (UNiagaraSystem* System : { OrbEffect.Get(), ImpactEffect.Get(), ShockwaveEffect.Get(), CloudEffect.Get() })
+    {
+        if (!System) continue;
+        System->EnsureFullyLoaded();
+#if WITH_EDITORONLY_DATA
+        if (System->NeedsRequestCompile() && !System->HasOutstandingCompilationRequests())
+            System->RequestCompile(false);
+#endif
+        System->PrecachePSOs();
+    }
+}
+
+bool AWHShamanPoisonRain::AreVisualAssetsReady() const
+{
+    bool bReady = CircleMaterial.IsNull() || CircleMaterial.IsValid();
+    for (const TSoftObjectPtr<UNiagaraSystem>& Effect : { OrbEffect, ImpactEffect, ShockwaveEffect, CloudEffect })
+    {
+        if (Effect.IsNull()) continue;
+        UNiagaraSystem* System = Effect.Get();
+        if (!System) { bReady = false; continue; }
+#if WITH_EDITORONLY_DATA
+        // 활성 컴포넌트가 아직 없어도 완료된 컴파일 결과를 반영해야 준비 상태가 풀린다.
+        // QueryCompileComplete(false)를 사용하므로 컴파일 종료까지 기다리며 멈추지 않는다.
+        // 첫 이펙트가 미완료여도 나머지 이펙트의 완료 처리까지 모두 진행한다.
+        if (!System->PollForCompilationComplete()) bReady = false;
+        if (System->NeedsRequestCompile() || System->HasOutstandingCompilationRequests(true)) bReady = false;
+#endif
+        // 개별 렌더러가 실행 불가여도 게임플레이를 막지 않는다. 컴파일 완료만 확인한다.
+    }
+    return bReady;
+}
+
 void AWHShamanPoisonRain::BeginPlay()
 {
     Super::BeginPlay();
     CreatedAt = GetWorld()->GetTimeSeconds();
-    if (GetNetMode() != NM_DedicatedServer)
-    {
-        Warning->SetDecalMaterial(CircleMaterial.LoadSynchronous());
-        Warning->DecalSize = FVector(150.f, Settings.Radius, Settings.Radius);
-        Orb->SetAsset(OrbEffect.LoadSynchronous());
-        Orb->SetRelativeScale3D(FVector(5.f));
+    if (GetNetMode() == NM_DedicatedServer) return;
+    Warning->SetVisibility(false);
+    TArray<FSoftObjectPath> Paths;
+    GatherVisualAssets(Paths);
+    // 일반 시전에서는 샤먼이 미리 읽어 둔다. 단독 생성/늦은 접속만 비동기로 보충한다.
+    const bool bAlreadyLoaded = Paths.ContainsByPredicate([](const FSoftObjectPath& Path) { return !Path.ResolveObject(); }) == false;
+    if (bAlreadyLoaded) InitializeVisuals();
+    // 시전자 사망 후에도 남아 있는 독구름/착탄 에셋의 참조는 이 액터가 유지한다.
+    VisualLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths,
+        FStreamableDelegate::CreateUObject(this, &ThisClass::InitializeVisuals));
+}
+
+void AWHShamanPoisonRain::InitializeVisuals()
+{
+    if (IsActorBeingDestroyed() || bVisualsReady) return;
+    Warning->SetDecalMaterial(CircleMaterial.Get());
+    Warning->DecalSize = FVector(150.f, Settings.Radius, Settings.Radius);
+    Orb->SetAsset(OrbEffect.Get());
+    Orb->SetRelativeScale3D(FVector(5.f));
+    // 로딩 도중 이미 낙하했다면 구슬을 다시 꼭대기로 올리지 않는다.
+    if (Phase == EWHShamanRainPhaseType::Warning)
         Orb->SetRelativeLocation(FVector(0.f, 0.f, Settings.DropHeight));
-        Cloud->SetAsset(CloudEffect.LoadSynchronous());
-        Cloud->OnSystemFinished.AddDynamic(this, &ThisClass::OnCloudFinished);
-        Cloud->SetRelativeScale3D(FVector(Settings.Radius / 100.f, Settings.Radius / 100.f, 1.5f));
-    }
+    Cloud->SetAsset(CloudEffect.Get());
+    Cloud->OnSystemFinished.AddUniqueDynamic(this, &ThisClass::OnCloudFinished);
+    Cloud->SetRelativeScale3D(FVector(Settings.Radius / 100.f, Settings.Radius / 100.f, 1.5f));
+    bVisualsReady = true;
     OnRep_Phase();
+}
+
+void AWHShamanPoisonRain::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (VisualLoadHandle) { VisualLoadHandle->CancelHandle(); VisualLoadHandle.Reset(); }
+    Super::EndPlay(Reason);
 }
 
 void AWHShamanPoisonRain::ReleaseOrb()
@@ -133,7 +199,7 @@ void AWHShamanPoisonRain::UpdateCloudOpacity()
 
 void AWHShamanPoisonRain::OnRep_Phase()
 {
-    if (GetNetMode() == NM_DedicatedServer) return;
+    if (GetNetMode() == NM_DedicatedServer || !bVisualsReady) return;
     Warning->SetVisibility(Phase != EWHShamanRainPhaseType::Cloud);
     if (Phase == EWHShamanRainPhaseType::Cloud)
     {
@@ -143,9 +209,9 @@ void AWHShamanPoisonRain::OnRep_Phase()
         // 늦게 접속한 클라이언트에서 지나간 폭발을 다시 보여주지 않는다.
         if (ServerTime(GetWorld()) - PhaseStartedAt < .5)
         {
-            UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactEffect.LoadSynchronous(), GetActorLocation(), FRotator::ZeroRotator, FVector(Settings.Radius / 200.f));
+            UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactEffect.Get(), GetActorLocation(), FRotator::ZeroRotator, FVector(Settings.Radius / 200.f));
             // 바닥을 따라 퍼지는 링은 폭발 연기와 분리하여 납작하게 재생한다.
-            if (auto* Shockwave = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ShockwaveEffect.LoadSynchronous(), GetActorLocation() + FVector(0.f, 0.f, 8.f), FRotator::ZeroRotator,
+            if (auto* Shockwave = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ShockwaveEffect.Get(), GetActorLocation() + FVector(0.f, 0.f, 8.f), FRotator::ZeroRotator,
                 FVector(Settings.Radius / 200.f, Settings.Radius / 200.f, .25f), true, false))
             {
                 // 팩의 불꽃/광원은 제외하고 바닥 링과 후광만 사용한다.
@@ -259,7 +325,16 @@ UAnimInstance* UWHShamanPoisonRainComponent::GetAnim() const
 void UWHShamanPoisonRainComponent::BeginPlay()
 {
     Super::BeginPlay();
-    LoadedMontage = CastMontage.LoadSynchronous();
+    // 첫 시전/착탄 프레임에 파일을 읽지 않도록 등장할 때 준비한다.
+    TArray<FSoftObjectPath> Paths;
+    if (!CastMontage.IsNull()) Paths.AddUnique(CastMontage.ToSoftObjectPath());
+    if (GetNetMode() != NM_DedicatedServer)
+    {
+        Paths.AddUnique(FSoftObjectPath(CirclePath));
+        if (RainClass) RainClass.GetDefaultObject()->GatherVisualAssets(Paths);
+    }
+    PreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths,
+        FStreamableDelegate::CreateUObject(this, &ThisClass::OnAssetsLoaded));
     NextCastAt = GetWorld()->GetTimeSeconds() + InitialDelay;
     if (auto* Monster = Cast<ACharacter>(GetOwner()))
     {
@@ -267,6 +342,18 @@ void UWHShamanPoisonRainComponent::BeginPlay()
         Monster->GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
         AddTickPrerequisiteComponent(Monster->GetMesh());
     }
+    OnRep_Phase();
+}
+
+void UWHShamanPoisonRainComponent::OnAssetsLoaded()
+{
+    LoadedMontage = CastMontage.Get();
+    LoadedCircleMaterial = Cast<UMaterialInterface>(FSoftObjectPath(CirclePath).ResolveObject());
+    if (GetNetMode() != NM_DedicatedServer && RainClass)
+        RainClass.GetDefaultObject()->PrepareVisualAssets();
+    bAssetsReady = LoadedMontage != nullptr;
+    bVisualPreparationFinished = GetNetMode() == NM_DedicatedServer || !RainClass;
+    // 복제된 단계가 먼저 도착했어도 로딩 완료 후 현재 단계로 이어간다.
     OnRep_Phase();
 }
 
@@ -279,6 +366,8 @@ bool UWHShamanPoisonRainComponent::IsBlocked() const
 
 bool UWHShamanPoisonRainComponent::StartPoisonRain(AActor* Target)
 {
+    // 준비 전에는 AI를 멈추거나 쿨타임을 소모하지 않고 다음 검사에서 다시 시도한다.
+    if (!bAssetsReady) return false;
     auto* Monster = Cast<AWHMonsterCharacterBase>(GetOwner());
     auto* Anim = GetAnim();
     auto* AI = Monster ? Cast<AAIController>(Monster->GetController()) : nullptr;
@@ -335,7 +424,7 @@ void UWHShamanPoisonRainComponent::SetPhase(EWHShamanCastPhaseType NewPhase)
 void UWHShamanPoisonRainComponent::OnRep_Phase()
 {
     auto* Anim = GetAnim();
-    if (!LoadedMontage) LoadedMontage = CastMontage.LoadSynchronous();
+    if (!bAssetsReady) return;
     if (!Anim || !LoadedMontage) return;
     if (Phase == EWHShamanCastPhaseType::Idle)
     {
@@ -348,7 +437,7 @@ void UWHShamanPoisonRainComponent::OnRep_Phase()
     if (!CasterCircle && GetNetMode() != NM_DedicatedServer)
     {
         CasterCircle = NewObject<UDecalComponent>(GetOwner());
-        CasterCircle->SetDecalMaterial(TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(CirclePath)).LoadSynchronous());
+        CasterCircle->SetDecalMaterial(LoadedCircleMaterial);
         CasterCircle->DecalSize = FVector(120.f, 140.f, 140.f);
         CasterCircle->RegisterComponent();
         CasterCircle->SetWorldLocation(Feet(GetOwner()) + FVector(0.f,0.f,3.f));
@@ -411,6 +500,10 @@ UBrainComponent* UWHShamanPoisonRainComponent::CancelForStagger()
 void UWHShamanPoisonRainComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+    // 시각 효과 컴파일은 미리 진행하되, 렌더러 준비 여부로 공격 자체를 막지는 않는다.
+    // 피해/시전 가능 여부와 화면 준비를 분리해 누락된 VFX가 AI를 멈추지 않도록 한다.
+    if (bAssetsReady && !bVisualPreparationFinished && RainClass)
+        bVisualPreparationFinished = RainClass.GetDefaultObject()->AreVisualAssetsReady();
     if (!GetOwner()->HasAuthority()) return;
     const double Now = GetWorld()->GetTimeSeconds();
     if (IsCasting())
@@ -435,6 +528,7 @@ void UWHShamanPoisonRainComponent::TickComponent(float DeltaTime, ELevelTick Tic
 
 void UWHShamanPoisonRainComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (PreloadHandle) { PreloadHandle->CancelHandle(); PreloadHandle.Reset(); }
     if (GetOwner()->HasAuthority() && IsCasting())
     {
         PausedBrain.Reset();

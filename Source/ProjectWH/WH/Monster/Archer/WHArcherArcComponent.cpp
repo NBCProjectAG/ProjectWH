@@ -1,5 +1,6 @@
 ﻿#include "WHArcherArcComponent.h"
 #include "AIController.h"
+#include "WH/Monster/AI/WHMonsterAIController.h"
 #include "EngineUtils.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISense_Sight.h"
@@ -224,7 +225,14 @@ void UWHArcherArcComponent::TickComponent(float Dt,ELevelTick Type,FActorCompone
     auto* M=Cast<AWHMonsterCharacterBase>(GetOwner());if (!M || !M->HasAuthority()) return;
     auto* AI=Cast<AAIController>(M->GetController());auto* BB=AI ? AI->GetBlackboardComponent() : nullptr;
     auto* Target=BB ? Cast<AActor>(BB->GetValueAsObject(TEXT("TargetActor"))) : nullptr;
-    if (IsValid(Target) && AI->LineOfSightTo(Target)) RememberVisibleTarget(Target);
+    if (IsValid(Target) && AI->GetPerceptionComponent())
+    {
+        TArray<AActor*> Seen;
+        AI->GetPerceptionComponent()->GetCurrentlyPerceivedActors(UAISense_Sight::StaticClass(),Seen);
+        const float SightLimit=FMath::Max(M->GetMonsterSightRadius(),M->GetMonsterLoseSightRadius());
+        if (Seen.Contains(Target) && FVector::DistSquared(M->GetActorLocation(),Target->GetActorLocation())<=FMath::Square(SightLimit)
+            && AI->LineOfSightTo(Target)) RememberVisibleTarget(Target);
+    }
     if (bArcActive)
     {
         auto* Anim=M->GetMesh()->GetAnimInstance();
@@ -292,9 +300,7 @@ AActor* UWHArcherArcComponent::FindSharedSightTarget()
             auto* Other=*It;
             if (Other==GetOwner() || Other->IsDead() || FVector::DistSquared(Other->GetActorLocation(),GetOwner()->GetActorLocation())>FMath::Square(SharedSightRadius)) continue;
             // 고블린 계열끼리만 공유. 보스와 다른 몬스터가 가진 타깃은 전달하지 않는다.
-            bool bGoblin=false;
-            for (UClass* C=Other->GetClass();C;C=C->GetSuperClass()) if (C->GetFName()==TEXT("BP_WHGoblin_C")) { bGoblin=true;break; }
-            if (!bGoblin) continue;
+            if (!AWHMonsterAIController::IsSharedSightMember(Other)) continue;
             auto* AI=Cast<AAIController>(Other->GetController());auto* Sense=AI ? AI->GetPerceptionComponent() : nullptr;
             if (!Sense) continue;
             TArray<AActor*> Seen;Sense->GetCurrentlyPerceivedActors(UAISense_Sight::StaticClass(),Seen);
@@ -302,6 +308,8 @@ AActor* UWHArcherArcComponent::FindSharedSightTarget()
             {
                 auto* Pawn=Cast<APawn>(Candidate);
                 if (!Pawn || !Pawn->IsPlayerControlled() || !AI->LineOfSightTo(Pawn)) continue;
+                const float SightLimit=FMath::Max(Other->GetMonsterSightRadius(),Other->GetMonsterLoseSightRadius());
+                if (FVector::DistSquared(Other->GetActorLocation(),Pawn->GetActorLocation())>FMath::Square(SightLimit)) continue;
                 auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn);
                 if (ASC && ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) continue;
                 const double D=FVector::DistSquared(GetOwner()->GetActorLocation(),Pawn->GetActorLocation());
@@ -313,7 +321,16 @@ AActor* UWHArcherArcComponent::FindSharedSightTarget()
     if (!SharedTarget.IsValid() || Now-SharedTime>FMath::Max(0.f,SharedSightMemory)) return nullptr;
     // 본인이 이미 보는 상대가 있으면 개인 시야를 우선한다.
     auto* Pawn=Cast<APawn>(GetOwner());auto* AI=Pawn ? Cast<AAIController>(Pawn->GetController()) : nullptr;
-    if (AI && AI->LineOfSightTo(SharedTarget.Get())) RememberVisibleTarget(SharedTarget.Get());
+    TArray<AActor*> DirectlySeen;
+    if (AI && AI->GetPerceptionComponent())
+        AI->GetPerceptionComponent()->GetCurrentlyPerceivedActors(UAISense_Sight::StaticClass(),DirectlySeen);
+    const auto* Monster=Cast<AWHMonsterCharacterBase>(GetOwner());
+    const float SightLimit=Monster ? FMath::Max(Monster->GetMonsterSightRadius(),Monster->GetMonsterLoseSightRadius()) : 0.f;
+    // 시선 검사만으로는 거리 밖·시야각 밖도 보이는 것으로 취급된다.
+    // 공유 기억 중 직접 재발견하지 않았다면 마지막 전달 좌표만 사용한다.
+    if (AI && DirectlySeen.Contains(SharedTarget.Get())
+        && FVector::DistSquared(GetOwner()->GetActorLocation(),SharedTarget->GetActorLocation())<=FMath::Square(SightLimit)
+        && AI->LineOfSightTo(SharedTarget.Get())) RememberVisibleTarget(SharedTarget.Get());
     else bSharedOnly=true;
     return SharedTarget.Get();
 }
