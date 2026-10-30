@@ -10,6 +10,10 @@
 #include "Navigation/PathFollowingComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
+#include "Engine/OverlapResult.h"
+#include "Components/CapsuleComponent.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
 #include "WH/Monster/AI/WHMonsterAIController.h"
@@ -153,6 +157,40 @@ void UWHBTTask_ApproachTarget::TickTask(
     // 정해진 시간 동안 움직이지 못하면 추격 포기
     if (BlockedTime >= WaitTime)
     {
+        // 동료에게 밀려 잠시 멈춘 것과 지형상 접근 불가능한 것을 구분한다.
+        // 주변에 동료가 있다는 이유만으로 무한 추격하지 않도록 완전한 경로도 확인한다.
+        const float Radius = Monster->GetCapsuleComponent()->GetScaledCapsuleRadius();
+        const FVector Forward = (Target->GetActorLocation() - CurrentLocation).GetSafeNormal2D();
+        TArray<FOverlapResult> Nearby;
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(GoblinCrowdBlock), false, Monster);
+        Monster->GetWorld()->OverlapMultiByObjectType(Nearby, CurrentLocation, FQuat::Identity,
+            FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(Radius + 120.f), Params);
+        bool bAllyInFront = false;
+        for (const FOverlapResult& Hit : Nearby)
+        {
+            const auto* Ally = Cast<AWHMonsterCharacterBase>(Hit.GetActor());
+            if (!Ally || Ally->IsDead()) continue;
+            const FVector Offset = Ally->GetActorLocation() - CurrentLocation;
+            const float Along = FVector::DotProduct(Offset, Forward);
+            const float Side = (Offset - Forward * Along).Size2D();
+            const float ContactWidth = Radius + Ally->GetCapsuleComponent()->GetScaledCapsuleRadius() + 25.f;
+            if (Along >= 0.f && Along <= ContactWidth + 50.f && Side <= ContactWidth)
+                bAllyInFront = true;
+        }
+        if (bAllyInFront)
+        {
+            const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(
+                Monster, CurrentLocation, Target->GetActorLocation(), Monster);
+            if (Path && Path->IsValid() && !Path->IsPartial())
+            {
+                BlockedTime = 0.f;
+                LastProgressLocation = CurrentLocation;
+                RequestApproach(OwnerComp);
+                UE_LOG(LogTemp, Log, TEXT("[MonsterAI] %s crowd blocked; keep chasing %s"),
+                    *GetNameSafe(Monster), *GetNameSafe(Target));
+                return;
+            }
+        }
         AI->StopMovement();
         Monster->GetCharacterMovement()->StopMovementImmediately();
 

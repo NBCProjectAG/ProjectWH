@@ -1,4 +1,4 @@
-#include "Misc/AutomationTest.h"
+﻿#include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "WHShamanPoisonRain.h"
 #include "WHGoblinCloudBuffComponent.h"
@@ -8,6 +8,7 @@
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
+#include "NiagaraSystem.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -16,6 +17,29 @@
 #include "GameFramework/PlayerState.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/UnrealType.h"
+
+// BP에서 이펙트를 교체했을 때도 원본 경로가 아닌 교체한 경로를 미리 읽는지 확인한다.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWHShamanRainPreloadPathsTest, "ProjectWH.Monster.Shaman.PreloadPaths",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWHShamanRainPreloadPathsTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    auto* Rain = World->SpawnActor<AWHShamanPoisonRain>();
+    if (!TestNotNull(TEXT("검사 액터 생성"), Rain)) return false;
+    const FSoftObjectPath Override(TEXT("/Game/Test/CustomRain.CustomRain"));
+    Rain->ImpactEffect = TSoftObjectPtr<UNiagaraSystem>(Override);
+    Rain->ShockwaveEffect = Rain->ImpactEffect;
+    Rain->CloudEffect.Reset();
+    TArray<FSoftObjectPath> Paths;
+    Rain->GatherVisualAssets(Paths);
+    Rain->GatherVisualAssets(Paths);
+    TestTrue(TEXT("교체한 착탄 이펙트를 준비"), Paths.Contains(Override));
+    TestEqual(TEXT("중복 경로와 비어 있는 경로 제외"), Paths.Num(), 3);
+    TestFalse(TEXT("빈 경로는 로딩하지 않음"), Paths.Contains(FSoftObjectPath()));
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWHShamanRainGameplayTest, "ProjectWH.Monster.Shaman.PoisonRain",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

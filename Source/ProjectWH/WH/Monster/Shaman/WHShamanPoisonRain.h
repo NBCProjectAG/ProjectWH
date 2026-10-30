@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -6,6 +6,7 @@
 #include "Animation/AnimInstance.h"
 #include "WHShamanPoisonRain.generated.h"
 
+struct FStreamableHandle;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UDecalComponent;
@@ -48,14 +49,23 @@ public:
     UPROPERTY(EditDefaultsOnly, Category="Shaman|VFX") TSoftObjectPtr<UNiagaraSystem> CloudEffect;
     UPROPERTY(EditDefaultsOnly, Category="Shaman|VFX") TSoftObjectPtr<UMaterialInterface> CircleMaterial;
     // 서버에서 한 번만 낙하 시작. 이후 중복 노티파이는 무시한다.
+    // BP에서 바꾼 이펙트까지 미리 읽을 수 있도록 실제 사용 경로를 모은다.
+    void GatherVisualAssets(TArray<FSoftObjectPath>& Paths) const;
+    void PrepareVisualAssets() const;
+    bool AreVisualAssetsReady() const;
     void ReleaseOrb();
     bool HasReleased() const { return Phase != EWHShamanRainPhaseType::Warning; }
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 protected:
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
     friend class FWHShamanRainGameplayTest;
+    void InitializeVisuals();
+    // 늦게 접속한 클라이언트도 동기 로딩 없이 현재 단계부터 표시한다.
+    TSharedPtr<FStreamableHandle> VisualLoadHandle;
+    bool bVisualsReady = false;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Scene;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UNiagaraComponent> Orb;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UNiagaraComponent> Cloud;
@@ -109,6 +119,12 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 private:
     friend class FWHMonsterCombatInterruptionTest;
+    void OnAssetsLoaded();
+    // 샤먼이 살아 있는 동안 핸들을 유지해 다음 시전 때 다시 읽지 않는다.
+    TSharedPtr<FStreamableHandle> PreloadHandle;
+    bool bAssetsReady = false;
+    bool bVisualPreparationFinished = false;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> LoadedCircleMaterial;
     UPROPERTY(ReplicatedUsing=OnRep_Phase) EWHShamanCastPhaseType Phase = EWHShamanCastPhaseType::Idle;
     UPROPERTY(Transient) TObjectPtr<UAnimMontage> LoadedMontage;
     UPROPERTY(Transient) TObjectPtr<UDecalComponent> CasterCircle;
