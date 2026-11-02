@@ -156,6 +156,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Loot")
 	bool bUseRunSeed = false;
 
+	/** 인벤토리 봉인 중이면 장비·소모품은 주지 않는다 (유물과 골드만) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Loot")
+	bool bInventorySealed = true;
+
 	/** 유물은 보관함에 바로 넣지 않고 이 오브로 떨군다 (주인만 F로 주울 수 있음) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Loot")
 	TSubclassOf<AWHRelicOrb> RelicOrbClass;

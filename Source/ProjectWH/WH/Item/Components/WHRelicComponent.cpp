@@ -134,6 +134,19 @@ TArray<FWHRelicEntry> UWHRelicComponent::GetStoredRelics() const
 	return StoredRelics;
 }
 
+int32 UWHRelicComponent::GetFreeStorageCount() const
+{
+	int32 StoredCount = 0;
+	for (const FWHRelicEntry& Entry : Relics)
+	{
+		if (!IsEntryEquipped(Entry))
+		{
+			++StoredCount;
+		}
+	}
+	return FMath::Max(0, MaxStoredRelicCount - StoredCount);
+}
+
 bool UWHRelicComponent::GetRelicInEquipSlot(
 	int32 EquipSlotIndex,
 	FWHRelicEntry& OutEntry) const
@@ -399,6 +412,13 @@ void UWHRelicComponent::ServerUnequipRelic_Implementation(
 		return;
 	}
 
+	// 보관함(30칸)이 가득 차면 해제할 곳이 없다
+	if (GetFreeStorageCount() <= 0)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHRelicEquip] Storage full; unequip refused. Instance=%s"), *InstanceId.ToString());
+		return;
+	}
+
 	// 유물 자체와 남은 횟수는 유지합니다.
 	Relics[RelicIndex].EquippedSlotIndex = INDEX_NONE;
 
@@ -448,7 +468,8 @@ int32 UWHRelicComponent::AddRelic(
 		return 0;
 	}
 
-	const int32 AddCount = Count;
+	// 보관함(30칸)에 남은 만큼만 넣는다
+	const int32 AddCount = FMath::Min(Count, GetFreeStorageCount());
 
 	for (int32 Index = 0; Index < AddCount; ++Index)
 	{
@@ -487,7 +508,8 @@ bool UWHRelicComponent::AddRelicWithState(
 		|| InEntry.DefinitionId.IsNone()
 		|| InEntry.RemainingActivations < INDEX_NONE
 		|| InEntry.RemainingActivations == 0
-		|| !IsRelicDefinition(InEntry.DefinitionId))
+		|| !IsRelicDefinition(InEntry.DefinitionId)
+		|| GetFreeStorageCount() <= 0)
 	{
 		return false;
 	}

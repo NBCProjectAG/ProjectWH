@@ -8,6 +8,11 @@
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
 #include "WH/UI/Core/WHUIManagerSubsystem.h"
+#include "EnhancedInputComponent.h"
+#include "GridInventoryUIComponent.h"
+#include "InputAction.h"
+#include "UObject/ConstructorHelpers.h"
+#include "WH/Item/UI/RelicUI/WHRelicStorageWidget.h"
 #include "WH/Record/WHRecordSubsystem.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Core/Session/WHSessionTypes.h"
@@ -17,6 +22,24 @@
 AWHPlayerController::AWHPlayerController()
 {
 	bShowMouseCursor = false;
+
+	static ConstructorHelpers::FObjectFinder<UInputAction> InventoryAction(TEXT("/Game/WH/Input/Action/IA_Inventory.IA_Inventory"));
+	RelicStorageAction = InventoryAction.Object;
+}
+
+void AWHPlayerController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+
+	if (UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(InputComponent); Input && RelicStorageAction)
+	{
+		Input->BindAction(RelicStorageAction, ETriggerEvent::Started, this, &ThisClass::ToggleRelicStorage);
+	}
+}
+
+void AWHPlayerController::ToggleRelicStorage()
+{
+	UWHRelicStorageWidget::Toggle(this);
 }
 
 void AWHPlayerController::BeginPlay()
@@ -25,6 +48,13 @@ void AWHPlayerController::BeginPlay()
 
 	if (IsLocalController())
 	{
+		// 기존 인벤토리·장비 창(I·U) 봉인: 화면과 입력을 걷어 낸다. I는 유물 보관함이 쓴다
+		if (UGridInventoryUIComponent* InventoryUI = FindComponentByClass<UGridInventoryUIComponent>())
+		{
+			InventoryUI->SetSuspended(true);
+			InventoryUI->ShutdownUI();
+		}
+
 		FInputModeGameOnly InputMode;
 		SetInputMode(InputMode);
 

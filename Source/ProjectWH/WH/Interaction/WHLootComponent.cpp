@@ -518,6 +518,12 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 
 			UE_LOG(LogTemp, Log, TEXT("[WHLootRelic] Dropped orbs Item=%s Remaining=%d"), *ItemId.ToString(), RemainingCount);
 		}
+		else if (bInventorySealed)
+		{
+			// 인벤토리 봉인 중: 장비·소모품은 주지 않고 버린다
+			UE_LOG(LogTemp, Log, TEXT("[WHLoot] Inventory sealed; skipped Item=%s Count=%d"), *ItemId.ToString(), RemainingCount);
+			RemainingCount = 0;
+		}
 		else if (ItemRow->EquipmentType == EGridEquipmentSlot::None)
 			{
 			// 소비 아이템 등은 기존 방식으로 지급합니다.

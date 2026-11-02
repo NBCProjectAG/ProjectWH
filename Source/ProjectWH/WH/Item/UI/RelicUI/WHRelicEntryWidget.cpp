@@ -8,9 +8,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
-#include "GridInventoryUIComponent.h"
 #include "WH/Item/Components/WHItemUseComponent.h"
-#include "WH/Item/UI/WHInventoryScreenWidget.h"
 
 
 #include "GridInventoryComponent.h"
@@ -397,28 +395,8 @@ void UWHRelicEntryWidget::NativeOnDragCancelled(
 		return;
 	}
 
-	UGridInventoryUIComponent* InventoryUI = PlayerController->FindComponentByClass<UGridInventoryUIComponent>();
-
-	UWHInventoryScreenWidget* Screen = InventoryUI	? Cast<UWHInventoryScreenWidget>(InventoryUI->Screen.Get())	: nullptr;
-
-	if (!IsValid(Screen)	|| !InventoryUI->IsInputActive())
-	{
-		return;
-	}
-
-	UGridInventoryComponent* OwnedInventory =	PlayerState->FindComponentByClass<UGridInventoryComponent>();
-
-	if (!IsValid(OwnedInventory) || Screen->Inventory.Get() != OwnedInventory)
-	{
-		return;
-	}
-
-	// 창 내부나 창이 닫힌 상태에서는 버리지 않습니다.
-	if (!Screen->ShouldDropAtLocation(	InDragDropEvent.GetScreenSpacePosition()))
-	{
-		return;
-	}
-
+	// 유물 보관함 창(UWHRelicStorageWidget)은 창 안에 놓인 드롭을 모두 받으므로,
+	// 여기까지 왔다면 창 밖에 놓은 것이다 → 바닥에 버린다.
 	UWHItemUseComponent* ItemUse =	PlayerController->FindComponentByClass<UWHItemUseComponent>();
 
 	if (!IsValid(ItemUse))

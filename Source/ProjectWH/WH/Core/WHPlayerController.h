@@ -147,6 +147,13 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void SetupInputComponent() override;
+
+	/** 유물 보관함 창 여닫기 (기본 IA_Inventory = I) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Input")
+	TObjectPtr<class UInputAction> RelicStorageAction;
+
+	void ToggleRelicStorage();
 
 private:
 	void PlayCutscene(EWHBonfireCutsceneType Type, ULevelSequence* Sequence, const FTransform& Origin);
