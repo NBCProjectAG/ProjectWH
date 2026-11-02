@@ -72,6 +72,7 @@ struct PROJECTWH_API FWHRoomMessageStruct
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomStateChanged, UWHRoomComponent* /*Room*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomInitialized, UWHRoomComponent* /*Room*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomCombatStarted, UWHRoomComponent* /*Room*/);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FWHOnRoomSpawnerGroupSelected, UWHRoomComponent* /*Room*/, int32 /*SpawnerNumber*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FWHOnRoomTimedCombatStartRequested, UWHRoomComponent* /*Room*/);
@@ -162,8 +163,13 @@ public:
 	/** 서버: 방 안의 살아 있는 플레이어 */
 	TArray<APlayerState*> GetPlayersInRoom() const;
 
+	/** 방에 배치된 BP_WHCaveStandTorch의 불꽃과 조명만 전환한다. 횃불 메시는 유지한다. */
+	static void SetCaveTorchEffectsActive(AActor* RoomActor, bool bActive);
+
 	/** 서버: 방 상태가 바뀔 때 (방 진행이 문을 연다) */
 	FWHOnRoomStateChanged OnRoomStateChanged;
+	/** 서버: 생성기가 방 배치를 마친 뒤 InitRoom이 호출될 때. */
+	FWHOnRoomInitialized OnRoomInitialized;
 	FWHOnRoomCombatStarted OnRoomCombatStarted;
 	FWHOnRoomSpawnerGroupSelected OnRoomSpawnerGroupSelected;
 	FWHOnRoomTimedCombatStartRequested OnRoomTimedCombatStartRequested;

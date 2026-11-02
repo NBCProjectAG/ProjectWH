@@ -11,6 +11,10 @@ struct FDungeonRoomPoolEntryStruct
 {
 	GENERATED_BODY()
 
+	/** Portal appearance shown when this room is selected as a destination. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon")
+	FName RoomType = TEXT("Normal");
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
 	TSubclassOf<ADungeonRoomBase> RoomClass;
 

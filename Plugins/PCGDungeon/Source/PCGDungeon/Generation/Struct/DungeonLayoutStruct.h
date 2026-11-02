@@ -7,6 +7,17 @@ class ADungeonRoomBase;
 class ADungeonClosingWall;
 class UDungeonRoomSet;
 class UDungeonContentSet;
+class ADungeonPortal;
+
+USTRUCT(BlueprintType)
+struct FDungeonPortalStyle
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal")
+	FName DestinationType = NAME_None;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal")
+	TSubclassOf<ADungeonPortal> PortalClass;
+};
 
 /**
  * Everything one generation needs besides the seed — which rooms, how many, what connects them and
@@ -41,6 +52,27 @@ struct FDungeonLayoutStruct
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rooms")
 	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
+
+	/** Generate a layered one-way portal graph instead of physically joined rooms. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal")
+	bool bUsePortalGraph = false;
+
+	/** Number of middle rooms on every start-to-end route. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal", meta=(ClampMin="0"))
+	int32 IntermediateRoomCount = 5;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal", meta=(ClampMin="1", ClampMax="2"))
+	int32 MaxPortalsPerRoom = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal", meta=(ClampMin="1"))
+	int32 MaxNodesPerDepth = 4;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float BranchChance = 0.5f;
+
+	/** Each destination room type may use a different portal BP. None uses the base portal. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal")
+	TArray<FDungeonPortalStyle> PortalStyles;
 
 	// --- Content: "local fill" categories — placed when each room is placed. ---
 

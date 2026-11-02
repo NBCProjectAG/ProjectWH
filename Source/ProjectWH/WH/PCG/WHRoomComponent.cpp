@@ -10,8 +10,11 @@
 #include "GameFramework/PlayerState.h"
 #include "Rooms/DungeonRoomBase.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Core/WHPlayerController.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
+#include "Components/PointLightComponent.h"
+#include "NiagaraComponent.h"
 
 namespace
 {
@@ -36,6 +39,17 @@ void UWHRoomComponent::BeginPlay()
 	Super::BeginPlay();
 
 	ADungeonRoomBase* Room = Cast<ADungeonRoomBase>(GetOwner());
+	if (Room)
+	{
+		// 모든 방이 생성될 때 자동 활성화된 이펙트를 즉시 정리한다. 늦게 복제된 방도 현재 방이면 다시 켠다.
+		bool bCurrentRoom = false;
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		{
+			const AWHPlayerController* PC = Cast<AWHPlayerController>(It->Get());
+			bCurrentRoom |= PC && PC->IsLocalController() && PC->GetActiveTorchRoom() == Room;
+		}
+		SetCaveTorchEffectsActive(Room, bCurrentRoom);
+	}
 	if (!Room || !Room->HasAuthority() || !Room->OverlapVolume)
 	{
 		return;
@@ -44,6 +58,43 @@ void UWHRoomComponent::BeginPlay()
 	// OverlapVolume은 원래 방끼리 겹침 검사(WorldDynamic)만 한다 — 서버에서만 폰 감지를 추가
 	Room->OverlapVolume->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	Room->OverlapVolume->OnComponentBeginOverlap.AddDynamic(this, &UWHRoomComponent::OnRoomBeginOverlap);
+}
+
+void UWHRoomComponent::SetCaveTorchEffectsActive(AActor* RoomActor, bool bActive)
+{
+	if (!IsValid(RoomActor))
+	{
+		return;
+	}
+
+	TArray<AActor*> ChildActors;
+	RoomActor->GetAllChildActors(ChildActors, true);
+	for (AActor* ChildActor : ChildActors)
+	{
+		if (!IsValid(ChildActor) || ChildActor->GetClass()->GetPathName() !=
+			TEXT("/Game/WH/Maps/Environment/Cave/CaveStandTorch/BP_WHCaveStandTorch.BP_WHCaveStandTorch_C"))
+		{
+			continue;
+		}
+
+		if (UNiagaraComponent* Flame = ChildActor->FindComponentByClass<UNiagaraComponent>())
+		{
+			if (bActive)
+			{
+				Flame->SetVisibility(true);
+				Flame->Activate(true);
+			}
+			else
+			{
+				Flame->DeactivateImmediate();
+				Flame->SetVisibility(false);
+			}
+		}
+		if (UPointLightComponent* FlameLight = ChildActor->FindComponentByClass<UPointLightComponent>())
+		{
+			FlameLight->SetVisibility(bActive);
+		}
+	}
 }
 
 void UWHRoomComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -81,6 +132,7 @@ void UWHRoomComponent::InitRoom(bool bInLockedRooms, const TArray<AActor*>& InMo
 	{
 		RegisterRoomMonster(Monster);
 	}
+	OnRoomInitialized.Broadcast(this);
 }
 
 bool UWHRoomComponent::ConfigureManualClearRule()
@@ -439,6 +491,14 @@ void UWHRoomComponent::OnRoomBeginOverlap(UPrimitiveComponent* OverlappedCompone
 	if (!Player)
 	{
 		return; // 몬스터 등
+	}
+	// 문/포탈 층은 순간이동 시점에 방 진행 코드가 전환한다. 뚫린 통로만 입장 겹침으로 전환한다.
+	if (bInitialized && !bLockedRooms)
+	{
+		if (AWHPlayerController* PC = Cast<AWHPlayerController>(Pawn->GetController()))
+		{
+			PC->SetActiveTorchRoom(GetOwner());
+		}
 	}
 
 	bool bAlreadyVisited = false;

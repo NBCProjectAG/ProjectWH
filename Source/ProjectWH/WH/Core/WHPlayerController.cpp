@@ -11,6 +11,7 @@
 #include "WH/Record/WHRecordSubsystem.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Core/Session/WHSessionTypes.h"
+#include "WH/PCG/WHRoomComponent.h"
 #include "Net/UnrealNetwork.h"
 
 AWHPlayerController::AWHPlayerController()
@@ -99,6 +100,38 @@ void AWHPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(AWHPlayerController, FloorStartRoom, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AWHPlayerController, ActiveTorchRoom, COND_OwnerOnly);
+}
+
+void AWHPlayerController::SetActiveTorchRoom(AActor* Room)
+{
+	if (!HasAuthority() || ActiveTorchRoom == Room)
+	{
+		return;
+	}
+
+	ActiveTorchRoom = Room;
+	if (IsLocalController())
+	{
+		OnRep_ActiveTorchRoom();
+	}
+	ForceNetUpdate();
+}
+
+void AWHPlayerController::OnRep_ActiveTorchRoom()
+{
+	if (AActor* PreviousRoom = LocallyActiveTorchRoom.Get())
+	{
+		if (PreviousRoom != ActiveTorchRoom)
+		{
+			UWHRoomComponent::SetCaveTorchEffectsActive(PreviousRoom, false);
+		}
+	}
+	if (IsValid(ActiveTorchRoom))
+	{
+		UWHRoomComponent::SetCaveTorchEffectsActive(ActiveTorchRoom, true);
+	}
+	LocallyActiveTorchRoom = ActiveTorchRoom;
 }
 
 void AWHPlayerController::SetFloorStartRoom(AActor* StartRoom)

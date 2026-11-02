@@ -132,6 +132,33 @@ bool FWHSacrificeSpawnerSettingsTest::RunTest(const FString& Parameters)
  return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWHSacrificeChestPlacementTest,"ProjectWH.Sacrifice.ChestSpawnsAfterRoomPlacement",
+ EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FWHSacrificeChestPlacementTest::RunTest(const FString& Parameters)
+{
+ UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+ GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+ ON_SCOPE_EXIT { GEngine->DestroyWorldContext(World);World->DestroyWorld(false); };
+ World->InitializeActorsForPlay(FURL());
+ AActor* Owner=World->SpawnActor<AActor>();
+ USceneComponent* Root=NewObject<USceneComponent>(Owner);Owner->AddInstanceComponent(Root);Owner->SetRootComponent(Root);Root->RegisterComponent();
+ UWHRoomComponent* Room=NewObject<UWHRoomComponent>(Owner);Owner->AddInstanceComponent(Room);Room->RegisterComponent();
+ UWHRoomSacrificeComponent* Ritual=NewObject<UWHRoomSacrificeComponent>(Owner);
+ Owner->AddInstanceComponent(Ritual);Ritual->SetupAttachment(Root);Ritual->RegisterComponent();
+ Owner->DispatchBeginPlay();
+ TestNull(TEXT("Chest is not spawned at the room's temporary position"),Ritual->Chest.Get());
+ const FVector FinalPosition(5000.f, 2000.f, 100.f);
+ Owner->SetActorLocation(FinalPosition);
+ Room->InitRoom(true,{});
+ if (!TestNotNull(TEXT("Chest spawns after room placement"),Ritual->Chest.Get())) return false;
+ TestTrue(TEXT("Chest uses the placed room location"),Ritual->Chest->GetActorLocation().Equals(Ritual->GetComponentLocation(),.1f));
+ TestTrue(TEXT("Chest is outside the temporary start location"),Ritual->Chest->GetActorLocation().Equals(FinalPosition,.1f));
+ AWHSacrificeChest* FirstChest=Ritual->Chest;
+ Room->InitRoom(true,{});
+ TestTrue(TEXT("Reinitializing does not duplicate the chest"),Ritual->Chest==FirstChest);
+ return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWHSacrificeLifecycleTest,"ProjectWH.Sacrifice.ServerLifecycleAndLootGate",
  EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FWHSacrificeLifecycleTest::RunTest(const FString& Parameters)

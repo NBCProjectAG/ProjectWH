@@ -135,6 +135,7 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
+	void SpawnChestAfterRoomPlacement(UWHRoomComponent* InitializedRoom);
 	UFUNCTION() void OnRep_Ritual();
 	UFUNCTION(NetMulticast, Reliable) void MulticastAbsorb(FVector_NetQuantize Position);
 	UFUNCTION(NetMulticast, Reliable) void MulticastDeathVisual(FVector_NetQuantize Position, EWHSacrificeDeathResult Result);

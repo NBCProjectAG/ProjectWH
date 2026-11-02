@@ -177,6 +177,13 @@ void UWHRunState_Floor::GenerateFloor()
 
 	// 생성(이전 층 삭제 포함)은 암전 + 캐릭터 숨김 뒤에서
 	SetPlayersInTransit(true);
+	for (FConstPlayerControllerIterator It = GS->GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (AWHPlayerController* PC = Cast<AWHPlayerController>(It->Get()))
+		{
+			PC->SetActiveTorchRoom(nullptr);
+		}
+	}
 
 	// 이전 층 미니맵은 생성기가 방을 지우기 전에 (결과 화면/시드 탭)
 	GS->GetRunRecordComponent()->CaptureFloorMap(GS->GetCurrentFloor() - 1);
@@ -304,6 +311,13 @@ void UWHRunState_Floor::FinishFloorTransition()
 	if (GameMode && GameMode->ConsumeResumeAtBonfire() && Progression->StartAtBonfireRoom())
 	{
 		return;
+	}
+	for (FConstPlayerControllerIterator It = GS->GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (AWHPlayerController* PC = Cast<AWHPlayerController>(It->Get()))
+		{
+			PC->SetActiveTorchRoom(StartRoom);
+		}
 	}
 
 	if (UWHRoomComponent* StartRoomComponent = StartRoom ? StartRoom->FindComponentByClass<UWHRoomComponent>() : nullptr)

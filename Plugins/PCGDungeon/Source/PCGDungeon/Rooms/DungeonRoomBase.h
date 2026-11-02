@@ -46,6 +46,14 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dungeon")
 	TObjectPtr<UBoxComponent> OverlapVolume;
 
+	/** Author this box in each room BP to cover its complete footprint. Portal graph placement uses it. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Dungeon|Portal")
+	TObjectPtr<UBoxComponent> RoomBounds;
+
+	/** Enable to set RoomBounds manually in the BP; otherwise it follows RoomDimensions. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal")
+	bool bUseCustomRoomBounds = false;
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 
 	// Exit sockets this room generated from ExitSides (not just any UDungeonExitPointComponent on

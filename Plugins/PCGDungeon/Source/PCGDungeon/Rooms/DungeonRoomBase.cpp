@@ -23,6 +23,11 @@ ADungeonRoomBase::ADungeonRoomBase()
 	OverlapVolume->SetCollisionObjectType(ECC_WorldDynamic);
 	OverlapVolume->SetCollisionResponseToAllChannels(ECR_Ignore);
 	OverlapVolume->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Overlap);
+
+	RoomBounds = CreateDefaultSubobject<UBoxComponent>(TEXT("RoomBounds"));
+	RoomBounds->SetupAttachment(SceneRoot);
+	RoomBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RoomBounds->SetBoxExtent(FVector(500.f, 500.f, 250.f));
 }
 
 void ADungeonRoomBase::OnConstruction(const FTransform& Transform)
@@ -30,6 +35,11 @@ void ADungeonRoomBase::OnConstruction(const FTransform& Transform)
 	Super::OnConstruction(Transform);
 
 	RebuildOverlapVolume();
+	if (!bUseCustomRoomBounds)
+	{
+		RoomBounds->SetRelativeLocation(FVector(RoomDimensions.Depth * 0.5f, 0.f, RoomDimensions.Height * 0.5f));
+		RoomBounds->SetBoxExtent(FVector(RoomDimensions.Depth * 0.5f, RoomDimensions.Width * 0.5f, RoomDimensions.Height * 0.5f));
+	}
 	RebuildExitPoints();
 }
 

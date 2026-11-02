@@ -25,6 +25,10 @@ struct FDungeonConnectionStruct
 	UPROPERTY(BlueprintReadOnly, Category = "Dungeon")
 	TObjectPtr<AActor> BackConnector = nullptr;
 
+	/** Stable index in this generation's node list; destination is never chosen at portal use time. */
+	UPROPERTY(BlueprintReadOnly, Category="Dungeon|Portal")
+	int32 TargetNodeId = INDEX_NONE;
+
 	// Where the two rooms meet: on the floor, facing from FromRoom into ToRoom.
 	UPROPERTY(BlueprintReadOnly, Category = "Dungeon")
 	FTransform Opening;
