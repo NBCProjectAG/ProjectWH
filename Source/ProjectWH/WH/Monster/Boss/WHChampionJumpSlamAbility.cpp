@@ -77,6 +77,7 @@ void UWHChampionJumpSlamAbility::ActivateAbility(const FGameplayAbilitySpecHandl
     auto* AI = M ? Cast<AAIController>(M->GetController()) : nullptr;
     Target = AI && AI->GetBlackboardComponent() ? Cast<AActor>(AI->GetBlackboardComponent()->GetValueAsObject(TEXT("TargetActor"))) : nullptr;
     bLocked = bAirborne = bLanded = bSettingsSaved = false;
+    bObstructedFall = bRootMotionSaved = false;
     AddedMovementIgnores.Reset();
     LandedAt=0.;
     ActiveMontage = S ? S->JumpSlamMontage.LoadSynchronous() : nullptr;
@@ -98,6 +99,11 @@ void UWHChampionJumpSlamAbility::ActivateAbility(const FGameplayAbilitySpecHandl
     bSavedControllerYaw=M->bUseControllerRotationYaw; bSavedDesiredRotation=Move->bUseControllerDesiredRotation;
     bSavedOrientMovement=Move->bOrientRotationToMovement; SavedMovementMode=Move->MovementMode; SavedCustomMode=Move->CustomMovementMode;
     bSettingsSaved=true; M->bUseControllerRotationYaw=false; Move->bUseControllerDesiredRotation=false; Move->bOrientRotationToMovement=false;
+    // 궤적은 캡슐로 이동하므로 애니메이션 루트 이동을 중복 적용하지 않음
+    auto* JumpAnim = M->GetMesh()->GetAnimInstance();
+    SavedRootMotionMode = uint8(JumpAnim->RootMotionMode.GetValue());
+    bRootMotionSaved = true;
+    JumpAnim->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
     StartLocation=M->GetActorLocation();
     const FTransform Transform(FRotator(-90,0,0),LandingPoint+FVector(0,0,2));
     Warning=GetWorld()->SpawnActorDeferred<AWHChampionStompWarning>(AWHChampionStompWarning::StaticClass(),Transform,M,M,ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -120,6 +126,26 @@ void UWHChampionJumpSlamAbility::UpdateJump()
     if (!Anim || !ActiveMontage) { CancelJump(); return; }
     // 별도 시간으로 판정하면 속도 변경 시 발과 피해 시점이 어긋나므로 실제 몽타주 위치를 기준으로 사용
     const float Time=Anim->Montage_GetPosition(ActiveMontage);
+    if (bObstructedFall)
+    {
+        auto* Move = M->GetCharacterMovement();
+        const float Blend = FMath::Clamp(float(GetWorld()->GetTimeSeconds() - ObstructedAt) / .35f, 0.f, 1.f);
+        Anim->Montage_SetPosition(ActiveMontage, FMath::Lerp(ObstructedPoseTime,
+            FMath::Max(ObstructedPoseTime, LandingTime - .08f), FMath::SmoothStep(0.f, 1.f, Blend)));
+        if (Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor())
+        {
+            // 원래 목표점이 아닌 실제 발밑에서 피해와 파동을 발생
+            LandingPoint = Move->CurrentFloor.HitResult.ImpactPoint;
+            Anim->Montage_SetPosition(ActiveMontage, LandingTime);
+            CompleteLanding();
+        }
+        else if (GetWorld()->GetTimeSeconds() - ObstructedAt > 5.)
+        {
+            // 바닥 없는 곳이나 잘못된 충돌에 걸려도 공격 상태가 영구 유지되지 않음
+            CancelJump();
+        }
+        return;
+    }
     // 고정 이후에는 타깃을 다시 읽지 않음. 회피로 벗어나면 원래 착지점에 떨어짐
     if (!bLocked)
     {
@@ -164,11 +190,37 @@ void UWHChampionJumpSlamAbility::UpdateJump()
     const FVector End=LandingPoint+FVector(0,0,Capsule->GetScaledCapsuleHalfHeight()+2.f);
     const FVector Desired=FlightPosition(StartLocation,End,Time,TakeoffTime,ApexTime,LandingTime,Height);
     FHitResult Hit; M->SetActorLocation(Desired,true,&Hit,ETeleportType::None);
-    // 바닥까지의 마지막 수 cm만 착지로 인정. 벽·천장에 부딪힌 경우 피해를 발생시키지 않음
+    // 벽·천장 충돌은 공격 취소가 아니라 그 자리에서 낙하로 전환
+    // 공중에서 피해를 주지 않고 실제 바닥 접촉을 기다림
     if (Hit.bBlockingHit && !(Time >= LandingTime-.025f && Move->IsWalkable(Hit) && FVector::Dist2D(M->GetActorLocation(),End)<10.f))
-    { UE_LOG(LogTemp,Log,TEXT("[ChampionJump] Obstructed: %s"),*GetNameSafe(Hit.GetActor())); CancelJump(); return; }
-    if (Time >= LandingTime)
     {
+        UE_LOG(LogTemp,Log,TEXT("[ChampionJump] Obstructed, falling: %s"),*GetNameSafe(Hit.GetActor()));
+        bLocked = true; bObstructedFall = true;
+        ObstructedAt = GetWorld()->GetTimeSeconds();
+        ObstructedPoseTime = FMath::Min(Time, LandingTime);
+        // 착지 직전 자세로 부드럽게 진행한 뒤 지면 접촉까지 유지
+        // 타격 구간은 실제 착지에서만 실행
+        GetAbilitySystemComponentFromActorInfo()->CurrentMontageSetPlayRate(0.f);
+        Move->StopMovementImmediately();
+        Move->SetMovementMode(MOVE_Falling);
+        FVector Ground;
+        if (FindLandingGround(M->GetActorLocation(), Ground)) LandingPoint = Ground;
+        if (Warning)
+        {
+            Warning->SetActorLocation(LandingPoint + FVector(0,0,2));
+            Warning->InitializeWarning(Radius, 5.f);
+            Warning->ForceNetUpdate();
+        }
+        return;
+    }
+    if (Time >= LandingTime) CompleteLanding();
+}
+void UWHChampionJumpSlamAbility::CompleteLanding()
+{
+    auto* M = Monster.Get();
+    auto* S = M ? M->FindComponentByClass<UWHChampionCombatComponent>() : nullptr;
+    if (!IsActive() || !M || !S || bLanded) return;
+    bObstructedFall = false;
         bLanded=true; bAirborne=false;
         LandedAt=GetWorld()->GetTimeSeconds(); S->JumpLandedAt=LandedAt;
         // 착지 이후 회복 동작은 원래 속도로 되돌림
@@ -186,7 +238,6 @@ void UWHChampionJumpSlamAbility::UpdateJump()
                 Wave->FinishSpawning(WaveTransform);
             }
         }
-    }
 }
 void UWHChampionJumpSlamAbility::ApplyLandingDamage()
 {
@@ -226,6 +277,8 @@ void UWHChampionJumpSlamAbility::RestoreMovement(bool bInAir)
 }
 void UWHChampionJumpSlamAbility::FinishJump()
 {
+    // 공중 충돌 후 낙하 중에는 몽타주 완료로 착지 검사를 먼저 끊지 않음
+    if (bObstructedFall && bAirborne) return;
     EndAbility(CurrentSpecHandle,CurrentActorInfo,CurrentActivationInfo,true,!bLanded);
 }
 void UWHChampionJumpSlamAbility::CancelJump()
@@ -246,6 +299,10 @@ void UWHChampionJumpSlamAbility::EndAbility(const FGameplayAbilitySpecHandle Han
         Monster->GetCharacterMovement()->bUseControllerDesiredRotation=bSavedDesiredRotation;
         Monster->GetCharacterMovement()->bOrientRotationToMovement=bSavedOrientMovement;
     }
+    if (bRootMotionSaved && Monster.IsValid())
+        if (auto* Anim = Monster->GetMesh()->GetAnimInstance())
+            Anim->SetRootMotionMode(ERootMotionMode::Type(SavedRootMotionMode));
+    bRootMotionSaved = false; bObstructedFall = false;
     bSettingsSaved=false; bAirborne=false; Monster.Reset(); Target.Reset(); ActiveMontage=nullptr;
     Super::EndAbility(Handle,ActorInfo,ActivationInfo,bReplicateEndAbility,bWasCancelled);
 }
