@@ -85,6 +85,12 @@ FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mo
 
 	Layout.RoomSet = Mode->RoomSet;
 	Layout.RoomCount = Mode->RoomCount;
+	Layout.bUsePortalGraph = true;
+	Layout.IntermediateRoomCount = Mode->IntermediateRoomCount;
+	Layout.MaxPortalsPerRoom = Mode->MaxPortalsPerRoom;
+	Layout.MaxNodesPerDepth = Mode->MaxNodesPerDepth;
+	Layout.BranchChance = Mode->BranchChance;
+	Layout.PortalStyles = Mode->PortalStyles;
 	Layout.FinalRooms = Mode->PreBonfireRooms;
 	TSubclassOf<ADungeonRoomBase> SelectedBonfireRoom = BonfireRoomClass;
 	if (Chapter && Chapter->BonfireRoomClass)

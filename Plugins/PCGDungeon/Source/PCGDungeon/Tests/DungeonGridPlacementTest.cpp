@@ -12,6 +12,8 @@
 #include "Tests/DungeonTestRoom.h"
 #include "Components/DungeonExitPointComponent.h"
 #include "Connectors/DungeonClosingWall.h"
+#include "Connectors/DungeonPortal.h"
+#include "Components/BoxComponent.h"
 
 struct FDungeonGridTestAccess
 {
@@ -299,6 +301,123 @@ bool FDungeonGridConstructionRollbackTest::RunTest(const FString& Parameters)
 	TestNotNull(TEXT("Another room can use the released cell"),
 		FDungeonGridTestAccess::Spawn(Gen, ADungeonTestRoom::StaticClass(), Exit));
 	FDungeonGridTestAccess::Clear(Gen);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDungeonPortalGraphTest, "PCGDungeon.PortalGraph.SeededLayersAndBounds",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FDungeonPortalGraphTest::RunTest(const FString& Parameters)
+{
+	FGridTestWorld Fixture;
+	ADungeonGenerator* Gen = MakeGenerator(Fixture.World, FTransform::Identity, ADungeonTestRoom::StaticClass());
+	Gen->Layout.bUsePortalGraph = true;
+	Gen->Layout.IntermediateRoomCount = 5;
+	Gen->Layout.MaxPortalsPerRoom = 2;
+	Gen->Layout.MaxNodesPerDepth = 4;
+	Gen->Layout.BranchChance = 1.f;
+	Gen->Layout.FinalRooms = { ADungeonTestGridTerminalRoom::StaticClass() };
+	Gen->Layout.RoomSet->Rooms[0].RoomClass = ADungeonTestPortalWideRoom::StaticClass();
+	FDungeonRoomPoolEntryStruct NarrowEntry;
+	NarrowEntry.RoomClass = ADungeonTestPortalNarrowRoom::StaticClass();
+	Gen->Layout.RoomSet->Rooms.Add(NarrowEntry);
+	TArray<TPair<int32, int32>> OriginalEdges;
+	for (int32 Run = 0; Run < 2; ++Run)
+	{
+		Gen->RegenerateDungeon();
+		const TArray<ADungeonRoomBase*> Rooms = Gen->GetRooms();
+		if (!TestTrue(TEXT("Start and end generated"), Rooms.Num() >= 7)) return false;
+		TestEqual(TEXT("One fixed start"), Rooms[0], Gen->GetStartRoom());
+		TestEqual(TEXT("One fixed end"), Rooms.Last()->GetClass(), ADungeonTestGridTerminalRoom::StaticClass());
+		TMap<ADungeonRoomBase*, int32> Depths;
+		Depths.Add(Rooms[0], 0);
+		TMap<ADungeonRoomBase*, int32> OutDegree;
+		TArray<TPair<int32, int32>> Edges;
+		for (int32 Depth = 0; Depth < 6; ++Depth)
+		{
+			for (const FDungeonConnectionStruct& Connection : Gen->GetConnections())
+			{
+				if (!Depths.Contains(Connection.FromRoom.Get()) || Depths.FindRef(Connection.FromRoom.Get()) != Depth) continue;
+				const int32 FromId = Rooms.IndexOfByKey(Connection.FromRoom.Get());
+				const int32 ToId = Rooms.IndexOfByKey(Connection.ToRoom.Get());
+				TestTrue(TEXT("Forward connection"), FromId >= 0 && ToId > FromId);
+				TestEqual(TEXT("Portal target ID resolves destination"), Connection.TargetNodeId, ToId);
+				TestNotNull(TEXT("Connection has portal"), Cast<ADungeonPortal>(Connection.Connector));
+				Depths.Add(Connection.ToRoom.Get(), Depth + 1);
+				OutDegree.FindOrAdd(Connection.FromRoom.Get())++;
+				Edges.Emplace(FromId, ToId);
+			}
+		}
+		TestEqual(TEXT("Every generated node is reachable"), Depths.Num(), Rooms.Num());
+		TestEqual(TEXT("Every route has five middle rooms"), Depths.FindRef(Rooms.Last()), 6);
+		for (int32 Depth = 0; Depth <= 6; ++Depth)
+		{
+			int32 Width = 0;
+			TArray<ADungeonRoomBase*> SameDepth;
+			for (const TPair<ADungeonRoomBase*, int32>& Node : Depths)
+			{
+				if (Node.Value == Depth) { ++Width; SameDepth.Add(Node.Key); }
+			}
+			TestTrue(TEXT("Layer width within BP limit"), Width >= 1 && Width <= 4);
+			for (int32 A = 0; A < SameDepth.Num(); ++A)
+			{
+				for (int32 B = A + 1; B < SameDepth.Num(); ++B)
+				{
+					TestTrue(TEXT("Same-depth actor origins share X"), FMath::IsNearlyEqual(
+						SameDepth[A]->GetActorLocation().X, SameDepth[B]->GetActorLocation().X, 0.1));
+					TestFalse(TEXT("Same-depth actor origins have different Y"), FMath::IsNearlyEqual(
+						SameDepth[A]->GetActorLocation().Y, SameDepth[B]->GetActorLocation().Y, 0.1));
+				}
+			}
+		}
+		for (const TPair<ADungeonRoomBase*, int32>& Degree : OutDegree)
+		{
+			TestTrue(TEXT("At most two portals per room"), Degree.Value <= 2);
+		}
+		for (int32 A = 0; A < Rooms.Num(); ++A)
+		{
+			for (int32 B = A + 1; B < Rooms.Num(); ++B)
+			{
+				TestFalse(TEXT("Authored room bounds do not overlap"),
+					Rooms[A]->RoomBounds->Bounds.GetBox().Intersect(Rooms[B]->RoomBounds->Bounds.GetBox()));
+				if (Depths.FindRef(Rooms[A]) < Depths.FindRef(Rooms[B]))
+				{
+					TestTrue(TEXT("Later depth starts beyond earlier depth's right edge"),
+						Rooms[B]->RoomBounds->Bounds.GetBox().Min.X >= Rooms[A]->RoomBounds->Bounds.GetBox().Max.X + 499.9);
+				}
+			}
+		}
+		if (Run == 0) OriginalEdges = Edges;
+		else
+		{
+			TestEqual(TEXT("Same seed produces same edge count"), Edges.Num(), OriginalEdges.Num());
+			for (int32 Index = 0; Index < FMath::Min(Edges.Num(), OriginalEdges.Num()); ++Index)
+			{
+				TestTrue(TEXT("Same seed produces same graph"), Edges[Index] == OriginalEdges[Index]);
+			}
+		}
+	}
+	FDungeonGridTestAccess::Clear(Gen);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDungeonPortalActivationTest, "PCGDungeon.PortalGraph.PortalAppearsOnActivation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FDungeonPortalActivationTest::RunTest(const FString& Parameters)
+{
+	FGridTestWorld Fixture;
+	ADungeonPortal* Portal = Fixture.World->SpawnActor<ADungeonPortal>();
+	if (!TestNotNull(TEXT("Portal spawned"), Portal)) return false;
+	TestTrue(TEXT("Portal starts hidden"), Portal->IsHidden());
+	TestTrue(TEXT("Inactive portal cannot be entered"), Portal->TriggerVolume->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	Portal->SetActive(true);
+	TestFalse(TEXT("Cleared room reveals portal"), Portal->IsHidden());
+	TestTrue(TEXT("Active portal detects players"), Portal->TriggerVolume->GetCollisionEnabled() == ECollisionEnabled::QueryOnly);
+	Portal->SetActive(false);
+	TestTrue(TEXT("Deactivated portal hides again"), Portal->IsHidden());
+	TestTrue(TEXT("Deactivated portal stops detecting players"), Portal->TriggerVolume->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	Portal->Destroy();
 	return true;
 }
 

@@ -7,6 +7,7 @@
 #include "WHRoomProgression.generated.h"
 
 class ADungeonGenerator;
+class ADungeonRoomBase;
 class ADungeonDoor;
 class AWHCharacter;
 class UWHRoomComponent;
@@ -61,6 +62,7 @@ private:
 	void TickCountdown();
 	void SetCountdown(int32 ConnectionIndex);
 	int32 CountPlayersAtDoor(const ADungeonDoor* Door, const TArray<AWHCharacter*>& Living) const;
+	int32 CountPlayersAtPortal(const class ADungeonPortal* Portal, const TArray<AWHCharacter*>& Living) const;
 
 	void BeginAdvance(int32 ConnectionIndex);
 	/** 연결 입구에서 Target 방 안쪽으로 들어가 좌우로 나란히 세운다 */
@@ -76,8 +78,10 @@ private:
 	TArray<FDungeonConnectionStruct> Connections;
 
 	TArray<TWeakObjectPtr<UWHRoomComponent>> Rooms;
+	TArray<TWeakObjectPtr<ADungeonRoomBase>> NodeRooms;
 
 	bool bLockedRooms = true;
+	bool bPortalGraph = false;
 	bool bRequireAllRoomsClearedForBonfire = false;
 	bool bAllRoomsClearedNotified = false;
 	float CountdownSeconds = 20.0f;

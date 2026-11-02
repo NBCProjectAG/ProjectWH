@@ -123,6 +123,7 @@ private:
 	void GenerateNextRoom();
 	void FinishGeneration();
 	void RebuildNavigation();
+	void GeneratePortalGraph();
 
 	bool ValidateGridLayout() const;
 	bool ValidateGridRoom(const ADungeonRoomBase* Room, bool bRequireBack, const FString& Context) const;

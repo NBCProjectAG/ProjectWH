@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Generation/Struct/DungeonLayoutStruct.h"
 #include "WHFloorModeData.generated.h"
 
 class ADungeonRoomBase;
@@ -52,6 +53,17 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms", meta = (ClampMin = "0"))
 	int32 RoomCount = 10;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph", meta=(ClampMin="0"))
+	int32 IntermediateRoomCount = 5;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph", meta=(ClampMin="1", ClampMax="2"))
+	int32 MaxPortalsPerRoom = 2;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph", meta=(ClampMin="1"))
+	int32 MaxNodesPerDepth = 4;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float BranchChance = 0.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph")
+	TArray<FDungeonPortalStyle> PortalStyles;
 
 	/** 화톳불 방 바로 앞에 순서대로 붙는 방 (결투 = 보스 방) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")

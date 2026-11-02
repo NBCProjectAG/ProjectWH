@@ -39,6 +39,30 @@ public:
 	ADungeonTestGridTerminalRoom() { ExitSides = { EDungeonRoomSideType::Back }; }
 };
 
+UCLASS()
+class PCGDUNGEON_API ADungeonTestPortalWideRoom : public ADungeonRoomBase
+{
+	GENERATED_BODY()
+public:
+	ADungeonTestPortalWideRoom()
+	{
+		RoomDimensions.Depth = 900.f;
+		RoomDimensions.Width = 700.f;
+	}
+};
+
+UCLASS()
+class PCGDUNGEON_API ADungeonTestPortalNarrowRoom : public ADungeonRoomBase
+{
+	GENERATED_BODY()
+public:
+	ADungeonTestPortalNarrowRoom()
+	{
+		RoomDimensions.Depth = 350.f;
+		RoomDimensions.Width = 250.f;
+	}
+};
+
 /** Simulates a Blueprint Construction Script that changes the declared footprint after validation. */
 UCLASS()
 class PCGDUNGEON_API ADungeonTestGridInvalidConstructionRoom : public ADungeonRoomBase

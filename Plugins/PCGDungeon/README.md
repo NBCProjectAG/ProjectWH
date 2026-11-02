@@ -1,5 +1,20 @@
 # PCGDungeon 플러그인 문서
 
+## ProjectWH 포탈 그래프 방식
+
+에디터 설정 순서와 확인 방법은 [포탈 던전 사용법](PORTAL_GRAPH_USAGE.md)을 참고한다.
+
+ProjectWH의 `UWHDungeonConfigData::MakeLayout`은 `bUsePortalGraph`를 켠다. 이 모드에서는 방을 출구에 이어 붙이거나 문과 닫힘벽을 만들지 않는다. 시드로 층별 진행 그래프를 먼저 만들고, 시작 방 1개와 끝 방 1개를 배치한다. `IntermediateRoomCount`의 기본값 5는 모든 시작→끝 경로에 중간 방 5개, 총 7개 방이 있다는 뜻이다. 갈림길은 다음 단계에서 다시 합쳐질 수 있으므로 전체 생성 방 수는 7개보다 많을 수 있다.
+
+- 층 모드 BP/DataAsset의 `Portal Graph`에서 `IntermediateRoomCount`, `MaxPortalsPerRoom`(1~2), `MaxNodesPerDepth`, `BranchChance`를 설정한다. 기존 `RoomCount`는 이 모드에서 사용하지 않는다. `PreBonfireRooms`는 마지막 중간 단계에 순서대로 놓고, 끝 방은 기존 Bonfire 방 설정을 사용한다.
+- 각 방 BP에 `DungeonPortalPointComponent`를 최대 두 개 추가하고 `Slot`을 각각 0, 1로 지정한다. 연결 개수만큼 해당 위치에 포탈을 생성한다. 해당 컴포넌트가 없으면 방 안의 기본 위치를 사용한다.
+- `DungeonRoomSet`의 각 항목에 `RoomType`을 지정한다. 층 모드의 `PortalStyles`에서 같은 `DestinationType`에 대응하는 `ADungeonPortal` 하위 BP를 지정한다. 시작 방은 목적지가 아니며, 마지막 중간 방은 `Boss`, 끝 방은 `End` 형식이다. 대응하는 BP가 없으면 시각 메시가 없는 기본 `ADungeonPortal`을 사용한다.
+- 각 방 BP의 `RoomBounds`가 실제 메시와 소품을 감싸는지 확인한다. 기본값은 `RoomDimensions`를 따르며, 별도 크기나 위치가 필요하면 `bUseCustomRoomBounds`를 켠 뒤 박스를 편집한다. 생성기는 같은 진행 단계의 방을 동일 X·서로 다른 Y에 배치하고, 다음 단계를 X 방향으로 500 uu 이상 떨어뜨린다.
+- 도착 위치는 대상 방의 첫 `UWHRoomSpotComponent(PlayerSpot)`이다. 없으면 방 중심을 사용한다. 포탈에는 목적지 노드 ID가 저장되고, 방 클리어 전에는 숨겨진 채 충돌도 꺼진다. 클리어 시 모습을 드러내고 트리거가 켜진다. 살아 있는 플레이어는 포탈 트리거에 들어가면 기존 파티 카운트다운과 암전 흐름을 통해 해당 노드로 이동한다. 역방향 연결은 생성하지 않는다.
+- 방들은 한 월드에 동시에 생성된다. 따라서 큰 방을 많이 만드는 경우 레벨의 `NavMeshBoundsVolume`이 전체 배치 범위를 덮는지 확인해야 한다.
+
+기존 그리드 모드는 `bUsePortalGraph=false`인 직접 생성기 테스트에서 유지된다. 자동화 테스트: `PCGDungeon.PortalGraph.SeededLayersAndBounds`.
+
 2026년 9월 20일 · @주인
 
 ## 개요

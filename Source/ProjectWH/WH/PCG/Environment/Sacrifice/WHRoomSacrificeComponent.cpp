@@ -237,7 +237,18 @@ void UWHRoomSacrificeComponent::BeginPlay()
 	// Own the rule per runtime room instead of referencing a Blueprint template's private inline object.
 	Room->ConfigureManualClearRule();
 	Room->OnRoomMonsterRegistered.AddUObject(this,&ThisClass::RegisterParticipant);
+	Room->OnRoomInitialized.AddUObject(this,&ThisClass::SpawnChestAfterRoomPlacement);
 	for (AActor* Actor : Room->GetRoomMonsters()) RegisterParticipant(Actor);
+	if (bInitializeStandalonePreview && GetNetMode()==NM_Standalone)
+	{
+		Room->InitRoom(true,{});Room->StartRoom();
+	}
+	GetOwner()->ForceNetUpdate();
+}
+
+void UWHRoomSacrificeComponent::SpawnChestAfterRoomPlacement(UWHRoomComponent* InitializedRoom)
+{
+	if (InitializedRoom != Room.Get() || !GetOwner()->HasAuthority() || IsValid(Chest)) return;
 	if (ChestClass)
 	{
 		const FTransform Pose(GetComponentQuat(),GetComponentLocation());
@@ -263,10 +274,6 @@ void UWHRoomSacrificeComponent::BeginPlay()
 			}
 			Room->AddRoomActor(Chest);
 		}
-	}
-	if (bInitializeStandalonePreview && GetNetMode()==NM_Standalone)
-	{
-		Room->InitRoom(true,{});Room->StartRoom();
 	}
 	GetOwner()->ForceNetUpdate();
 }
@@ -521,7 +528,7 @@ void UWHRoomSacrificeComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
 	if (GetOwner()->HasAuthority())
 	{
-		StopSpawners();if (Room.IsValid()) Room->OnRoomMonsterRegistered.RemoveAll(this);
+		StopSpawners();if (Room.IsValid()) { Room->OnRoomMonsterRegistered.RemoveAll(this); Room->OnRoomInitialized.RemoveAll(this); }
 		if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(RewardTimer);
 		if (IsValid(Chest)) Chest->Destroy();
 	}

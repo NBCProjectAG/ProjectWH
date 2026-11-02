@@ -3,7 +3,10 @@
 #include "Rooms/DungeonRoomBase.h"
 #include "Connectors/DungeonClosingWall.h"
 #include "Connectors/DungeonDoor.h"
+#include "Connectors/DungeonPortal.h"
 #include "Components/DungeonExitPointComponent.h"
+#include "Components/DungeonPortalPointComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/DungeonContentZoneComponent.h"
 #include "Generation/DungeonRoomSet.h"
 #include "Generation/DungeonContentSet.h"
@@ -93,6 +96,11 @@ void ADungeonGenerator::GenerateDungeon()
 		UE_LOG(LogDungeonGeneration, Log, TEXT("GenerateDungeon: skipped — not authoritative (client)"));
 		return;
 	}
+	if (Layout.bUsePortalGraph)
+	{
+		GeneratePortalGraph();
+		return;
+	}
 
 	if (!Layout.StartRoomClass || !Layout.RoomSet || Layout.RoomSet->Rooms.Num() == 0 || !Layout.ClosingWallClass)
 	{
@@ -158,6 +166,211 @@ void ADungeonGenerator::GenerateDungeon()
 
 	GetWorldTimerManager().SetTimer(GenerationStepTimerHandle, this, &ADungeonGenerator::GenerateNextRoom,
 		FMath::Max(GenerationStepInterval, KINDA_SMALL_NUMBER), true);
+}
+
+void ADungeonGenerator::GeneratePortalGraph()
+{
+	if (!Layout.StartRoomClass || !Layout.RoomSet || Layout.RoomSet->Rooms.IsEmpty()
+		|| Layout.FinalRooms.IsEmpty() || !Layout.FinalRooms.Last()
+		|| Layout.MaxPortalsPerRoom < 1 || Layout.MaxPortalsPerRoom > 2
+		|| Layout.MaxNodesPerDepth < 1 || Layout.IntermediateRoomCount < 0
+		|| Layout.FinalRooms.Num() - 1 > Layout.IntermediateRoomCount)
+	{
+		UE_LOG(LogDungeonGeneration, Error, TEXT("Portal graph: invalid start, room set, end, or graph limits"));
+		OnDungeonGenerated.Broadcast(false);
+		return;
+	}
+
+	struct FNode
+	{
+		int32 Id = INDEX_NONE;
+		FName Type;
+		TSubclassOf<ADungeonRoomBase> RoomClass;
+		ADungeonRoomBase* Room = nullptr;
+	};
+	const int32 StreamSeed = GenerationAttempt == 0 ? BaseSeed : static_cast<int32>(HashCombine(GetTypeHash(BaseSeed), GetTypeHash(GenerationAttempt)));
+	RandomStream.Initialize(StreamSeed);
+	TArray<FNode> Nodes;
+	TArray<TArray<int32>> NodeLayers;
+	const int32 FinalDepth = Layout.IntermediateRoomCount + 1;
+	for (int32 Depth = 0; Depth <= FinalDepth; ++Depth)
+	{
+		const int32 PreviousWidth = Depth == 0 ? 1 : NodeLayers.Last().Num();
+		const int32 ForcedStart = FinalDepth - Layout.FinalRooms.Num() + 1;
+		const bool bForced = Depth == FinalDepth || (Depth >= ForcedStart && Layout.FinalRooms.Num() > 1);
+		int32 Width = 1;
+		if (Depth > 0 && !bForced && Layout.MaxPortalsPerRoom > 1)
+		{
+			const int32 MaxWidth = FMath::Min(Layout.MaxNodesPerDepth, PreviousWidth * Layout.MaxPortalsPerRoom);
+			Width = FMath::Min(PreviousWidth, MaxWidth);
+			if (Width < MaxWidth && RandomStream.FRand() < Layout.BranchChance) ++Width;
+		}
+		TArray<int32>& Layer = NodeLayers.AddDefaulted_GetRef();
+		auto FailLayer = [&]()
+		{
+			for (int32 NodeId : Layer)
+			{
+				if (IsValid(Nodes[NodeId].Room)) Nodes[NodeId].Room->Destroy();
+			}
+			ClearGeneration();
+			OnDungeonGenerated.Broadcast(false);
+		};
+		for (int32 Index = 0; Index < Width; ++Index)
+		{
+			FNode& Node = Nodes.AddDefaulted_GetRef();
+			Node.Id = Nodes.Num() - 1;
+			if (Depth == 0)
+			{
+				Node.RoomClass = Layout.StartRoomClass;
+				Node.Type = TEXT("Start");
+			}
+			else if (bForced)
+			{
+				Node.RoomClass = Layout.FinalRooms[Depth - ForcedStart];
+				Node.Type = Depth == FinalDepth ? FName(TEXT("End")) : FName(TEXT("Boss"));
+			}
+			else
+			{
+				int32 TotalWeight = 0;
+				for (const FDungeonRoomPoolEntryStruct& Entry : Layout.RoomSet->Rooms) TotalWeight += FMath::Max(1, Entry.Weight);
+				int32 Roll = RandomStream.RandRange(0, TotalWeight - 1);
+				for (const FDungeonRoomPoolEntryStruct& Entry : Layout.RoomSet->Rooms)
+				{
+					Roll -= FMath::Max(1, Entry.Weight);
+					if (Roll < 0) { Node.RoomClass = Entry.RoomClass; Node.Type = Entry.RoomType; break; }
+				}
+			}
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			Node.Room = Node.RoomClass
+				? GetWorld()->SpawnActor<ADungeonRoomBase>(Node.RoomClass, GetActorTransform(), Params) : nullptr;
+			if (!Node.Room || !Node.Room->RoomBounds)
+			{
+				UE_LOG(LogDungeonGeneration, Error, TEXT("Portal graph: failed to spawn room at depth %d, slot %d"), Depth, Index);
+				if (IsValid(Node.Room)) Node.Room->Destroy();
+				FailLayer();
+				return;
+			}
+			Layer.Add(Node.Id);
+		}
+
+		// Keep every actor origin in this depth on the same X. Separate different-sized
+		// rooms along Y, using their authored world-space bounds rather than a fixed cell.
+		for (int32 Index = 1; Index < Layer.Num(); ++Index)
+		{
+			ADungeonRoomBase* Previous = Nodes[Layer[Index - 1]].Room;
+			ADungeonRoomBase* Room = Nodes[Layer[Index]].Room;
+			const double PreviousTop = Previous->RoomBounds->Bounds.GetBox().Max.Y;
+			const double CurrentBottom = Room->RoomBounds->Bounds.GetBox().Min.Y;
+			Room->SetActorLocation(Room->GetActorLocation() + FVector(0.0, PreviousTop + 500.0 - CurrentBottom, 0.0));
+			Room->RoomBounds->UpdateComponentToWorld();
+		}
+
+		if (Depth > 0)
+		{
+			double PreviousRight = PlacedRooms[0]->RoomBounds->Bounds.GetBox().Max.X;
+			for (const ADungeonRoomBase* Previous : PlacedRooms)
+			{
+				PreviousRight = FMath::Max(PreviousRight, Previous->RoomBounds->Bounds.GetBox().Max.X);
+			}
+			double LayerLeft = Nodes[Layer[0]].Room->RoomBounds->Bounds.GetBox().Min.X;
+			for (int32 NodeId : Layer)
+			{
+				LayerLeft = FMath::Min(LayerLeft, Nodes[NodeId].Room->RoomBounds->Bounds.GetBox().Min.X);
+			}
+			const double DeltaX = PreviousRight + 500.0 - LayerLeft;
+			for (int32 NodeId : Layer)
+			{
+				ADungeonRoomBase* Room = Nodes[NodeId].Room;
+				Room->SetActorLocation(Room->GetActorLocation() + FVector(DeltaX, 0.0, 0.0));
+				Room->RoomBounds->UpdateComponentToWorld();
+			}
+		}
+
+		for (int32 Index = 0; Index < Layer.Num(); ++Index)
+		{
+			const ADungeonRoomBase* Room = Nodes[Layer[Index]].Room;
+			const FBox Bounds = Room->RoomBounds->Bounds.GetBox().ExpandBy(100.0);
+			for (const ADungeonRoomBase* Existing : PlacedRooms)
+			{
+				if (Bounds.Intersect(Existing->RoomBounds->Bounds.GetBox()))
+				{
+					UE_LOG(LogDungeonGeneration, Error, TEXT("Portal graph: room bounds overlap at node %d"), Layer[Index]);
+					FailLayer();
+					return;
+				}
+			}
+			for (int32 Earlier = 0; Earlier < Index; ++Earlier)
+			{
+				if (Bounds.Intersect(Nodes[Layer[Earlier]].Room->RoomBounds->Bounds.GetBox()))
+				{
+					UE_LOG(LogDungeonGeneration, Error, TEXT("Portal graph: room bounds overlap at node %d"), Layer[Index]);
+					FailLayer();
+					return;
+				}
+			}
+		}
+		for (int32 NodeId : Layer) AddPlacedRoom(Nodes[NodeId].Room, nullptr);
+		if (Depth == 0) StartRoom = Nodes[Layer[0]].Room;
+	}
+
+	for (int32 Depth = 0; Depth < FinalDepth; ++Depth)
+	{
+		const TArray<int32>& Parents = NodeLayers[Depth];
+		const TArray<int32>& NextLayer = NodeLayers[Depth + 1];
+		TArray<TArray<int32>> Targets;
+		Targets.SetNum(Parents.Num());
+		// Give each parent an exit, then ensure every child is reachable. A layer can converge.
+		for (int32 Parent = 0; Parent < Parents.Num(); ++Parent) Targets[Parent].Add(NextLayer[Parent % NextLayer.Num()]);
+		for (int32 Child = 0; Child < NextLayer.Num(); ++Child)
+		{
+			bool bConnected = false;
+			for (const TArray<int32>& Edges : Targets) bConnected |= Edges.Contains(NextLayer[Child]);
+			if (!bConnected)
+			{
+				const int32 Parent = Child % Parents.Num();
+				if (Targets[Parent].Num() >= Layout.MaxPortalsPerRoom) { ClearGeneration(); OnDungeonGenerated.Broadcast(false); return; }
+				Targets[Parent].Add(NextLayer[Child]);
+			}
+		}
+		for (int32 Parent = 0; Parent < Parents.Num(); ++Parent)
+		{
+			ADungeonRoomBase* From = Nodes[Parents[Parent]].Room;
+			TArray<UDungeonPortalPointComponent*> Points;
+			From->GetComponents<UDungeonPortalPointComponent>(Points);
+			for (int32 Slot = 0; Slot < Targets[Parent].Num(); ++Slot)
+			{
+				const FNode& To = Nodes[Targets[Parent][Slot]];
+				TSubclassOf<ADungeonPortal> PortalClass = ADungeonPortal::StaticClass();
+				for (const FDungeonPortalStyle& Style : Layout.PortalStyles)
+				{
+					if (Style.DestinationType == To.Type && Style.PortalClass) { PortalClass = Style.PortalClass; break; }
+				}
+				FTransform PortalTransform = From->GetActorTransform();
+				PortalTransform.SetLocation(From->GetActorTransform().TransformPosition(
+					FVector(From->RoomDimensions.Depth * 0.75f, (Slot == 0 ? -1.f : 1.f) * From->RoomDimensions.Width * 0.25f, 100.f)));
+				for (UDungeonPortalPointComponent* Point : Points)
+				{
+					if (Point && Point->Slot == Slot) { PortalTransform = Point->GetComponentTransform(); break; }
+				}
+				ADungeonPortal* Portal = GetWorld()->SpawnActorDeferred<ADungeonPortal>(PortalClass, PortalTransform);
+				if (!Portal) { ClearGeneration(); OnDungeonGenerated.Broadcast(false); return; }
+				Portal->TargetNodeId = To.Id;
+				Portal->FinishSpawning(PortalTransform);
+				SpawnedActors.Add(Portal);
+				FDungeonConnectionStruct& Connection = Connections.AddDefaulted_GetRef();
+				Connection.FromRoom = From;
+				Connection.ToRoom = To.Room;
+				Connection.Connector = Portal;
+				Connection.TargetNodeId = To.Id;
+				Connection.Opening = To.Room->GetActorTransform();
+			}
+		}
+	}
+	PopulateGlobalContent(EDungeonContentCategoryType::Puzzle, Layout.PuzzleSet, Layout.PuzzleCount);
+	PopulateGlobalContent(EDungeonContentCategoryType::SecretMerchant, Layout.SecretMerchantSet, Layout.SecretMerchantCount);
+	RebuildNavigation();
+	OnDungeonGenerated.Broadcast(true);
 }
 
 bool ADungeonGenerator::ValidateGridRoom(const ADungeonRoomBase* Room, bool bRequireBack, const FString& Context) const

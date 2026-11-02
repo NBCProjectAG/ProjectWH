@@ -115,6 +115,10 @@ public:
 	 */
 	void SetFloorStartRoom(AActor* StartRoom);
 
+	/** 서버가 이 플레이어가 볼 방을 지정한다. 횃불 이펙트는 소유 클라이언트에서만 켠다. */
+	void SetActiveTorchRoom(AActor* Room);
+	AActor* GetActiveTorchRoom() const { return ActiveTorchRoom; }
+
 	UFUNCTION(Server, Reliable)
 	void Server_NotifyFloorReady(AActor* StartRoom);
 
@@ -154,8 +158,16 @@ private:
 	UFUNCTION()
 	void OnRep_FloorStartRoom();
 
+	UFUNCTION()
+	void OnRep_ActiveTorchRoom();
+
 	UPROPERTY(ReplicatedUsing = OnRep_FloorStartRoom)
 	TObjectPtr<AActor> FloorStartRoom;
+
+	UPROPERTY(ReplicatedUsing = OnRep_ActiveTorchRoom)
+	TObjectPtr<AActor> ActiveTorchRoom;
+
+	TWeakObjectPtr<AActor> LocallyActiveTorchRoom;
 
 	UPROPERTY(Config)
 	bool bShowReviveCutscene = true;
