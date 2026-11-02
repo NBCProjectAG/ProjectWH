@@ -126,6 +126,15 @@ private:
     void StopStageTask();
     void StartCharge();
     void UpdateCharge();
+    // 이동 틱 안에서 받은 충돌은 저장만 하고 다음 갱신에서 모션을 전환
+    // 충돌 콜백 도중 루트 이동을 제거하면 같은 이동 틱의 처리가 꼬일 수 있음
+    UFUNCTION() void OnChargeCapsuleHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
+        UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+    bool IsChargeWall(const FHitResult& Hit) const;
+    FHitResult PendingWallHit;
+    bool bPendingWallHit = false;
+    FVector ChargeProgressLocation = FVector::ZeroVector;
+    double ChargeProgressAt = 0.;
     UFUNCTION() void OnStageFinished();
     UFUNCTION() void FinishChargeMovement();
     void BeginRecovery(bool bBlocked, const FHitResult* WallHit = nullptr);
@@ -141,6 +150,7 @@ private:
     FTimerHandle UpdateTimer;
     double LastUpdateAt = 0.;
     double ChargeStartedAt = 0.;
+    double StageDeadline = 0.;
     uint16 ChargeRootMotionId = 0;
     void StopChargeRootMotion();
     // 가까워지거나 지나친 뒤 뒤늦게 꺾어 쫓아가지 않도록 이번 돌진의 방향 고정 여부 기억

@@ -91,6 +91,7 @@ void UWHChampionChargeAbility::ActivateAbility(const FGameplayAbilitySpecHandle 
     StompTransitionAt = StompImpactAt = 0.;
     ChargeHitActors.Reset();
     bChargeHitPlayer = false;
+    bPendingWallHit = false;
     if (auto* Settings = M->FindComponentByClass<UWHChampionCombatComponent>())
         Settings->LastChargeResult = EWHChampionChargeResult::None;
     LastUpdateAt = GetWorld()->GetTimeSeconds();
@@ -103,6 +104,8 @@ bool UWHChampionChargeAbility::PlayStage(UAnimMontage* Montage, float Rate)
     StopStageTask();
     if (!Montage) return false;
     ActiveMontage = Montage;
+    StageDeadline = GetWorld()->GetTimeSeconds() + Montage->GetPlayLength()
+        / (FMath::Max(.1f, Rate) * FMath::Max(.01f, Montage->RateScale)) + 1.;
     MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage,
         FMath::Max(.1f, Rate), NAME_None, true);
     if (!MontageTask) return false;
@@ -179,6 +182,10 @@ void UWHChampionChargeAbility::StartCharge()
         return;
     }
     bHoldingJumpPreparation = false;
+    bPendingWallHit = false;
+    ChargeProgressLocation = Monster->GetActorLocation();
+    ChargeProgressAt = GetWorld()->GetTimeSeconds();
+    Monster->GetCapsuleComponent()->OnComponentHit.AddUniqueDynamic(this, &ThisClass::OnChargeCapsuleHit);
     Stage = EStage::Charge;
     bChargeDirectionLocked = false;
     if (!PlayStage(LoopMontage.Get(), ChargePlayRate)) { CancelCharge(); return; }
@@ -235,6 +242,10 @@ void UWHChampionChargeAbility::UpdateCharge()
             Settings->NextApproachTime += FMath::Max(0., Now - LastUpdateAt);
     LastUpdateAt = Now;
     auto* Settings = M->FindComponentByClass<UWHChampionCombatComponent>();
+    // 회복·기상 완료 알림이 누락돼도 AI의 행동 잠금이 계속 남지 않게 정리
+    if ((Stage == EStage::Recover || Stage == EStage::GetUp || Stage == EStage::Stomp)
+        && Now > StageDeadline)
+    { CancelCharge(); return; }
     if (Stage == EStage::Prepare && bJumpFollowup)
     {
         const bool bCanLaunch = CanLaunchJumpFollowup();
@@ -297,6 +308,14 @@ void UWHChampionChargeAbility::UpdateCharge()
     else if (Stage == EStage::Charge)
     {
         const float Elapsed = static_cast<float>(Now - ChargeStartedAt);
+        // 같은 프레임에 시간이 끝나더라도 실제 벽 충돌을 먼저 처리
+        if (bPendingWallHit)
+        {
+            const FHitResult Hit = PendingWallHit;
+            bPendingWallHit = false;
+            BeginRecovery(true, &Hit);
+            return;
+        }
         if (Elapsed >= FMath::Max(.1f, ChargeDuration))
         {
             FinishChargeMovement();
@@ -322,17 +341,23 @@ void UWHChampionChargeAbility::UpdateCharge()
         if (CarryComponent && CarryComponent->GetCarriedCharacter())
             Query.AddIgnoredActor(CarryComponent->GetCarriedCharacter());
         const FVector Start = M->GetActorLocation();
-        FHitResult Hit;
-        if (GetWorld()->SweepSingleByChannel(Hit, Start, Start + M->GetActorForwardVector() * FMath::Max(15.f, CurrentSpeed * Dt),
+        TArray<FHitResult> Hits;
+        GetWorld()->SweepMultiByChannel(Hits, Start, Start + M->GetActorForwardVector() * FMath::Max(15.f, CurrentSpeed * Dt),
             FQuat::Identity, Capsule->GetCollisionObjectType(),
-            FCollisionShape::MakeCapsule(FMath::Max(1.f, Capsule->GetScaledCapsuleRadius() - 2.f),
-                FMath::Max(1.f, Capsule->GetScaledCapsuleHalfHeight() - 3.f)), Query,
-            FCollisionResponseParams(Capsule->GetCollisionResponseToChannels())) && Hit.bBlockingHit && Hit.ImpactNormal.Z < .5f)
+            FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(),
+                FMath::Max(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight() - 1.f)), Query,
+            FCollisionResponseParams(Capsule->GetCollisionResponseToChannels()));
+        for (const FHitResult& Hit : Hits)
         {
-            // 보스 캡슐이 먼저 벽에 닿는 경우도 같은 충돌 피해 경로로 처리
-            BeginRecovery(true, &Hit);
+            if (IsChargeWall(Hit)) { BeginRecovery(true, &Hit); return; }
         }
-        else if (WHChampionPatternDistance::ShouldEndMiss(Elapsed,
+        // 기둥 모서리에 걸려 이동하지 못해도 돌진 루프 전체를 기다리지 않음
+        // 벽을 확인하지 못한 정체는 넘어짐으로 꾸미지 않고 제자리 회복으로 종료
+        if (FVector::Dist2D(Start, ChargeProgressLocation) >= 5.f)
+        { ChargeProgressLocation = Start; ChargeProgressAt = Now; }
+        if (Now - ChargeProgressAt >= .3)
+        { BeginRecovery(true); return; }
+        if (WHChampionPatternDistance::ShouldEndMiss(Elapsed,
             FVector::DotProduct(ToTarget, M->GetActorForwardVector()), bChargeHitPlayer,
             CarryComponent && CarryComponent->GetCarriedCharacter()))
         {
@@ -341,6 +366,21 @@ void UWHChampionChargeAbility::UpdateCharge()
             FinishChargeMovement();
         }
     }
+}
+
+bool UWHChampionChargeAbility::IsChargeWall(const FHitResult& Hit) const
+{
+    const auto* M = Monster.Get();
+    // 바닥과 캐릭터는 벽 충돌이 아님. 처음부터 기둥과 겹친 관통 결과도 놓치지 않음
+    return M && Hit.bBlockingHit && !Cast<APawn>(Hit.GetActor())
+        && (Hit.bStartPenetrating ? Hit.Normal.Z < .5f : !M->GetCharacterMovement()->IsWalkable(Hit));
+}
+
+void UWHChampionChargeAbility::OnChargeCapsuleHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
+    UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+    if (IsActive() && Stage == EStage::Charge && !bPendingWallHit && IsChargeWall(Hit))
+    { PendingWallHit = Hit; bPendingWallHit = true; }
 }
 
 void UWHChampionChargeAbility::FinishChargeMovement()
@@ -355,8 +395,7 @@ void UWHChampionChargeAbility::BeginRecovery(bool bBlocked, const FHitResult* Wa
     // 피해 처리 중 다른 콜백이 와도 충돌 피해가 중복되지 않도록 먼저 단계 전환
     Stage = EStage::Recover;
     auto* Settings = Monster.IsValid() ? Monster->FindComponentByClass<UWHChampionCombatComponent>() : nullptr;
-    const bool bWall = bBlocked && WallHit && WallHit->bBlockingHit
-        && WallHit->ImpactNormal.Z < .5f && !Cast<APawn>(WallHit->GetActor());
+    const bool bWall = bBlocked && WallHit && IsChargeWall(*WallHit);
     // 충돌 당시 붙잡고 있었는지를 피해 전에 기억. 벽 피해로 대상이 죽어 해제돼도 넘어짐으로 바뀌면 안 됨
     const bool bWasCarrying = CarryComponent && CarryComponent->GetCarriedCharacter();
     bool bBroken = false;
@@ -453,6 +492,8 @@ void UWHChampionChargeAbility::RestoreRootMotionMode()
 
 void UWHChampionChargeAbility::StopChargeRootMotion()
 {
+    if (Monster.IsValid()) Monster->GetCapsuleComponent()->OnComponentHit.RemoveAll(this);
+    bPendingWallHit = false;
     if (ChargeRootMotionId && Monster.IsValid())
         Monster->GetCharacterMovement()->RemoveRootMotionSourceByID(ChargeRootMotionId);
     ChargeRootMotionId = 0;

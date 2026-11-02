@@ -27,6 +27,13 @@ private:
     void UpdateJump();
     bool FindLandingGround(const FVector& Wanted, FVector& Ground) const;
     void ApplyLandingDamage();
+    void CompleteLanding();
+    // 공중에서 막히면 목표점으로 다시 끌지 않고 실제 중력으로 그 자리에서 낙하
+    bool bObstructedFall = false;
+    double ObstructedAt = 0.;
+    float ObstructedPoseTime = 0.f;
+    bool bRootMotionSaved = false;
+    uint8 SavedRootMotionMode = 0;
     void RestoreMovement(bool bInAir);
     UFUNCTION() void FinishJump();
     UFUNCTION() void CancelJump();
