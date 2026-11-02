@@ -16,9 +16,9 @@
 #include "Templates/UnrealTemplate.h"
 
 #include "WHTreasureChest.h"
+#include "WH/Item/Actors/WHRelicOrb.h"
 #include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
-#include "WH/Item/Components/WHRelicComponent.h"
 #include "WH/Item/Data/WHItemDefinitionDataAsset.h"
 #include "WH/Item/Fragments/Relic/WHItemRelicEffectFragment.h"
 #include "WH/Item/Types/WHItemCategoryType.h"
@@ -54,6 +54,7 @@ UWHLootComponent::UWHLootComponent()
 {
 	SetIsReplicatedByDefault(true);
 	InteractionText = NSLOCTEXT("WHLoot", "Loot", "루팅");
+	RelicOrbClass = AWHRelicOrb::StaticClass();
 }
 
 void UWHLootComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -334,8 +335,6 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 	UWHItemInstanceStatsComponent* InstanceStats =
 		PS->FindComponentByClass<UWHItemInstanceStatsComponent>();
 	
-	UWHRelicComponent* RelicComponent =
-	PS->FindComponentByClass<UWHRelicComponent>();
 
 	// 개인 루팅: 이 플레이어가 처음 루팅할 때 자기 몫을 굴린다
 	TMap<FName, int32>* Items = PendingLoot.Find(PS);
@@ -448,6 +447,8 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 	}
 
 		FName NotFitItemId;
+	// 이번에 떨군 유물 오브 수 (여러 개면 좌우로 번갈아 벌린다)
+	int32 RelicOrbsSpawned = 0;
 
 	TMap<FName, FWHLootEquipmentCacheStruct>& EquipmentCache =
 		PendingEquipment.FindOrAdd(PS);
@@ -503,31 +504,19 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 
 		if (bIsRelic)
 		{
-			// 유물 보관함이 없으면 일반 인벤토리로 우회하지 않습니다.
-			// 남은 보상도 삭제하지 않습니다.
-			if (!IsValid(RelicComponent))
+			// 유물은 이 플레이어만 주울 수 있는 오브로 떨군다. 획득 기록은 주울 때 한다
+			while (RemainingCount > 0)
 			{
-				UE_LOG(LogTemp, Error,	TEXT("[WHLootRelic] Relic component missing. Item=%s"),	*ItemId.ToString());
-				continue;
+				if (!AWHRelicOrb::SpawnForLooter(RelicOrbClass, Looter, GetOwner()->GetActorLocation(), ItemId, ItemRow->Icon, RelicOrbsSpawned))
+				{
+					UE_LOG(LogTemp, Error, TEXT("[WHLootRelic] Orb spawn failed; reward retained. Item=%s"), *ItemId.ToString());
+					break;
+				}
+				++RelicOrbsSpawned;
+				--RemainingCount;
 			}
 
-			const int32 AddedCount =
-				RelicComponent->AddRelic(ItemId, RemainingCount);
-
-			if (AddedCount <= 0)
-			{
-				UE_LOG(LogTemp, Warning, TEXT("[WHLootRelic] Add failed; reward retained. Item=%s"), *ItemId.ToString());
-				continue;
-			}
-
-			RemainingCount -= AddedCount;
-
-			if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
-			{
-				WHPS->RecordItemAcquired(ItemId, AddedCount);
-			}
-
-			UE_LOG(LogTemp, Log, TEXT("[WHLootRelic] Added Item=%s Count=%d Remaining=%d"),	*ItemId.ToString(),	AddedCount,	RemainingCount);
+			UE_LOG(LogTemp, Log, TEXT("[WHLootRelic] Dropped orbs Item=%s Remaining=%d"), *ItemId.ToString(), RemainingCount);
 		}
 		else if (ItemRow->EquipmentType == EGridEquipmentSlot::None)
 			{

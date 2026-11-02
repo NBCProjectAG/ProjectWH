@@ -55,6 +55,15 @@ void UWHFloatingOrbComponent::SetOrbMaterial(UMaterialInterface* NewMaterial)
 	UpdateLightColor();
 }
 
+void UWHFloatingOrbComponent::PlayAbsorbPulse()
+{
+	if (PulseTime < 0.f)
+	{
+		PulseBaseScale = GetRelativeScale3D();
+	}
+	PulseTime = 0.f;
+}
+
 void UWHFloatingOrbComponent::UpdateLightColor()
 {
 	UMaterialInterface* Material = GetMaterial(0);
@@ -87,4 +96,23 @@ void UWHFloatingOrbComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	SmoothVelocity = FMath::Lerp(SmoothVelocity, Owner->GetVelocity(), 1.f - FMath::Exp(-TrailSmoothing * DeltaTime));
 
 	SetWorldLocation(Owner->GetActorLocation() + GetRelativeOffset());
+
+	// 흡수 반짝임: 빠르게 부풀었다가 천천히 돌아온다
+	if (PulseTime >= 0.f)
+	{
+		constexpr float PulseDuration = 0.45f;
+		PulseTime += DeltaTime;
+		const float T = FMath::Clamp(PulseTime / PulseDuration, 0.f, 1.f);
+		const float Amount = FMath::Sin(FMath::Sqrt(T) * UE_PI);
+		SetRelativeScale3D(PulseBaseScale * (1.f + 0.4f * Amount));
+		if (OrbLight)
+		{
+			// 잠깐이라 평소(얼굴이 안 날아가는 세기)보다 훨씬 밝게 번쩍여도 된다
+			OrbLight->SetIntensity(LightIntensity * (1.f + 20.f * Amount));
+		}
+		if (T >= 1.f)
+		{
+			PulseTime = -1.f;
+		}
+	}
 }

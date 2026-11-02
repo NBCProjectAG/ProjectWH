@@ -24,6 +24,9 @@ public:
 	/** 오브 머티리얼을 바꾼다 (nullptr = BP에 넣은 기본). 오브 조명 색은 머티리얼의 Color 파라미터를 따른다 */
 	void SetOrbMaterial(UMaterialInterface* NewMaterial);
 
+	/** 무언가를 흡수했을 때 오브가 한 번 커졌다 돌아오고 조명이 번쩍인다 (겉모습 전용) */
+	void PlayAbsorbPulse();
+
 protected:
 	virtual void OnRegister() override;
 	virtual void BeginPlay() override;
@@ -77,6 +80,10 @@ private:
 	/** BP에 넣은 기본 머티리얼 (원소 해제 때 돌아갈 것) */
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> DefaultMaterial;
+
+	/** 흡수 반짝임: 시작 후 지난 시간 (음수 = 안 함), 반짝이기 전 크기 */
+	float PulseTime = -1.f;
+	FVector PulseBaseScale = FVector::OneVector;
 
 	FVector SmoothVelocity = FVector::ZeroVector;
 	float SmoothYaw = 0.f;

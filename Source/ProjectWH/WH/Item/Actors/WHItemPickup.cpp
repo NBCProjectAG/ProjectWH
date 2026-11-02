@@ -11,10 +11,20 @@
 #include "Components/SphereComponent.h"
 #include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 
+#include "WH/Interaction/WHItemPickupInteractableComponent.h"
 #include "WH/Item/Components/WHRelicComponent.h"
 #include "WH/Item/Data/WHItemDefinitionDataAsset.h"
 #include "WH/Item/Fragments/Relic/WHItemRelicEffectFragment.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
+
+AWHItemPickup::AWHItemPickup()
+{
+	// 부모가 묶어 둔 겹침 줍기(닿으면 자동으로 줍기)를 끈다
+	Trigger->OnComponentBeginOverlap.Clear();
+	// 상호작용 겹침 검사(WorldDynamic)에 잡히게
+	Trigger->SetCollisionObjectType(ECC_WorldDynamic);
+	Interactable = CreateDefaultSubobject<UWHItemPickupInteractableComponent>(TEXT("Interactable"));
+}
 
 int32 AWHItemPickup::ReceiveItems_Implementation(APawn* Pawn, FName InDefinitionId, int32 RequestedCount)
 {
@@ -196,31 +206,6 @@ int32 AWHItemPickup::ReceiveItems_Implementation(APawn* Pawn, FName InDefinition
 		return 0;
 	}
 
-	if (bRelicStatePrepared)
-	{
-		// 드롭한 유물은 한 개 단위로 기존 상태를 복원합니다.
-		if (Count != 1	|| RequestedCount != 1	|| PreparedRelic.DefinitionId != InDefinitionId)
-		{
-			UE_LOG(	LogTemp,Warning,TEXT("[WHRelicDrop] Pickup state mismatch. Item=%s"),*InDefinitionId.ToString());
-
-			return 0;
-		}
-
-		const FWHRelicEntry RelicData = PreparedRelic;
-
-		if (!RelicComponent->AddRelicWithState(RelicData))
-		{
-			// 획득 실패 시 픽업과 보관된 상태를 유지합니다.
-			return 0;
-		}
-
-		PreparedRelic = FWHRelicEntry();
-		bRelicStatePrepared = false;
-
-		// 부모 TryCollect가 수량을 차감하고 픽업을 제거합니다.
-		return 1;
-	}
-	
 	const int32 AddedCount =
 		RelicComponent->AddRelic(InDefinitionId, RequestedCount);
 
@@ -267,40 +252,12 @@ bool AWHItemPickup::InitializeDroppedItem(
 	Count = InCount;
 
 	PreparedEquipment.Reset();
-	PreparedRelic = FWHRelicEntry();
-	bRelicStatePrepared = false;
 	bEquipmentStatsPrepared = EquipmentStats != nullptr;
 
 	if (EquipmentStats)
 	{
 		PreparedEquipment.Add(*EquipmentStats);
 	}
-
-	return true;
-}
-
-bool AWHItemPickup::InitializeDroppedRelic(
-	const FWHRelicEntry& InEntry)
-{
-	if (!InEntry.InstanceId.IsValid()
-		|| InEntry.DefinitionId.IsNone()
-		|| InEntry.RemainingActivations < INDEX_NONE
-		|| InEntry.RemainingActivations == 0)
-	{
-		return false;
-	}
-
-	if (!InitializeDroppedItem(
-		InEntry.DefinitionId,
-		1,
-		nullptr))
-	{
-		return false;
-	}
-
-	PreparedRelic = InEntry;
-	PreparedRelic.EquippedSlotIndex = INDEX_NONE;
-	bRelicStatePrepared = true;
 
 	return true;
 }
@@ -316,29 +273,31 @@ void AWHItemPickup::ActivatePickup()
 	bCanCollect = true;
 
 	ForceNetUpdate();
+}
 
-	if (!Trigger)
+bool AWHItemPickup::CanPickup(const APawn* Pawn) const
+{
+	// 클라는 bCanCollect를 모르니 남은 수량만 보고, 서버가 TryPickup에서 다시 확인한다
+	return Pawn && Pawn->IsPlayerControlled() && Count > 0;
+}
+
+void AWHItemPickup::TryPickup(APawn* Pawn)
+{
+	// 부모 TryCollect는 트리거 겹침을 요구해서 F 거리(상호작용 범위)와 맞지 않는다. 같은 처리를 겹침 검사 없이 한다
+	if (!HasAuthority() || !bCanCollect || !CanPickup(Pawn))
 	{
 		return;
 	}
 
-	// 수집 대기 중 이미 겹쳐 있던 캐릭터도 확인합니다.
-	TArray<AActor*> OverlappingActors;
+	const int32 AddedCount = FMath::Clamp(ReceiveItems(Pawn, DefinitionId, Count), 0, Count);
+	Count -= AddedCount;
 
-	Trigger->GetOverlappingActors(
-		OverlappingActors,
-		APawn::StaticClass());
-
-	for (AActor* OverlappingActor : OverlappingActors)
+	if (Count == 0)
 	{
-		if (IsActorBeingDestroyed() || Count <= 0)
-		{
-			break;
-		}
-
-		if (APawn* OverlappingPawn = Cast<APawn>(OverlappingActor))
-		{
-			TryCollect(OverlappingPawn);
-		}
+		Destroy();
+	}
+	else if (AddedCount > 0)
+	{
+		ForceNetUpdate();
 	}
 }
