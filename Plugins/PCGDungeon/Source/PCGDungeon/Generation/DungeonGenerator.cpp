@@ -1,6 +1,7 @@
 #include "Generation/DungeonGenerator.h"
 #include "PCGDungeon.h"
 #include "Rooms/DungeonRoomBase.h"
+#include "Rooms/DungeonRoomPlacementListener.h"
 #include "Connectors/DungeonClosingWall.h"
 #include "Connectors/DungeonDoor.h"
 #include "Connectors/DungeonPortal.h"
@@ -310,7 +311,7 @@ void ADungeonGenerator::GeneratePortalGraph()
 				}
 			}
 		}
-		for (int32 NodeId : Layer) AddPlacedRoom(Nodes[NodeId].Room, nullptr);
+		for (int32 NodeId : Layer) AddPlacedRoom(Nodes[NodeId].Room, nullptr, NodeId);
 		if (Depth == 0) StartRoom = Nodes[Layer[0]].Room;
 	}
 
@@ -507,8 +508,10 @@ void ADungeonGenerator::ReleaseRoomCell(ADungeonRoomBase* Room)
 	}
 }
 
-void ADungeonGenerator::AddPlacedRoom(ADungeonRoomBase* Room, UDungeonExitPointComponent* AttachedAt)
+void ADungeonGenerator::AddPlacedRoom(ADungeonRoomBase* Room, UDungeonExitPointComponent* AttachedAt, int32 StableRoomId)
 {
+	if (!IsValid(Room)) return;
+	const int32 RoomId = StableRoomId == INDEX_NONE ? PlacedRooms.Num() : StableRoomId;
 	SpawnedActors.Add(Room);
 	PlacedRooms.Add(Room);
 
@@ -526,6 +529,18 @@ void ADungeonGenerator::AddPlacedRoom(ADungeonRoomBase* Room, UDungeonExitPointC
 	}
 
 	PopulateLocalContent(Room);
+
+	// Portal rooms reach this point only after their layer was moved to its final location.
+	// Keep the decoration stream independent from the layout/content random stream.
+	TArray<UActorComponent*> Components;
+	Room->GetComponents(Components);
+	for (UActorComponent* Component : Components)
+	{
+		if (Component && Component->GetClass()->ImplementsInterface(UDungeonRoomPlacementListener::StaticClass()))
+		{
+			IDungeonRoomPlacementListener::Execute_OnDungeonRoomPlaced(Component, BaseSeed, RoomId);
+		}
+	}
 }
 
 void ADungeonGenerator::GenerateNextRoom()
