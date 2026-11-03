@@ -133,7 +133,7 @@ private:
 	void ReleaseRoomCell(ADungeonRoomBase* Room);
 
 	// Registers a placed room (depth, content) and the passage it was attached through.
-	void AddPlacedRoom(ADungeonRoomBase* Room, UDungeonExitPointComponent* AttachedAt);
+	void AddPlacedRoom(ADungeonRoomBase* Room, UDungeonExitPointComponent* AttachedAt, int32 StableRoomId = INDEX_NONE);
 
 	// Places Layout.FinalRooms as a chain off the deepest open exit that fits. False if none does.
 	bool PlaceFinalRooms();
