@@ -23,8 +23,13 @@ struct FWHMonsterMeleePattern
     FName PatternName = NAME_None;
 
     // 현재 거리에서 실행 가능한 패턴끼리 상대 가중치로 선택한다. 0은 비활성화.
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, meta = (ClampMin = "0.0"))
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.0"))
     float SelectionWeight = 1.f;
+
+    // 같은 패턴을 다시 사용할 때까지의 시간. 0이면 기존처럼 제한 없이 선택한다.
+    // 공격 시작부터 계산하며, 몬스터마다 별도로 기억한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start", meta=(ClampMin="0.0", Units="s"))
+    float PatternCooldown = 0.f;
 
     // 공격 모션
     UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -44,6 +49,23 @@ struct FWHMonsterMeleePattern
     // 궁수의 주먹은 Fist, 활 휘두르기는 Bow처럼 나누어 쉬고 있는 무기에는 판정이 생기지 않게 한다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hit")
     FName HitboxId = NAME_None;
+
+    // 원투처럼 한 패턴에서 다른 손도 사용할 때 추가할 판정 이름.
+    // 각 손의 노티파이 구간은 따로 설정해서 쉬고 있는 손에는 피해가 생기지 않게 한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hit")
+    TArray<FName> AdditionalHitboxIds;
+
+    // 짧게 달려드는 공격의 전진 거리. 0이면 기존 공격처럼 사용하지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Travel", meta=(ClampMin="0.0", Units="cm"))
+    float LungeDistance = 0.f;
+
+    // 원본 몽타주 기준 전진 시작 시점. 이때부터 방향을 고정한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Travel", meta=(ClampMin="0.0", Units="s"))
+    float LungeStartTime = 0.25f;
+
+    // 원본 몽타주 기준 전진 시간. 재생 속도를 바꾸면 실제 시간도 함께 조절된다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Travel", meta=(ClampMin="0.05", Units="s"))
+    float LungeDuration = 0.45f;
 
     // 구체 판정을 쓰는 기존 능력에만 적용되는 전방 길이
     UPROPERTY(EditAnywhere, BlueprintReadOnly,
@@ -170,6 +192,12 @@ protected:
     TArray<FWHMonsterMeleePattern> AttackPatterns;
     
 private:
+    // BT는 기본 객체에서 공격 거리를 검사하므로 실제 몬스터의 능력 인스턴스에서 시간을 읽는다.
+    bool IsPatternReady(const AWHMonsterCharacterBase* Monster, const FWHMonsterMeleePattern& Pattern) const;
+
+    // 기본 객체에는 기록하지 않는다. 이 몬스터가 실제로 시작한 패턴만 기록한다.
+    TMap<FName, double> PatternLastStartTimes;
+
     // 이번 능력이 연 상자만 종료한다. 다른 공격 컴포넌트의 판정은 건드리지 않는다.
     TArray<TWeakObjectPtr<UWHMonsterWeaponHitbox>> ActiveHitboxes;
     // 회전을 고정한 몬스터
@@ -195,6 +223,11 @@ private:
     // 공격 중 회전 갱신
     FTimerHandle AttackTurnTimerHandle;
     void UpdateAttackRotation();
+
+    // 중단되면 예약도 취소하고, 전진 중에는 캐릭터 이동 충돌을 그대로 사용한다.
+    FTimerHandle PatternLungeTimerHandle;
+    bool bPatternLungeStarted = false;
+    void BeginPatternLunge();
     
     // 공격 시작 시 선택하고 종료까지 유지
     UPROPERTY(Transient)

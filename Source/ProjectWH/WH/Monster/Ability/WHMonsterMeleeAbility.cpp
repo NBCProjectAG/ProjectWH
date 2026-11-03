@@ -101,6 +101,7 @@ void UWHMonsterMeleeAbility::ActivateAbility(
     
     // 공격마다 타격 여부 초기화
     bHitProcessed = false;
+    bPatternLungeStarted = false;
 
     if ((!bUseWeaponHitbox && !HitEventTag.IsValid()) || !DamageEffectClass)
     {
@@ -122,7 +123,8 @@ void UWHMonsterMeleeAbility::ActivateAbility(
     {
         TInlineComponentArray<UWHMonsterWeaponHitbox*> Boxes(Monster);
         for (auto* Box : Boxes)
-            if (Box->HitboxId == (ActiveAttackPattern.HitboxId.IsNone() ? AttackHitboxId : ActiveAttackPattern.HitboxId))
+            if (Box->HitboxId == (ActiveAttackPattern.HitboxId.IsNone() ? AttackHitboxId : ActiveAttackPattern.HitboxId)
+                || ActiveAttackPattern.AdditionalHitboxIds.Contains(Box->HitboxId))
             {
                 Box->OnWeaponContact.AddUniqueDynamic(this, &ThisClass::OnWeaponHit);
                 Box->BeginAttack();
@@ -248,7 +250,7 @@ void UWHMonsterMeleeAbility::ActivateAbility(
     // 자세에서 분리한 수평 이동량은 지정한 커브로 캐릭터 이동에 반영
     // 해당 커브가 없는 공격은 기존 동작 유지
     const UAnimMontage* TravelMontage = ActiveAttackPattern.Montage.Get();
-    if (!TravelMontage->SlotAnimTracks.IsEmpty()
+    if (ActiveAttackPattern.LungeDistance <= 0.f && !TravelMontage->SlotAnimTracks.IsEmpty()
         && !TravelMontage->SlotAnimTracks[0].AnimTrack.AnimSegments.IsEmpty())
     {
         float SequenceTime = 0.f;
@@ -277,8 +279,19 @@ void UWHMonsterMeleeAbility::ActivateAbility(
         }
     }
 
+    // 재생 직전 기록해서 중단된 공격도 즉시 연속 사용하지 않게 한다.
+    if (ActiveAttackPattern.PatternCooldown > 0.f)
+        PatternLastStartTimes.Add(ActiveAttackPattern.PatternName, GetWorld()->GetTimeSeconds());
+
     if (HitTask) HitTask->ReadyForActivation();
     MontageTask->ReadyForActivation();
+    if (IsActive() && ActiveAttackPattern.LungeDistance > 0.f)
+    {
+        const float Delay = ActiveAttackPattern.LungeStartTime / FMath::Max(0.1f, ActiveAttackPattern.PlayRate);
+        if (Delay <= KINDA_SMALL_NUMBER) BeginPatternLunge();
+        else GetWorld()->GetTimerManager().SetTimer(PatternLungeTimerHandle, this,
+            &ThisClass::BeginPatternLunge, Delay, false);
+    }
 }
 
 void UWHMonsterMeleeAbility::EndAbility(
@@ -315,6 +328,7 @@ void UWHMonsterMeleeAbility::EndAbility(
     {
         World->GetTimerManager().ClearTimer(
             AttackTurnTimerHandle);
+        World->GetTimerManager().ClearTimer(PatternLungeTimerHandle);
     }
 
     AttackTurnTarget.Reset();
@@ -499,6 +513,7 @@ void UWHMonsterMeleeAbility::OnMeleeHitEvent(
 
 void UWHMonsterMeleeAbility::UpdateAttackRotation()
 {
+    if (bPatternLungeStarted) return;
     AWHMonsterCharacterBase* Monster =
         RotationLockedMonster.Get();
     AActor* Target = AttackTurnTarget.Get();
@@ -647,6 +662,25 @@ bool UWHMonsterMeleeAbility::CanStartMeleeAttackWithDistance(
     return !bBlocked;
 }
 
+bool UWHMonsterMeleeAbility::IsPatternReady(
+    const AWHMonsterCharacterBase* Monster, const FWHMonsterMeleePattern& Pattern) const
+{
+    if (Pattern.PatternCooldown <= 0.f) return true;
+    if (!Monster || !Monster->GetWorld()) return false;
+
+    // 기본 객체로 검사하더라도 해당 몬스터의 실제 사용 기록을 확인한다.
+    const UWHMonsterMeleeAbility* Instance = this;
+    if (HasAnyFlags(RF_ClassDefaultObject))
+    {
+        auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Monster);
+        const FGameplayAbilitySpec* Spec = ASC ? ASC->FindAbilitySpecFromClass(GetClass()) : nullptr;
+        Instance = Spec ? Cast<UWHMonsterMeleeAbility>(Spec->GetPrimaryInstance()) : nullptr;
+    }
+    if (!Instance) return true;
+    const double* LastStart = Instance->PatternLastStartTimes.Find(Pattern.PatternName);
+    return !LastStart || Monster->GetWorld()->GetTimeSeconds() - *LastStart >= Pattern.PatternCooldown;
+}
+
 bool UWHMonsterMeleeAbility::CanStartMeleeAttack(
     const AWHMonsterCharacterBase* Monster,
     const AActor* Target) const
@@ -657,6 +691,7 @@ bool UWHMonsterMeleeAbility::CanStartMeleeAttack(
         for (const FWHMonsterMeleePattern& Pattern : AttackPatterns)
         {
             if (Pattern.SelectionWeight > 0.f && IsValid(Pattern.Montage.Get())
+                && IsPatternReady(Monster, Pattern)
                 && CanStartMeleeAttackWithDistance(
                     Monster, Target, Pattern.StartDistance))
             {
@@ -720,6 +755,7 @@ bool UWHMonsterMeleeAbility::SelectAttackPattern(
         const FWHMonsterMeleePattern& Pattern = AttackPatterns[Index];
 
         if (Pattern.SelectionWeight > 0.f && IsValid(Pattern.Montage.Get())
+                && IsPatternReady(Monster, Pattern)
             && CanStartMeleeAttackWithDistance(
                 Monster, Target, Pattern.StartDistance))
         {
@@ -770,4 +806,21 @@ void UWHMonsterMeleeAbility::OnWeaponHit(const FHitResult& Hit)
     // 기존 타격표와 전투 계산을 그대로 사용하고, 맞았는지를 결정하는 부분만 교체한다.
     FWHCombatStatics::StampDamageRow(*Spec.Data.Get(),DamageId,Monster);
     ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+}
+
+void UWHMonsterMeleeAbility::BeginPatternLunge()
+{
+    auto* Monster = CurrentActorInfo ? Cast<AWHMonsterCharacterBase>(CurrentActorInfo->AvatarActor.Get()) : nullptr;
+    if (!IsActive() || !Monster || Monster->IsDead() || !Monster->HasAuthority()) return;
+    bPatternLungeStarted = true;
+    if (auto* AI = Cast<AAIController>(Monster->GetController())) AI->StopMovement();
+    const float Duration = FMath::Max(0.05f, ActiveAttackPattern.LungeDuration)
+        / FMath::Max(0.1f, ActiveAttackPattern.PlayRate);
+    // 순간이동하지 않고 이동 컴포넌트로 전진하므로 벽과 플레이어 캡슐을 통과하지 않는다.
+    // 능력이 취소되면 이 태스크도 함께 종료되어 전진 힘이 남지 않는다.
+    auto* Task = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
+        this, TEXT("PatternLunge"), Monster->GetActorForwardVector(),
+        FMath::Max(0.f, ActiveAttackPattern.LungeDistance) / Duration, Duration,
+        false, nullptr, ERootMotionFinishVelocityMode::SetVelocity, FVector::ZeroVector, 0.f, true);
+    if (Task) Task->ReadyForActivation();
 }
