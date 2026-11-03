@@ -57,6 +57,9 @@ private:
 	void FinishFloorTransition();
 
 	void SpawnStartFeature(ADungeonRoomBase* StartRoom) const;
+
+	/** 1층 + 처음 시작한 런: 시작 방에 보급 시체 (시체 상태로 스폰한 몬스터) */
+	void SpawnStarterCorpse(ADungeonRoomBase* StartRoom) const;
 	void MovePlayersToStartRoom(const ADungeonRoomBase* StartRoom) const;
 	void HandleAllRoomsCleared();
 	void RefreshPayload();

@@ -39,6 +39,9 @@ struct FWHUIStackEntryStruct
 
 	EWHUILayerType Layer = EWHUILayerType::Menu;
 
+	/** 떠 있는 동안 캐릭터 조작을 막는다 (Menu 레이어여도 UI 전용 입력) */
+	bool bBlockGameInput = false;
+
 	/** 뷰모델이 여닫는 화면이면 그 뷰모델 (ESC로 닫을 때 씀) */
 	UPROPERTY()
 	TObjectPtr<UWHScreenViewModelBase> ScreenViewModel;
@@ -89,7 +92,7 @@ public:
 	bool HandleBackKey();
 
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
-	UUserWidget* PushWidget(EWHUILayerType Layer, TSubclassOf<UUserWidget> WidgetClass);
+	UUserWidget* PushWidget(EWHUILayerType Layer, TSubclassOf<UUserWidget> WidgetClass, bool bBlockGameInput = false);
 
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	void PopWidget(UUserWidget* Widget);

@@ -7,6 +7,8 @@
 #include "WH/Core/SaveGame/WHRunSaveGame.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Interaction/WHBonfirePortal.h"
+#include "WH/Interaction/WHLootComponent.h"
+#include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/PCG/WHDungeonConfigData.h"
 #include "WH/PCG/WHFloorModeData.h"
 #include "WH/PCG/WHRoomComponent.h"
@@ -297,6 +299,7 @@ void UWHRunState_Floor::FinishFloorTransition()
 	if (StartRoom)
 	{
 		SpawnStartFeature(StartRoom);
+		SpawnStarterCorpse(StartRoom);
 		MovePlayersToStartRoom(StartRoom);
 	}
 	SetPlayersInTransit(false);
@@ -378,6 +381,54 @@ void UWHRunState_Floor::SpawnStartFeature(ADungeonRoomBase* StartRoom) const
 		Room->AddRoomActor(Feature);
 	}
 	UE_LOG(LogTemp, Log, TEXT("[WHRunState_Floor] Start room feature: %s"), *GetNameSafe(Feature));
+}
+
+void UWHRunState_Floor::SpawnStarterCorpse(ADungeonRoomBase* StartRoom) const
+{
+	const AWHGameState* GS = GetGameState();
+	const AWHGameMode* GameMode = GS->GetWorld()->GetAuthGameMode<AWHGameMode>();
+	if (GS->GetCurrentFloor() != 1 || !Config->StarterCorpseClass || (GameMode && GameMode->IsResumedRun()))
+	{
+		return;
+	}
+
+	// 자리가 없으면 화톳불(안쪽 1/4) 옆, 플레이어가 서는 방 가운데를 피해 옆으로 방 폭의 1/4
+	const TArray<UWHRoomSpotComponent*> Spots = UWHRoomSpotComponent::FindSpots(StartRoom, EWHRoomSpotType::StarterCorpse);
+	const FTransform Center = GetRoomCenter(StartRoom);
+	FTransform CorpseTransform = Spots.Num() > 0
+		? Spots[0]->GetComponentTransform()
+		: FTransform(Center.GetRotation(), Center.TransformPosition(FVector(StartRoom->RoomDimensions.Depth * 0.25f, StartRoom->RoomDimensions.Width * 0.25f, 0.f)));
+
+	// 자리는 바닥, 캐릭터는 캡슐 가운데 기준
+	const AWHMonsterCharacterBase* Defaults = Config->StarterCorpseClass->GetDefaultObject<AWHMonsterCharacterBase>();
+	if (Defaults && Defaults->GetCapsuleComponent())
+	{
+		CorpseTransform.AddToTranslation(FVector(0.f, 0.f, Defaults->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.f));
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AWHMonsterCharacterBase* Corpse = StartRoom->GetWorld()->SpawnActor<AWHMonsterCharacterBase>(Config->StarterCorpseClass, CorpseTransform, Params);
+	if (!Corpse)
+	{
+		return;
+	}
+
+	// 몬스터 기본 드롭 대신 보급 보상. 죽기 전에 넣어야 사망 태그가 기본 드롭으로 열지 않는다
+	UWHLootComponent* Loot = Corpse->FindComponentByClass<UWHLootComponent>();
+	if (!Loot || !Loot->ActivateLootFromProfile(Config->StarterCorpseLootProfile))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[WHRunState_Floor] Starter corpse %s has no valid loot (profile %s)"),
+			*GetNameSafe(Corpse), *Config->StarterCorpseLootProfile.RowName.ToString());
+	}
+	Corpse->BecomeCorpse();
+
+	// 다음 층 생성 때 시작 방과 함께 사라지게
+	if (UWHRoomComponent* Room = StartRoom->FindComponentByClass<UWHRoomComponent>())
+	{
+		Room->AddRoomActor(Corpse);
+	}
+	UE_LOG(LogTemp, Log, TEXT("[WHRunState_Floor] Starter corpse: %s"), *GetNameSafe(Corpse));
 }
 
 void UWHRunState_Floor::MovePlayersToStartRoom(const ADungeonRoomBase* StartRoom) const

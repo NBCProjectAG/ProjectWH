@@ -65,6 +65,9 @@ public:
 	// 실행 중 선택한 몬스터에 테스트 충격
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Monster|HitReaction")
 	void TestPhysicalHit();
+
+	// 서버: 스폰 직후 사망 소음 없이 시체 상태로 전환 (1층 시작 보급 시체 등)
+	void BecomeCorpse();
 	
 	// 이 몬스터의 근접 공격 클래스
 	TSubclassOf<UWHMonsterMeleeAbility> GetMeleeAbilityClass() const
@@ -237,6 +240,9 @@ protected:
 
 	// 서버에서 사망 처리
 	virtual void HandleDeath();
+
+	// 서버: 사망 상태 전환 (bReportNoise면 주변 몬스터에 사망 소음)
+	void EnterDeadState(bool bReportNoise);
 
 	// 클라이언트에 사망 상태 도착
 	UFUNCTION()

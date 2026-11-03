@@ -29,6 +29,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|QuickSlot")
 	bool bKeepRegisteredWhenEmpty = true;
 
+	// 퀵슬롯 봉인 (인벤토리 봉인과 함께). true면 HUD도 Q·E 입력도 쓰지 않는다
+	UPROPERTY(EditDefaultsOnly, Category = "WH|QuickSlot")
+	bool bSealed = true;
+
 	// 입력 연결 검증용 초기 등록값. 각 값은 아이템 DT의 Row Name.
 	// 등록 UI 연결 후에는 비워두고 플레이 중 등록한다.
 	UPROPERTY(EditDefaultsOnly, Category = "WH|QuickSlot")

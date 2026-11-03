@@ -51,6 +51,12 @@ void UWHQuickSlotComponent::BeginPlay()
 
 	SelectedIndex = 0;
 
+	// 봉인 중: HUD를 만들지 않고 Q·E 요청에도 반응하지 않는다
+	if (bSealed)
+	{
+		return;
+	}
+
 	AWHPlayerController* PC = CastChecked<AWHPlayerController>(GetOwner());
 	
 	InventoryComponent =

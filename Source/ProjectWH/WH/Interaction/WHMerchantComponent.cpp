@@ -7,6 +7,8 @@
 #include "Net/UnrealNetwork.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/WHGameState.h"
+#include "WH/Item/Components/WHRelicComponent.h"
+#include "WH/Item/Types/WHItemCategoryType.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/Item/Settings/WHItemPriceProjectSettings.h"
 #include "WH/Item/Data/WHItemPriceRulesDataAsset.h"
@@ -126,8 +128,19 @@ bool UWHMerchantComponent::Buy(AWHPlayerState* Buyer, int32 OfferIndex)
 		return false;
 	}
 
-	// 인벤토리에 들어갔을 때만 돈을 뺀다
-	if (Inventory->AddItem(Offer.ItemId, 1).Added < 1)
+	// 인벤토리 봉인 중: 유물만 판다 (유물 보관함으로). 장비·소모품은 사지 못한다
+	const FWHItemDefinitionRowStruct* Row = Inventory->ItemDefinitions
+		? Inventory->ItemDefinitions->FindRow<FWHItemDefinitionRowStruct>(Offer.ItemId, TEXT("MerchantBuy"), false)
+		: nullptr;
+	UWHRelicComponent* Relics = Buyer->FindComponentByClass<UWHRelicComponent>();
+	if (!Row || Row->Category != EWHItemCategoryType::Relic || !Relics)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHMerchant] Inventory sealed; non-relic not sold. Item=%s"), *Offer.ItemId.ToString());
+		return false;
+	}
+
+	// 보관함에 들어갔을 때만 돈을 뺀다
+	if (Relics->AddRelic(Offer.ItemId, 1) < 1)
 	{
 		Buyer->NotifyInventoryFull(Offer.ItemId, true);
 		return false;

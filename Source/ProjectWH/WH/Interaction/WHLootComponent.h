@@ -8,6 +8,7 @@
 #include "WHLootComponent.generated.h"
 
 class APlayerState;
+class AWHRelicOrb;
 
 /** GMR payload: Message.Loot.AllLooted (서버 + 전 클라이언트, OnRep에서 발행) */
 USTRUCT(BlueprintType)
@@ -51,6 +52,12 @@ struct PROJECTWH_API FWHLootTableRowStruct : public FTableRowBase
 		Category = "WH|Loot",
 		meta = (TitleProperty = "ItemId"))
 	TArray<FWHLootEntryStruct> Entries;
+
+	// 이 중 하나만 골라 지급합니다. DropChance는 뽑힐 비중으로 사용합니다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,
+		Category = "WH|Loot",
+		meta = (TitleProperty = "ItemId"))
+	TArray<FWHLootEntryStruct> PickOneEntries;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly,
 		Category = "WH|Loot",
@@ -148,6 +155,14 @@ protected:
 	/** true면 드롭을 판 시드로 굴린다 (보물상자 — 같은 시드면 같은 내용). 몬스터 드롭은 완전 난수(false). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Loot")
 	bool bUseRunSeed = false;
+
+	/** 인벤토리 봉인 중이면 장비·소모품은 주지 않는다 (유물과 골드만) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Loot")
+	bool bInventorySealed = true;
+
+	/** 유물은 보관함에 바로 넣지 않고 이 오브로 떨군다 (주인만 F로 주울 수 있음) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Loot")
+	TSubclassOf<AWHRelicOrb> RelicOrbClass;
 
 private:
 	/** 서버: 이 플레이어 몫을 인벤토리에 넣는다 (처음이면 드롭 판정부터). bAuto = 자동 루팅 (가득 참 알림 반복 안 함) */

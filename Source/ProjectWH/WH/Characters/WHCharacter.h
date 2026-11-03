@@ -54,6 +54,10 @@ struct FWHElementVisualStruct
 	/** 머리 머티리얼 색 파라미터에 곱한다 (흰색 = 원래 색) */
 	UPROPERTY(EditAnywhere, Category = "WH|Element")
 	FLinearColor HairColor = FLinearColor::White;
+
+	/** 옆에 떠다니는 오브 머티리얼 (비우면 BP에 넣은 기본 오브) */
+	UPROPERTY(EditAnywhere, Category = "WH|Element")
+	TObjectPtr<UMaterialInterface> OrbMaterial;
 };
 
 UCLASS()

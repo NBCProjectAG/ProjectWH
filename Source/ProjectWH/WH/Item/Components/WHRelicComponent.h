@@ -33,7 +33,7 @@ struct PROJECTWH_API FWHRelicEntry
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Relic")
 	int32 RemainingActivations = INDEX_NONE;
 	
-	// INDEX_NONE: 미착용. 0~2: 기본 착용칸. 3: 해금된 보너스칸.
+	// INDEX_NONE: 미착용. 0~4: 착용칸.
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Relic")
 	int32 EquippedSlotIndex = INDEX_NONE;
 };
@@ -70,24 +70,29 @@ public:
 		return Relics.Num();
 	}
 	
-	// 기본 3칸 + 조건부 보너스 1칸.
-	static constexpr int32 RelicEquipSlotCount = 3;
-	static constexpr int32 MaxRelicEquipSlotCount =
-		RelicEquipSlotCount + 1;
+	// 착용칸 5칸, 처음부터 전부 열림 (보너스칸 해금은 더 이상 칸 수에 영향 없음).
+	static constexpr int32 RelicEquipSlotCount = 5;
+	static constexpr int32 MaxRelicEquipSlotCount = RelicEquipSlotCount;
 
-	// 현재 실제로 착용 가능한 칸 수: 3 또는 4.
+	// 보관함(미착용) 최대 개수 = 보관함 창 5x4칸. 착용한 유물은 세지 않는다.
+	static constexpr int32 MaxStoredRelicCount = 20;
+
+	// 현재 실제로 착용 가능한 칸 수.
 	UFUNCTION(BlueprintPure, Category = "WH|Relic")
 	int32 GetRelicEquipSlotCount() const
 	{
-		return RelicEquipSlotCount	+ (bBonusRelicSlotUnlocked ? 1 : 0);
+		return RelicEquipSlotCount;
 	}
 
-	// UI는 잠긴 보너스칸까지 포함해 항상 4칸을 표시합니다.
 	UFUNCTION(BlueprintPure, Category = "WH|Relic")
 	int32 GetMaxRelicEquipSlotCount() const
 	{
 		return MaxRelicEquipSlotCount;
 	}
+
+	// 보관함에 더 넣을 수 있는 개수.
+	UFUNCTION(BlueprintPure, Category = "WH|Relic")
+	int32 GetFreeStorageCount() const;
 
 	UFUNCTION(BlueprintPure, Category = "WH|Relic")
 	bool IsBonusRelicSlotUnlocked() const
