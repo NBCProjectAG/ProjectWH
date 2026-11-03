@@ -4,10 +4,11 @@
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
-#include "Components/Overlay.h"
-#include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/UniformGridPanel.h"
@@ -16,9 +17,12 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Font.h"
 #include "Engine/LocalPlayer.h"
+#include "EnhancedInputSubsystems.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "GridInventoryComponent.h"
+#include "InputAction.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Styling/CoreStyle.h"
 #include "WH/Item/Components/WHRelicComponent.h"
 #include "WH/Item/UI/RelicUI/WHRelicDragDropOperation.h"
@@ -38,6 +42,10 @@ namespace
 
 	constexpr int32 StorageColumns = 5;
 
+	// 끌어 옮긴 창 위치를 남기는 로컬 설정 (GameUserSettings.ini)
+	const TCHAR* PositionConfigSection = TEXT("WH.RelicStorage");
+	const TCHAR* PositionConfigKey = TEXT("PanelOffset");
+
 	UTextBlock* MakeText(UWidgetTree* Tree, int32 Size, FName Typeface, const FLinearColor& Color, const FText& Text)
 	{
 		UTextBlock* Block = Tree->ConstructWidget<UTextBlock>();
@@ -53,6 +61,7 @@ UWHRelicStorageWidget::UWHRelicStorageWidget(const FObjectInitializer& ObjectIni
 	: Super(ObjectInitializer)
 {
 	RelicEntryWidgetClass = TSoftClassPtr<UWHRelicEntryWidget>(FSoftObjectPath(TEXT("/Game/WH/UI/InventoryUI/RelicParts/WBP_WHRelicEntry.WBP_WHRelicEntry_C")));
+	ToggleAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/WH/Input/Action/IA_Inventory.IA_Inventory")));
 	SetIsFocusable(true);
 }
 
@@ -78,7 +87,7 @@ void UWHRelicStorageWidget::Toggle(APlayerController* PC)
 		}
 		return;
 	}
-	UIManager->PushWidget(EWHUILayerType::Menu, StaticClass());
+	UIManager->PushWidget(EWHUILayerType::Menu, StaticClass(), /*bBlockGameInput*/ true);
 }
 
 void UWHRelicStorageWidget::NativeOnInitialized()
@@ -94,35 +103,55 @@ void UWHRelicStorageWidget::BuildLayout()
 		return;
 	}
 
-	// 게임 화면 위 가운데에 창 하나 (뒤는 어둡게 하지 않는다: 창 밖에 놓으면 바닥에 버린다)
-	UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>();
+	// 게임 화면 위에 창 하나 (뒤는 어둡게 하지 않는다: 창 밖에 놓으면 바닥에 버린다)
+	// 기본은 화면 오른쪽 가운데. 제목줄을 끌면 PanelOffset만큼 옮겨진다
+	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>();
 	WidgetTree->RootWidget = Root;
 
 	Panel = WidgetTree->ConstructWidget<UBorder>();
 	Panel->SetBrush(FSlateRoundedBoxBrush(BackgroundColor, 0.f, AccentColor.CopyWithNewOpacity(0.4f), 1.f));
 	Panel->SetPadding(FMargin(28.f, 24.f));
-	if (UOverlaySlot* PanelSlot = Root->AddChildToOverlay(Panel))
+	if (UCanvasPanelSlot* PanelSlot = Root->AddChildToCanvas(Panel))
 	{
-		PanelSlot->SetHorizontalAlignment(HAlign_Right);
-		PanelSlot->SetPadding(FMargin(0.f, 0.f, 48.f, 0.f));
-		PanelSlot->SetVerticalAlignment(VAlign_Center);
+		PanelSlot->SetAnchors(FAnchors(1.f, 0.5f));
+		PanelSlot->SetAlignment(FVector2D(1.f, 0.5f));
+		PanelSlot->SetAutoSize(true);
+		PanelSlot->SetPosition(PanelOffset);
 	}
 
 	UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>();
 	Panel->SetContent(Column);
 
-	// 제목 + 보관 개수
-	UHorizontalBox* Header = WidgetTree->ConstructWidget<UHorizontalBox>();
-	Column->AddChildToVerticalBox(Header);
-	if (UHorizontalBoxSlot* TitleSlot = Header->AddChildToHorizontalBox(MakeText(WidgetTree, 20, TEXT("Medium"), TextColor, LOCTEXT("Title", "유물 보관함"))))
+	// 제목 + 보관 개수 + 닫기 (이 줄을 끌면 창이 옮겨진다)
+	UHorizontalBox* HeaderBox = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Header = HeaderBox;
+	Column->AddChildToVerticalBox(HeaderBox);
+	if (UHorizontalBoxSlot* TitleSlot = HeaderBox->AddChildToHorizontalBox(MakeText(WidgetTree, 20, TEXT("Medium"), TextColor, LOCTEXT("Title", "유물 보관함"))))
 	{
 		TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		TitleSlot->SetVerticalAlignment(VAlign_Bottom);
 	}
 	CountText = MakeText(WidgetTree, 14, TEXT("Light"), SubTextColor, FText::GetEmpty());
-	if (UHorizontalBoxSlot* CountSlot = Header->AddChildToHorizontalBox(CountText))
+	if (UHorizontalBoxSlot* CountSlot = HeaderBox->AddChildToHorizontalBox(CountText))
 	{
 		CountSlot->SetVerticalAlignment(VAlign_Bottom);
+	}
+
+	UButton* CloseButton = WidgetTree->ConstructWidget<UButton>();
+	FButtonStyle CloseStyle;
+	CloseStyle.SetNormal(FSlateNoResource());
+	CloseStyle.SetHovered(FSlateRoundedBoxBrush(AccentColor.CopyWithNewOpacity(0.2f), 2.f));
+	CloseStyle.SetPressed(FSlateRoundedBoxBrush(AccentColor.CopyWithNewOpacity(0.35f), 2.f));
+	CloseStyle.SetDisabled(FSlateNoResource());
+	CloseStyle.SetNormalPadding(FMargin(8.f, 2.f));
+	CloseStyle.SetPressedPadding(FMargin(8.f, 2.f));
+	CloseButton->SetStyle(CloseStyle);
+	CloseButton->SetContent(MakeText(WidgetTree, 16, TEXT("Medium"), SubTextColor, LOCTEXT("Close", "X")));
+	CloseButton->OnClicked.AddDynamic(this, &ThisClass::Close);
+	if (UHorizontalBoxSlot* CloseSlot = HeaderBox->AddChildToHorizontalBox(CloseButton))
+	{
+		CloseSlot->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
+		CloseSlot->SetVerticalAlignment(VAlign_Top);
 	}
 
 	auto AddLabel = [this, Column](const FText& Text, float TopPadding)
@@ -204,6 +233,10 @@ void UWHRelicStorageWidget::NativeConstruct()
 	ResolveComponents();
 	Refresh();
 	SetKeyboardFocus();
+
+	// 지난번에 옮겨 둔 자리에서 연다 (화면 안 맞춤은 크기가 잡힌 뒤 Tick에서)
+	GConfig->GetVector2D(PositionConfigSection, PositionConfigKey, PanelOffset, GGameUserSettingsIni);
+	SetPanelOffset(PanelOffset);
 }
 
 void UWHRelicStorageWidget::NativeDestruct()
@@ -225,6 +258,77 @@ void UWHRelicStorageWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 	{
 		Refresh();
 	}
+
+	// 해상도가 바뀌어도 창이 화면 밖으로 나가지 않게
+	if (!bDraggingPanel)
+	{
+		SetPanelOffset(PanelOffset);
+	}
+}
+
+void UWHRelicStorageWidget::SetPanelOffset(FVector2D Offset)
+{
+	UCanvasPanelSlot* PanelSlot = Panel ? Cast<UCanvasPanelSlot>(Panel->Slot) : nullptr;
+	if (!PanelSlot)
+	{
+		return;
+	}
+
+	// 기준점이 화면 오른쪽 가운데라서: X는 [창너비-화면너비, 0], Y는 ±(화면높이-창높이)/2 안
+	const FVector2D ScreenSize = GetCachedGeometry().GetLocalSize();
+	const FVector2D PanelSize = Panel->GetDesiredSize();
+	if (ScreenSize.X > 0.f && ScreenSize.Y > 0.f)
+	{
+		const float HalfSpaceY = FMath::Max(0.f, (ScreenSize.Y - PanelSize.Y) * 0.5f);
+		Offset.X = FMath::Clamp(Offset.X, FMath::Min(0.f, PanelSize.X - ScreenSize.X), 0.f);
+		Offset.Y = FMath::Clamp(Offset.Y, -HalfSpaceY, HalfSpaceY);
+	}
+
+	PanelOffset = Offset;
+	if (!PanelSlot->GetPosition().Equals(Offset))
+	{
+		PanelSlot->SetPosition(Offset);
+	}
+}
+
+FReply UWHRelicStorageWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	const FVector2D ScreenPos = InMouseEvent.GetScreenSpacePosition();
+	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && Panel && Header
+		&& Panel->GetCachedGeometry().IsUnderLocation(ScreenPos))
+	{
+		// 창 위쪽 여백 + 제목줄을 잡으면 옮기기 시작
+		const FGeometry& HeaderGeometry = Header->GetCachedGeometry();
+		if (ScreenPos.Y <= HeaderGeometry.LocalToAbsolute(HeaderGeometry.GetLocalSize()).Y)
+		{
+			bDraggingPanel = true;
+			DragGrabOffset = InGeometry.AbsoluteToLocal(ScreenPos) - PanelOffset;
+			return FReply::Handled().CaptureMouse(TakeWidget());
+		}
+	}
+	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+}
+
+FReply UWHRelicStorageWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (bDraggingPanel)
+	{
+		SetPanelOffset(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()) - DragGrabOffset);
+		return FReply::Handled();
+	}
+	return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
+}
+
+FReply UWHRelicStorageWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (bDraggingPanel && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		bDraggingPanel = false;
+		GConfig->SetVector2D(PositionConfigSection, PositionConfigKey, PanelOffset, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+	return Super::NativeOnMouseButtonUp(InGeometry, InMouseEvent);
 }
 
 bool UWHRelicStorageWidget::ResolveComponents()
@@ -317,6 +421,15 @@ bool UWHRelicStorageWidget::NativeOnDrop(const FGeometry& InGeometry, const FDra
 FReply UWHRelicStorageWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (InKeyEvent.GetKey() == EKeys::Escape)
+	{
+		Close();
+		return FReply::Handled();
+	}
+
+	// 창이 떠 있으면 게임 입력이 막혀 IA_Inventory가 안 오니 같은 키를 여기서 받아 닫는다
+	const UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetOwningLocalPlayer());
+	const UInputAction* Action = ToggleAction.LoadSynchronous();
+	if (!InKeyEvent.IsRepeat() && InputSubsystem && Action && InputSubsystem->QueryKeysMappedToAction(Action).Contains(InKeyEvent.GetKey()))
 	{
 		Close();
 		return FReply::Handled();
