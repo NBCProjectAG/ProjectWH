@@ -59,13 +59,9 @@ EBTNodeResult::Type UWHBTTask_ApproachTarget::ExecuteTask(
     const UWHMonsterMeleeAbility* AbilityDefaults =
         AbilityClass.GetDefaultObject();
 
-    if (!AbilityDefaults)
-    {
-        return EBTNodeResult::Failed;
-    }
-
-    // 이미 공격 가능한 위치라면 접근 완료
-    if (AbilityDefaults->CanStartMeleeAttack(Monster, Target))
+    // 공격을 아직 연결하지 않은 몬스터도 접근 이동은 할 수 있다.
+    // 공격이 있는 몬스터만 기존 사거리 기준으로 접근을 완료한다.
+    if (AbilityDefaults && AbilityDefaults->CanStartMeleeAttack(Monster, Target))
     {
         AI->StopMovement();
         Monster->GetCharacterMovement()->StopMovementImmediately();
@@ -119,14 +115,26 @@ void UWHBTTask_ApproachTarget::TickTask(
 
     if (!AbilityDefaults)
     {
-        AI->StopMovement();
-        ApproachTarget.Reset();
-        FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
-        return;
+        // 이동만 준비한 몬스터는 캡슐끼리 겹치지 않을 거리에서 기다린다.
+        // 태스크를 유지해야 빈 공격을 반복하거나 가만히 있는 것을 경로 막힘으로 판단하지 않는다.
+        const ACharacter* TargetCharacter = Cast<ACharacter>(Target);
+        const float TargetRadius = TargetCharacter && TargetCharacter->GetCapsuleComponent()
+            ? TargetCharacter->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.f;
+        const float StandOff = Monster->GetCapsuleComponent()->GetScaledCapsuleRadius() + TargetRadius + 35.f;
+        const float HeightDifference = FMath::Abs(Monster->GetActorLocation().Z - Target->GetActorLocation().Z);
+        if (FVector::DistSquared2D(Monster->GetActorLocation(), Target->GetActorLocation()) <= FMath::Square(StandOff)
+            && HeightDifference <= Monster->GetCapsuleComponent()->GetScaledCapsuleHalfHeight())
+        {
+            AI->StopMovement();
+            Monster->GetCharacterMovement()->StopMovementImmediately();
+            BlockedTime = 0.f;
+            LastProgressLocation = Monster->GetActorLocation();
+            return;
+        }
     }
 
-    // 이동 완료가 아닌 공격 가능 여부로 성공 판단
-    if (AbilityDefaults->CanStartMeleeAttack(Monster, Target))
+    // 공격이 연결된 몬스터는 기존 사거리·쿨타임 검사 그대로 사용한다.
+    if (AbilityDefaults && AbilityDefaults->CanStartMeleeAttack(Monster, Target))
     {
         AI->StopMovement();
         Monster->GetCharacterMovement()->StopMovementImmediately();
