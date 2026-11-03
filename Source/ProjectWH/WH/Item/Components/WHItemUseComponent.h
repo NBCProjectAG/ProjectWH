@@ -9,6 +9,7 @@
 #include "WHItemUseComponent.generated.h"
 
 class AGridInventoryPickup;
+class AWHRelicOrb;
 class UGridInventoryComponent;
 struct FGameplayTagContainer;
 
@@ -46,13 +47,22 @@ public:
 	EWHItemDropBehavior RelicDropBehavior =
 		EWHItemDropBehavior::SpawnWorldPickup;
 
-	// 일반 아이템과 유물이 공통으로 사용하는 픽업 클래스.
+	// 버린 유물은 이 유물 오브로 떨군다 (누구나 F로 주울 수 있음).
+	UPROPERTY(
+		EditDefaultsOnly,
+		Category = "WH|Relic Drop",
+		meta = (
+			EditCondition =
+			"RelicDropBehavior == EWHItemDropBehavior::SpawnWorldPickup"))
+	TSubclassOf<AWHRelicOrb> RelicOrbClass;
+
+	// 일반 아이템 픽업 클래스.
 	UPROPERTY(
 		EditDefaultsOnly,
 		Category = "WH|Item Drop",
 		meta = (
 			EditCondition =
-			"DropBehavior == EWHItemDropBehavior::SpawnWorldPickup || RelicDropBehavior == EWHItemDropBehavior::SpawnWorldPickup"))
+			"DropBehavior == EWHItemDropBehavior::SpawnWorldPickup"))
 	TSubclassOf<AGridInventoryPickup> PickupClass;
 
 	UPROPERTY(

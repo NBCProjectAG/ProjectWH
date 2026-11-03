@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Engine/DataTable.h"
 #include "Generation/Struct/DungeonLayoutStruct.h"
 #include "WHDungeonConfigData.generated.h"
 
+class AWHMonsterCharacterBase;
 class ADungeonRoomBase;
 class ADungeonDoor;
 class ADungeonClosingWall;
@@ -136,6 +138,14 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StartRoom", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float StartRoomMerchantChance = 0.2f;
+
+	/** 1층 시작 방 보급 시체 (UWHRoomSpotComponent StarterCorpse 자리). 처음 시작한 런에만, 이어 하기엔 없음 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StartRoom")
+	TSubclassOf<AWHMonsterCharacterBase> StarterCorpseClass;
+
+	/** 보급 시체가 주는 보상 (몬스터 기본 드롭 대신) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StartRoom", meta = (RowType = "WHLootTableRowStruct"))
+	FDataTableRowHandle StarterCorpseLootProfile;
 
 	// ── 방 이동 ──
 

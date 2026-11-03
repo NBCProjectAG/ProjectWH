@@ -16,6 +16,7 @@
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Item/Actors/WHItemPickup.h"
+#include "WH/Item/Actors/WHRelicOrb.h"
 #include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Item/Components/WHRelicComponent.h"
@@ -31,6 +32,7 @@
 UWHItemUseComponent::UWHItemUseComponent()
 {
 	SetIsReplicatedByDefault(true);
+	RelicOrbClass = AWHRelicOrb::StaticClass();
 }
 
 void UWHItemUseComponent::RequestUseItem(FGuid ItemInstanceId)
@@ -600,106 +602,48 @@ void UWHItemUseComponent::DropRelicOnServer(
 	}
 
 	APawn* Pawn = PlayerController->GetPawn();
-	UWorld* World = GetWorld();
+	UGridInventoryComponent* Inventory = PlayerState->FindComponentByClass<UGridInventoryComponent>();
+	const FWHItemDefinitionRowStruct* ItemRow = Inventory && Inventory->ItemDefinitions
+		? Inventory->ItemDefinitions->FindRow<FWHItemDefinitionRowStruct>(DroppedEntry.DefinitionId, TEXT("RelicDrop"), false)
+		: nullptr;
 
-	if (!IsValid(Pawn) || !World || !PickupClass)
+	if (!IsValid(Pawn) || !ItemRow)
 	{
 		UE_LOG(
 			LogTemp,
 			Warning,
-			TEXT("[WHRelicDrop] Pawn, World or PickupClass missing."));
+			TEXT("[WHRelicDrop] Pawn or item row missing. Item=%s"),
+			*DroppedEntry.DefinitionId.ToString());
 		return;
 	}
 
-	if (!PickupClass->IsChildOf(AWHItemPickup::StaticClass()))
-	{
-		UE_LOG(
-			LogTemp,
-			Error,
-			TEXT("[WHRelicDrop] PickupClass must derive from WHItemPickup."));
-		return;
-	}
+	// 버린 유물은 상태(남은 발동 횟수 등)를 그대로 들고 누구나 주울 수 있는 오브가 된다.
+	AWHRelicOrb* Orb = AWHRelicOrb::SpawnForLooter(RelicOrbClass, Pawn, Pawn->GetActorLocation(),
+		DroppedEntry.DefinitionId, ItemRow->Icon, 0, false, &DroppedEntry);
 
-	const FVector SpawnLocation =
-		Pawn->GetActorLocation()
-		+ Pawn->GetActorForwardVector() * DropDistance
-		+ FVector(0.0f, 0.0f, DropHeight);
-
-	const FTransform SpawnTransform(
-		Pawn->GetActorRotation(),
-		SpawnLocation);
-
-	// 상태를 먼저 넣기 위해 지연 스폰합니다.
-	AWHItemPickup* Pickup =
-		World->SpawnActorDeferred<AWHItemPickup>(
-			PickupClass.Get(),
-			SpawnTransform,
-			Pawn,
-			Pawn,
-			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-
-	if (!IsValid(Pickup))
-	{
-		return;
-	}
-
-	if (!Pickup->InitializeDroppedRelic(DroppedEntry))
-	{
-		Pickup->Destroy();
-		return;
-	}
-
-	Pickup->FinishSpawning(SpawnTransform);
-
-	if (!IsValid(Pickup) || Pickup->IsActorBeingDestroyed())
-	{
-		return;
-	}
-
-	// BP의 Construction Script 등이 데이터를 바꿨다면 취소합니다.
-	if (Pickup->DefinitionId != DroppedEntry.DefinitionId
-		|| Pickup->Count != 1)
+	if (!IsValid(Orb))
 	{
 		UE_LOG(
 			LogTemp,
 			Warning,
-			TEXT("[WHRelicDrop] Pickup data changed during spawning."));
-
-		Pickup->Destroy();
+			TEXT("[WHRelicDrop] Orb spawn failed. Item=%s"),
+			*DroppedEntry.DefinitionId.ToString());
 		return;
 	}
 
-	// 스폰 과정에서 원본 유물이 바뀌거나 사라졌다면 취소합니다.
-	FWHRelicEntry CurrentEntry;
-
-	if (!IsValid(Relics)
-		|| !Relics->FindRelic(RelicInstanceId, CurrentEntry)
-		|| CurrentEntry.DefinitionId != DroppedEntry.DefinitionId
-		|| CurrentEntry.RemainingActivations
-			!= DroppedEntry.RemainingActivations
-		|| CurrentEntry.EquippedSlotIndex
-			!= DroppedEntry.EquippedSlotIndex)
-	{
-		Pickup->Destroy();
-		return;
-	}
-
-	// 픽업 준비 성공 후에만 원본을 제거합니다.
+	// 오브가 생긴 뒤에만 원본을 제거합니다.
 	// 기존 RemoveRelic이 착용 효과 정리와 UI 갱신도 처리합니다.
 	if (!Relics->RemoveRelic(RelicInstanceId))
 	{
-		Pickup->Destroy();
+		Orb->Destroy();
 		return;
 	}
 
 	UE_LOG(
 		LogTemp,
 		Log,
-		TEXT("[WHRelicDrop] Spawned Item=%s Instance=%s Remaining=%d"),
+		TEXT("[WHRelicDrop] Spawned orb Item=%s Instance=%s Remaining=%d"),
 		*DroppedEntry.DefinitionId.ToString(),
 		*RelicInstanceId.ToString(),
 		DroppedEntry.RemainingActivations);
-
-	// 원본 제거가 끝났으므로 이제 다른 플레이어도 주울 수 있습니다.
-	Pickup->ActivatePickup();
 }

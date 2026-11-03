@@ -1,6 +1,7 @@
 #include "WHCharacter.h"
 #include "WHCharacterMovementComponent.h"
 #include "WHAnimInstance.h"
+#include "WHFloatingOrbComponent.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -233,6 +234,11 @@ void AWHCharacter::RefreshElementVisuals()
 		return;
 	}
 	AppliedVisualElement = Element;
+
+	if (UWHFloatingOrbComponent* Orb = FindComponentByClass<UWHFloatingOrbComponent>())
+	{
+		Orb->SetOrbMaterial(Visual ? Visual->OrbMaterial.Get() : nullptr);
+	}
 
 	// 원소 해제 (개발 도구): 오라를 끄고 눈·머리를 원래 머티리얼 값으로
 	if (!Visual)

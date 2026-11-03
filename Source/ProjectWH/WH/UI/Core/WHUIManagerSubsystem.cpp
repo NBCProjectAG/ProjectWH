@@ -204,7 +204,7 @@ void UWHUIManagerSubsystem::ShowInGameScreen(APlayerController* PC)
 	}
 }
 
-UUserWidget* UWHUIManagerSubsystem::PushWidget(EWHUILayerType Layer, TSubclassOf<UUserWidget> WidgetClass)
+UUserWidget* UWHUIManagerSubsystem::PushWidget(EWHUILayerType Layer, TSubclassOf<UUserWidget> WidgetClass, bool bBlockGameInput)
 {
 	APlayerController* PC = GetPlayerController();
 	if (!PC || !WidgetClass)
@@ -223,7 +223,7 @@ UUserWidget* UWHUIManagerSubsystem::PushWidget(EWHUILayerType Layer, TSubclassOf
 	// Game 레이어는 입력 모드를 바꾸지 않으니 쌓지 않는다
 	if (Layer != EWHUILayerType::Game)
 	{
-		WidgetStack.Add({ Widget, Layer });
+		WidgetStack.Add({ Widget, Layer, bBlockGameInput });
 		ApplyInputMode();
 	}
 	return Widget;
@@ -532,8 +532,12 @@ void UWHUIManagerSubsystem::ApplyInputMode()
 	}
 
 	const FWHUIStackEntryStruct& Top = WidgetStack.Last();
-	if (Top.Layer == EWHUILayerType::Modal)
+	if (Top.Layer == EWHUILayerType::Modal || Top.bBlockGameInput)
 	{
+		if (Top.bBlockGameInput)
+		{
+			PC->FlushPressedKeys(); // 누르던 이동키가 계속 먹지 않게
+		}
 		FInputModeUIOnly InputMode;
 		InputMode.SetWidgetToFocus(Top.Widget->TakeWidget());
 		PC->SetInputMode(InputMode);

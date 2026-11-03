@@ -16,9 +16,9 @@
 #include "Templates/UnrealTemplate.h"
 
 #include "WHTreasureChest.h"
+#include "WH/Item/Actors/WHRelicOrb.h"
 #include "WH/Item/Components/WHItemInstanceStatsComponent.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
-#include "WH/Item/Components/WHRelicComponent.h"
 #include "WH/Item/Data/WHItemDefinitionDataAsset.h"
 #include "WH/Item/Fragments/Relic/WHItemRelicEffectFragment.h"
 #include "WH/Item/Types/WHItemCategoryType.h"
@@ -38,12 +38,23 @@ namespace
 		const FGameplayTag DeadTag = GetDeadTag();
 		return ASC && DeadTag.IsValid() && ASC->HasMatchingGameplayTag(DeadTag);
 	}
+
+	float GetPickOneTotalWeight(const TArray<FWHLootEntryStruct>& Entries)
+	{
+		float Total = 0.0f;
+		for (const FWHLootEntryStruct& Entry : Entries)
+		{
+			Total += Entry.DropChance;
+		}
+		return Total;
+	}
 }
 
 UWHLootComponent::UWHLootComponent()
 {
 	SetIsReplicatedByDefault(true);
 	InteractionText = NSLOCTEXT("WHLoot", "Loot", "루팅");
+	RelicOrbClass = AWHRelicOrb::StaticClass();
 }
 
 void UWHLootComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -247,7 +258,10 @@ bool UWHLootComponent::TryResolveLootProfile(
 
 	TMap<FName, int64> MaxCountsByItem;
 
-	for (const FWHLootEntryStruct& Entry : OutProfile.Entries)
+	TArray<FWHLootEntryStruct> AllEntries = OutProfile.Entries;
+	AllEntries.Append(OutProfile.PickOneEntries);
+
+	for (const FWHLootEntryStruct& Entry : AllEntries)
 	{
 		if (Entry.ItemId.IsNone()
 			|| Entry.MinCount < 1
@@ -274,6 +288,15 @@ bool UWHLootComponent::TryResolveLootProfile(
 				*Entry.ItemId.ToString());
 			return false;
 		}
+	}
+
+	if (!OutProfile.PickOneEntries.IsEmpty()
+		&& GetPickOneTotalWeight(OutProfile.PickOneEntries) <= 0.0f)
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("[WHLootTable] PickOneEntries total weight is 0. Owner=%s"),
+			*GetNameSafe(GetOwner()));
+		return false;
 	}
 
 	return true;
@@ -312,8 +335,6 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 	UWHItemInstanceStatsComponent* InstanceStats =
 		PS->FindComponentByClass<UWHItemInstanceStatsComponent>();
 	
-	UWHRelicComponent* RelicComponent =
-	PS->FindComponentByClass<UWHRelicComponent>();
 
 	// 개인 루팅: 이 플레이어가 처음 루팅할 때 자기 몫을 굴린다
 	TMap<FName, int32>* Items = PendingLoot.Find(PS);
@@ -329,7 +350,10 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 			// 아이템 정의가 없는 보상을 생성하지 않음.
 		if (LootProfile.DataTable)
 		{
-			for (const FWHLootEntryStruct& Entry : ResolvedProfile.Entries)
+			TArray<FWHLootEntryStruct> AllEntries = ResolvedProfile.Entries;
+			AllEntries.Append(ResolvedProfile.PickOneEntries);
+
+			for (const FWHLootEntryStruct& Entry : AllEntries)
 			{
 				if (!ItemTable->FindRow<FWHItemDefinitionRowStruct>(
 					Entry.ItemId,
@@ -380,6 +404,25 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 			}
 		}
 
+		// 하나만 지급하는 후보는 비중대로 하나를 고릅니다. 비어 있으면 난수를 소비하지 않습니다.
+		if (!ResolvedProfile.PickOneEntries.IsEmpty())
+		{
+			float WeightRoll = Stream.FRand()
+				* GetPickOneTotalWeight(ResolvedProfile.PickOneEntries);
+
+			for (const FWHLootEntryStruct& Entry : ResolvedProfile.PickOneEntries)
+			{
+				WeightRoll -= Entry.DropChance;
+
+				if (WeightRoll < 0.0f || &Entry == &ResolvedProfile.PickOneEntries.Last())
+				{
+					Items->FindOrAdd(Entry.ItemId) +=
+						Stream.RandRange(Entry.MinCount, Entry.MaxCount);
+					break;
+				}
+			}
+		}
+
 		// 골드는 인벤토리 칸을 안 쓰니 굴리자마자 바로 준다
 		if (WHPS)
 		{
@@ -404,6 +447,8 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 	}
 
 		FName NotFitItemId;
+	// 이번에 떨군 유물 오브 수 (여러 개면 좌우로 번갈아 벌린다)
+	int32 RelicOrbsSpawned = 0;
 
 	TMap<FName, FWHLootEquipmentCacheStruct>& EquipmentCache =
 		PendingEquipment.FindOrAdd(PS);
@@ -459,31 +504,25 @@ void UWHLootComponent::Loot(APawn* Looter, bool bAuto)
 
 		if (bIsRelic)
 		{
-			// 유물 보관함이 없으면 일반 인벤토리로 우회하지 않습니다.
-			// 남은 보상도 삭제하지 않습니다.
-			if (!IsValid(RelicComponent))
+			// 유물은 이 플레이어만 주울 수 있는 오브로 떨군다. 획득 기록은 주울 때 한다
+			while (RemainingCount > 0)
 			{
-				UE_LOG(LogTemp, Error,	TEXT("[WHLootRelic] Relic component missing. Item=%s"),	*ItemId.ToString());
-				continue;
+				if (!AWHRelicOrb::SpawnForLooter(RelicOrbClass, Looter, GetOwner()->GetActorLocation(), ItemId, ItemRow->Icon, RelicOrbsSpawned))
+				{
+					UE_LOG(LogTemp, Error, TEXT("[WHLootRelic] Orb spawn failed; reward retained. Item=%s"), *ItemId.ToString());
+					break;
+				}
+				++RelicOrbsSpawned;
+				--RemainingCount;
 			}
 
-			const int32 AddedCount =
-				RelicComponent->AddRelic(ItemId, RemainingCount);
-
-			if (AddedCount <= 0)
-			{
-				UE_LOG(LogTemp, Warning, TEXT("[WHLootRelic] Add failed; reward retained. Item=%s"), *ItemId.ToString());
-				continue;
-			}
-
-			RemainingCount -= AddedCount;
-
-			if (AWHPlayerState* WHPS = Cast<AWHPlayerState>(PS))
-			{
-				WHPS->RecordItemAcquired(ItemId, AddedCount);
-			}
-
-			UE_LOG(LogTemp, Log, TEXT("[WHLootRelic] Added Item=%s Count=%d Remaining=%d"),	*ItemId.ToString(),	AddedCount,	RemainingCount);
+			UE_LOG(LogTemp, Log, TEXT("[WHLootRelic] Dropped orbs Item=%s Remaining=%d"), *ItemId.ToString(), RemainingCount);
+		}
+		else if (bInventorySealed)
+		{
+			// 인벤토리 봉인 중: 장비·소모품은 주지 않고 버린다
+			UE_LOG(LogTemp, Log, TEXT("[WHLoot] Inventory sealed; skipped Item=%s Count=%d"), *ItemId.ToString(), RemainingCount);
+			RemainingCount = 0;
 		}
 		else if (ItemRow->EquipmentType == EGridEquipmentSlot::None)
 			{
