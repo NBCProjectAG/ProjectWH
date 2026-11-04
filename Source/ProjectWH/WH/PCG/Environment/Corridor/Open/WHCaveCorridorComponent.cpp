@@ -9,7 +9,7 @@
 #include "Rooms/DungeonRoomBase.h"
 #include "UObject/ConstructorHelpers.h"
 
-namespace { const FName GeneratedTag(TEXT("WHCaveCorridorGenerated")); }
+namespace { const FName CaveCorridorGeneratedTag(TEXT("WHCaveCorridorGenerated")); }
 
 UWHCaveCorridorComponent::UWHCaveCorridorComponent()
 {
@@ -187,7 +187,7 @@ void UWHCaveCorridorComponent::UpdateInheritedDecor()
     RestoreInheritedDecor();
     TArray<UPrimitiveComponent*> Parts; GetOwner()->GetComponents(Parts);
     for (UPrimitiveComponent* Primitive : Parts)
-        if (HideInheritedComponents.Contains(Primitive->GetFName()) && !Primitive->ComponentHasTag(GeneratedTag))
+        if (HideInheritedComponents.Contains(Primitive->GetFName()) && !Primitive->ComponentHasTag(CaveCorridorGeneratedTag))
         {
             InheritedStates.Add(Primitive, {Primitive->IsVisible(), bool(Primitive->bHiddenInGame), Primitive->GetCollisionEnabled()});
             Primitive->SetVisibility(false); Primitive->SetHiddenInGame(true); Primitive->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -214,7 +214,7 @@ void UWHCaveCorridorComponent::Build()
     TArray<UPointLightComponent*> OldLights;
     TArray<UActorComponent*> AllParts; Owner->GetComponents(AllParts);
     for (UActorComponent* Part : AllParts)
-        if (Part->ComponentHasTag(GeneratedTag))
+        if (Part->ComponentHasTag(CaveCorridorGeneratedTag))
         {
             if (auto* Mesh = Cast<UStaticMeshComponent>(Part)) { Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision); OldMeshes.Add(Mesh); }
             if (auto* Light = Cast<UPointLightComponent>(Part)) { Light->SetVisibility(false); OldLights.Add(Light); }
@@ -231,7 +231,7 @@ void UWHCaveCorridorComponent::Build()
             else
             {
                 Part = NewObject<UStaticMeshComponent>(Owner, NAME_None, RF_Transient);
-                Part->ComponentTags.Add(GeneratedTag); Owner->AddInstanceComponent(Part);
+                Part->ComponentTags.Add(CaveCorridorGeneratedTag); Owner->AddInstanceComponent(Part);
                 Part->CreationMethod = EComponentCreationMethod::UserConstructionScript;
                 Part->SetupAttachment(this); Part->RegisterComponent();
             }
@@ -254,7 +254,7 @@ void UWHCaveCorridorComponent::Build()
         else
         {
             Light = NewObject<UPointLightComponent>(Owner, NAME_None, RF_Transient);
-            Light->ComponentTags.Add(GeneratedTag); Owner->AddInstanceComponent(Light);
+            Light->ComponentTags.Add(CaveCorridorGeneratedTag); Owner->AddInstanceComponent(Light);
             Light->CreationMethod = EComponentCreationMethod::UserConstructionScript;
             Light->SetupAttachment(this); Light->SetMobility(EComponentMobility::Movable); Light->RegisterComponent();
         }

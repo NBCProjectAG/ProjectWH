@@ -14,7 +14,7 @@ namespace
 {
 	const FName FloorTag(TEXT("DecorFloor"));
 	const FName ExclusionTag(TEXT("NoGroundDecoration"));
-	const FName GeneratedTag(TEXT("WHGroundDecorationGenerated"));
+	const FName GroundDecorationGeneratedTag(TEXT("WHGroundDecorationGenerated"));
 }
 
 UWHRoomGroundDecorationComponent::UWHRoomGroundDecorationComponent()
@@ -57,7 +57,7 @@ void UWHRoomGroundDecorationComponent::ClearDecoration()
 	Owner->GetComponents(Components);
 	for (UActorComponent* Component : Components)
 	{
-		if (Component && Component->ComponentHasTag(GeneratedTag)) Component->DestroyComponent();
+		if (Component && Component->ComponentHasTag(GroundDecorationGeneratedTag)) Component->DestroyComponent();
 	}
 }
 
@@ -158,7 +158,7 @@ void UWHRoomGroundDecorationComponent::GenerateDecoration(int32 Seed)
 		if (DirtMaterial)
 		{
 			UDecalComponent* Decal = NewObject<UDecalComponent>(Owner);
-			Decal->ComponentTags.Add(GeneratedTag);
+			Decal->ComponentTags.Add(GroundDecorationGeneratedTag);
 			Decal->SetDecalMaterial(DirtMaterial);
 			Decal->DecalSize = FVector(Settings->DecalProjectionDepth, Radius, Radius);
 			Decal->SetupAttachment(Room->MeshAnchor);
@@ -186,7 +186,7 @@ void UWHRoomGroundDecorationComponent::GenerateDecoration(int32 Seed)
 			if (!HISM)
 			{
 				HISM = NewObject<UHierarchicalInstancedStaticMeshComponent>(Owner);
-				HISM->ComponentTags.Add(GeneratedTag);
+				HISM->ComponentTags.Add(GroundDecorationGeneratedTag);
 				HISM->SetStaticMesh(ChosenMesh);
 				HISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				HISM->SetupAttachment(Room->MeshAnchor);
