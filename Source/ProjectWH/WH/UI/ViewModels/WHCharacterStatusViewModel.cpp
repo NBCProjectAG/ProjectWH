@@ -6,7 +6,7 @@
 
 namespace
 {
-	FGameplayTag GetDeadTag()
+	FGameplayTag GetStatusDeadTag()
 	{
 		return FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"), false);
 	}
@@ -50,7 +50,7 @@ void UWHCharacterStatusViewModel::SetPawn(APawn* InPawn)
 		MaxHealthChangedHandle = ASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetMaxHealthAttribute())
 			.AddUObject(this, &ThisClass::HandleAttributeChanged);
 
-		const FGameplayTag DeadTag = GetDeadTag();
+		const FGameplayTag DeadTag = GetStatusDeadTag();
 		if (DeadTag.IsValid())
 		{
 			DeadTagHandle = ASC->RegisterGameplayTagEvent(DeadTag, EGameplayTagEventType::NewOrRemoved)
@@ -81,7 +81,7 @@ void UWHCharacterStatusViewModel::UnbindAbilitySystem()
 		ASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
 		ASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
 
-		const FGameplayTag DeadTag = GetDeadTag();
+		const FGameplayTag DeadTag = GetStatusDeadTag();
 		if (DeadTag.IsValid())
 		{
 			ASC->RegisterGameplayTagEvent(DeadTag, EGameplayTagEventType::NewOrRemoved).Remove(DeadTagHandle);
@@ -114,7 +114,7 @@ void UWHCharacterStatusViewModel::Refresh()
 	const UAbilitySystemComponent* ASC = AbilitySystem.Get();
 	const float NewHealth = ASC ? ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute()) : 0.f;
 	const float NewMaxHealth = ASC ? ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute()) : 0.f;
-	const FGameplayTag DeadTag = GetDeadTag();
+	const FGameplayTag DeadTag = GetStatusDeadTag();
 
 	UE_MVVM_SET_PROPERTY_VALUE(Health, NewHealth);
 	UE_MVVM_SET_PROPERTY_VALUE(MaxHealth, NewMaxHealth);
