@@ -1,7 +1,8 @@
-﻿
+
 
 
 #include "WHMonsterMeleeAbility.h"
+#include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Monster/Hitbox/WHMonsterWeaponHitbox.h"
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
@@ -585,7 +586,7 @@ void UWHMonsterMeleeAbility::UpdateAttackRotation()
 bool UWHMonsterMeleeAbility::CanStartMeleeAttackWithDistance(
     const AWHMonsterCharacterBase* Monster,
     const AActor* Target,
-    float InStartDistance) const
+    float InStartDistance, float InMinDistance) const
 {
     if (!IsValid(Monster) || Monster->IsDead()
         || !IsValid(Target) || Monster == Target)
@@ -642,7 +643,8 @@ bool UWHMonsterMeleeAbility::CanStartMeleeAttackWithDistance(
     const double MaxDistance =
         FMath::Max(0.f, InStartDistance);
 
-    if (FVector::DistSquared2D(MonsterLocation, TargetLocation)
+    const double DistanceSquared = FVector::DistSquared2D(MonsterLocation, TargetLocation);
+    if (DistanceSquared < FMath::Square(InMinDistance) || DistanceSquared
         > FMath::Square(MaxDistance))
     {
         return false;
@@ -665,6 +667,13 @@ bool UWHMonsterMeleeAbility::CanStartMeleeAttackWithDistance(
 bool UWHMonsterMeleeAbility::IsPatternReady(
     const AWHMonsterCharacterBase* Monster, const FWHMonsterMeleePattern& Pattern) const
 {
+    if (Pattern.MaxHealthRatio < 1.f)
+    {
+        const auto* ASC = Monster ? Monster->GetAbilitySystemComponent() : nullptr;
+        const auto* Stats = ASC ? ASC->GetSet<UWHCharacterAttributeSet>() : nullptr;
+        if (!Stats || Stats->GetMaxHealth() <= 0.f || Stats->GetHealth() > Stats->GetMaxHealth() * Pattern.MaxHealthRatio)
+            return false;
+    }
     if (Pattern.PatternCooldown <= 0.f) return true;
     if (!Monster || !Monster->GetWorld()) return false;
 
@@ -693,7 +702,7 @@ bool UWHMonsterMeleeAbility::CanStartMeleeAttack(
             if (Pattern.SelectionWeight > 0.f && IsValid(Pattern.Montage.Get())
                 && IsPatternReady(Monster, Pattern)
                 && CanStartMeleeAttackWithDistance(
-                    Monster, Target, Pattern.StartDistance))
+                    Monster, Target, Pattern.StartDistance, Pattern.MinStartDistance))
             {
                 return true;
             }
@@ -757,7 +766,7 @@ bool UWHMonsterMeleeAbility::SelectAttackPattern(
         if (Pattern.SelectionWeight > 0.f && IsValid(Pattern.Montage.Get())
                 && IsPatternReady(Monster, Pattern)
             && CanStartMeleeAttackWithDistance(
-                Monster, Target, Pattern.StartDistance))
+                Monster, Target, Pattern.StartDistance, Pattern.MinStartDistance))
         {
             Candidates.Add(Index);
             TotalWeight += Pattern.SelectionWeight;

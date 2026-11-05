@@ -266,5 +266,81 @@ bool FWHMonsterPoisonKindsTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWHMonsterDecayTest, "ProjectWH.Monster.Poison.Decay",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FWHMonsterDecayTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	auto* Source = World->SpawnActor<AWHMonsterCharacterBase>(Spawn);
+	auto* Target = World->SpawnActor<AWHCharacter>(Spawn);
+	auto* Controller = World->SpawnActor<APlayerController>(Spawn);
+	Controller->Possess(Target);
+	Target->SetPlayerState(World->SpawnActor<APlayerState>(Spawn));
+	Source->GetAbilitySystemComponent()->InitAbilityActorInfo(Source, Source);
+	auto* ASC = Target->GetAbilitySystemComponent();
+	ASC->InitAbilityActorInfo(Target, Target);
+	ASC->AddAttributeSetSubobject(CastChecked<UWHCharacterAttributeSet>(Target->GetDefaultSubobjectByName(TEXT("AttributeSet"))));
+	const auto Health = UWHCharacterAttributeSet::GetHealthAttribute();
+	const auto MaxHealth = UWHCharacterAttributeSet::GetMaxHealthAttribute();
+	const auto Speed = UWHCharacterAttributeSet::GetMoveSpeedAttribute();
+	ASC->SetNumericAttributeBase(MaxHealth, 1000.f);
+	ASC->SetNumericAttributeBase(Health, 1000.f);
+	ASC->SetNumericAttributeBase(Speed, 600.f);
+	auto* System = World->GetSubsystem<UWHMonsterPoisonSubsystem>();
+	if (!TestNotNull(TEXT("Poison subsystem"), System)) return false;
+
+    const auto Attack = UWHCharacterAttributeSet::GetAttackSpeedAttribute();
+    ASC->SetNumericAttributeBase(Attack, 1.f);
+    FWHMonsterPoisonSettings Decay;
+    Decay.PoisonId = TEXT("ZombieDecay");
+    Decay.Duration = 5.f;
+    Decay.Interval = 1.f;
+    Decay.DamageBasis = EWHMonsterPoisonDamageBasis::CurrentHealthPerTick;
+    Decay.TickFraction = .05f;
+    Decay.MaxStacks = 1;
+    Decay.SlowFraction = .15f;
+    Decay.AttackSlowFraction = .3f;
+    TestTrue(TEXT("부패 독 적용"), System->ApplyPoison(Source, Target, Decay));
+    TestTrue(TEXT("공속 30퍼센트 감소"), FMath::IsNearlyEqual(ASC->GetNumericAttribute(Attack), .7f));
+    TestTrue(TEXT("이속 15퍼센트 감소"), FMath::IsNearlyEqual(ASC->GetNumericAttribute(Speed), 510.f));
+    World->TimeSeconds += 1.f;
+    System->Tick(1.f);
+    TestEqual(TEXT("첫 틱 현재 체력 5퍼센트"), ASC->GetNumericAttribute(Health), 950.f);
+    System->ApplyPoison(Source, Target, Decay);
+    TestTrue(TEXT("재적중 시 공속 감소 중복 없음"), FMath::IsNearlyEqual(ASC->GetNumericAttribute(Attack), .7f));
+    TestEqual(TEXT("부패 독은 한 중첩"), System->GetPoisonStacks(Target, Decay.PoisonId), 1);
+    ASC->SetNumericAttributeBase(Attack, 2.f);
+    TestTrue(TEXT("독 도중 공속 기본값 변경도 반영"), FMath::IsNearlyEqual(ASC->GetNumericAttribute(Attack), 1.4f));
+    World->TimeSeconds += 4.f;
+    System->Tick(4.f);
+    TestTrue(TEXT("재적중으로 만료 연장"), FMath::IsNearlyEqual(ASC->GetNumericAttribute(Attack), 1.4f));
+    World->TimeSeconds += 1.f;
+    System->Tick(1.f);
+    TestTrue(TEXT("연장 포함 여섯 틱마다 남은 체력으로 재계산"),
+        FMath::IsNearlyEqual(ASC->GetNumericAttribute(Health), 1000.f * FMath::Pow(.95f, 6.f), .01f));
+    TestEqual(TEXT("만료 시 최신 공속 복구"), ASC->GetNumericAttribute(Attack), 2.f);
+    TestEqual(TEXT("만료 시 이속 복구"), ASC->GetNumericAttribute(Speed), 600.f);
+    auto Shaman = UWHGoblinShamanPoisonComponent::MakeSettings();
+    System->ApplyPoison(Source, Target, Shaman);
+    TestEqual(TEXT("기존 샤먼 독은 공속 유지"), ASC->GetNumericAttribute(Attack), 2.f);
+    System->ApplyPoison(Source, Target, Decay);
+    TestTrue(TEXT("샤먼과 부패 독 공속 별도 적용"), FMath::IsNearlyEqual(ASC->GetNumericAttribute(Attack), 1.4f));
+    TestTrue(TEXT("서로 다른 독의 이속 합산"), FMath::IsNearlyEqual(ASC->GetNumericAttribute(Speed), 435.f));
+    ASC->SetNumericAttributeBase(Health, 0.f);
+    System->Tick(0.f);
+    TestEqual(TEXT("사망 시 공속 복구"), ASC->GetNumericAttribute(Attack), 2.f);
+    TestEqual(TEXT("사망 시 이속 복구"), ASC->GetNumericAttribute(Speed), 600.f);
+    ASC->SetNumericAttributeBase(Health, 1000.f);
+    const auto Invulnerable = FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Invulnerable"));
+    ASC->AddLooseGameplayTag(Invulnerable);
+    TestFalse(TEXT("무적 중 부패 독 적용 거부"), System->ApplyPoison(Source, Target, Decay));
+    ASC->RemoveLooseGameplayTag(Invulnerable);
+    return true;
+}
+
 #endif
 

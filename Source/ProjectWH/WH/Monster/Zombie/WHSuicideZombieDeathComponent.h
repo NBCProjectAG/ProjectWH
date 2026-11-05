@@ -1,8 +1,20 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "WH/Monster/Poison/WHMonsterPoisonSettings.h"
 #include "WHSuicideZombieDeathComponent.generated.h"
+class UDecalComponent;
+class UMaterialInterface;
 class UGameplayEffect;
+
+USTRUCT()
+struct FWHZombieExplosionWarning
+{
+    GENERATED_BODY()
+    UPROPERTY() double ImpactTime = -1.;
+    UPROPERTY() FVector Center = FVector::ZeroVector;
+    UPROPERTY() float Radius = 0.f;
+};
 class UNiagaraSystem;
 class UNiagaraComponent;
 
@@ -15,6 +27,8 @@ class PROJECTWH_API UWHSuicideZombieDeathComponent : public UActorComponent
 public:
     UWHSuicideZombieDeathComponent();
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
+    // 사망이 확정된 서버에서 한 번만 폭발한다. 일반 사망은 타이머, 뛰어들기는 착지에서 호출한다.
+    void OnDiveImpact();
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
@@ -29,6 +43,14 @@ public:
     float DamageMultiplier = 2.f;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zombie|Death Explosion")
     TSubclassOf<UGameplayEffect> DamageEffect;
+    // 폭발에 맞은 플레이어에게 부패 독 적용. 벽 뒤·회피 무적은 폭발과 동일하게 제외한다.
+    // 부패 독은 폭발 피해와 별개라 DamageMultiplier를 0으로 둬도 독만 적용할 수 있다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zombie|Decay Poison")
+    bool bApplyDecayPoison = true;
+    // 기본 5초, 매초 현재 체력의 5% 피해, 이속 15%·공속 30% 감소. 주효과는 공속 감소다.
+    // PoisonId가 같은 독은 재적중 시 시간만 갱신한다. 샤먼 독과는 별도로 유지된다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zombie|Decay Poison")
+    FWHMonsterPoisonSettings DecayPoison;
     // 이 메시의 몸통 본. 래그돌로 이동한 실제 시체 위치에서 터뜨린다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zombie|Death Explosion")
     FName ExplosionBone = TEXT("Spine1");
@@ -44,13 +66,22 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, ReplicatedUsing=OnRep_Exploded, Category="Zombie|Death Explosion")
     bool bExploded = false;
 private:
+    void Explode();
+    FVector GetBlastCenter() const;
+    void UpdateWarning(float Remaining, const FVector& Center);
+    void DrawWarning(float Progress);
+    UFUNCTION() void OnRep_Warning();
+    UPROPERTY(ReplicatedUsing=OnRep_Warning) FWHZombieExplosionWarning Warning;
+    UPROPERTY() TObjectPtr<UMaterialInterface> WarningMaterial;
+    UPROPERTY(Transient) TObjectPtr<UDecalComponent> WarningCircle;
+    UFUNCTION() void OnDiveLanded(const FHitResult& Hit);
     bool bDeathObserved = false;
     bool bVisualPlayed = false;
     double DeathTime = 0.0;
     UPROPERTY(Replicated) FVector ExplosionLocation = FVector::ZeroVector;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ActiveCloud;
     FTimerHandle CloudStopTimer;
-    void Explode();
+
     UFUNCTION() void OnRep_Exploded();
     void StopCloud();
 };
