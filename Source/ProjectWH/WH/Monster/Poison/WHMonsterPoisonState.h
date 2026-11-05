@@ -13,7 +13,7 @@ struct FWHMonsterPoisonState
 	double ExpiresAt = 0.0;
 	double NextTickAt = 0.0;
 
-	// 피해량은 처음 한 번 계산. 이후 체력이 줄어도 매 틱 다시 계산하지 않음
+	// 최초 체력 기준 독은 피해량을 저장. 현재 체력 기준 독은 실제 피해 직전에 다시 계산한다.
 	void Start(double Now, float Health, float MaxHealth, const FWHMonsterPoisonSettings& InSettings, int32 InitialStacks = 1)
 	{
 		Settings = InSettings;
@@ -33,6 +33,13 @@ struct FWHMonsterPoisonState
 		ExpiresAt = Now + Settings.Duration;
 		Stacks += FMath::Min(AddedStacks, Settings.MaxStacks - Stacks);
 		return Settings.bBurstAtMaxStacks && Stacks >= Settings.MaxStacks;
+	}
+
+	// 부패 독은 회복이나 다른 피해로 바뀐 체력까지 반영한다. 밀린 틱도 한 번씩 다시 계산한다.
+	float GetTickDamage(float CurrentHealth) const
+	{
+		return Settings.DamageBasis == EWHMonsterPoisonDamageBasis::CurrentHealthPerTick
+			? FMath::Max(0.f, CurrentHealth) * Settings.TickFraction : TickDamage;
 	}
 
 	bool ConsumeTick(double Now)

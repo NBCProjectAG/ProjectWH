@@ -1,4 +1,4 @@
-﻿
+
 
 
 #include "WHBTTask_ApproachTarget.h"
@@ -262,7 +262,7 @@ void UWHBTTask_ApproachTarget::RequestApproach(
     // NavMesh 밖의 목표 위치도 경로 탐색에 사용
     MoveRequest.SetProjectGoalLocation(false);
 
-    MoveRequest.SetAcceptanceRadius(30.f);
+    MoveRequest.SetAcceptanceRadius(ApproachAcceptanceRadius);
     MoveRequest.SetReachTestIncludesAgentRadius(true);
     MoveRequest.SetReachTestIncludesGoalRadius(true);
     MoveRequest.SetCanStrafe(false);

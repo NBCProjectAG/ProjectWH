@@ -32,6 +32,8 @@ private:
     UPROPERTY(Transient)
     TArray<TObjectPtr<UMaterialInstanceDynamic>> EquipmentMaterials;
 
+    // 몸체 디졸브 이벤트가 없는 몬스터는 모든 슬롯을 이 컴포넌트에서 함께 진행한다.
+    bool bDriveBodyDissolve = false;
     float Elapsed = 0.f;
     float DissolveDuration = 1.f;
 };

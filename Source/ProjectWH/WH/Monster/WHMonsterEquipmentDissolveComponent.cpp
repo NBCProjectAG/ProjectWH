@@ -1,4 +1,5 @@
 #include "WHMonsterEquipmentDissolveComponent.h"
+#include "WHMonsterCharacterBase.h"
 
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -44,11 +45,14 @@ UWHMonsterEquipmentDissolveComponent* UWHMonsterEquipmentDissolveComponent::Star
 
 void UWHMonsterEquipmentDissolveComponent::InitializeEquipment(ACharacter* Monster)
 {
+    // 기존 고블린 BP 타임라인은 그대로 사용. 별도 이벤트가 없는 챔피언·좀비만 몸체까지 처리한다.
+    bDriveBodyDissolve = Monster->IsA<AWHMonsterCharacterBase>()
+        && !Monster->GetClass()->IsFunctionImplementedInScript(TEXT("OnCorpseDissolveStarted"));
     TInlineComponentArray<UMeshComponent*> Meshes(Monster);
     for (UMeshComponent* Mesh : Meshes)
     {
-        // 몸체는 기존 BP 타임라인이 담당한다. 발사되어 분리된 투사체도 대상이 아니다.
-        if (!IsValid(Mesh) || Mesh == Monster->GetMesh()) continue;
+        // BP가 몸체를 처리하는 경우에만 건너뛴다. 발사되어 분리된 투사체는 대상이 아니다.
+        if (!IsValid(Mesh) || (!bDriveBodyDissolve && Mesh == Monster->GetMesh())) continue;
         for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
         {
             UMaterialInterface* Material = Mesh->GetMaterial(Slot);
@@ -68,7 +72,7 @@ void UWHMonsterEquipmentDissolveComponent::SynchronizeAmount()
 {
     float Amount = FMath::Clamp(Elapsed / DissolveDuration, 0.f, 1.f);
     const ACharacter* Monster = Cast<ACharacter>(GetOwner());
-    if (Monster && Monster->GetMesh())
+    if (!bDriveBodyDissolve && Monster && Monster->GetMesh())
     {
         // 타임라인의 곡선/재생 속도를 복제하지 않고 실제 몸체 값을 읽는다.
         if (const UMaterialInterface* Body = Monster->GetMesh()->GetMaterial(0))

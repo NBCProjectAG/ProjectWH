@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "WHMonsterEquipmentDissolveComponent.h"
+#include "WHMonsterCharacterBase.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -73,4 +74,50 @@ bool FWHMonsterEquipmentDissolveTest::RunTest(const FString& Parameters)
     TestNull(TEXT("Null owner ignored"), UWHMonsterEquipmentDissolveComponent::StartForMonster(nullptr, 1.f));
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWHMonsterBodyDissolveTest,
+    "ProjectWH.Monster.Equipment.BodyDissolve",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FWHMonsterBodyDissolveTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    const TCHAR* Classes[] = {
+        TEXT("/Game/WH/Monster/BP/BP_Monster/BP_WHGoblin_Champion.BP_WHGoblin_Champion_C"),
+        TEXT("/Game/WH/Monster/BP/BP_Monster/Zombie/BP_WHZombie.BP_WHZombie_C"),
+        TEXT("/Game/WH/Monster/BP/BP_Monster/Zombie/BP_WHZombieSuicide.BP_WHZombieSuicide_C")
+    };
+    for (const TCHAR* Path : Classes)
+    {
+        UClass* Class = LoadClass<AWHMonsterCharacterBase>(nullptr, Path);
+        if (!TestNotNull(TEXT("디졸브 대상 BP 로드"), Class)) continue;
+        auto* Monster = World->SpawnActor<AWHMonsterCharacterBase>(Class);
+        if (!TestNotNull(TEXT("검증용 몬스터 생성"), Monster)) continue;
+        TestFalse(TEXT("기존 몸체 타임라인과 중복되지 않음"),
+            Class->IsFunctionImplementedInScript(TEXT("OnCorpseDissolveStarted")));
+        auto* Sync = UWHMonsterEquipmentDissolveComponent::StartForMonster(Monster, 1.5f);
+        if (!TestNotNull(TEXT("몸체 디졸브 시작"), Sync)) continue;
+        Sync->TickComponent(.75f, LEVELTICK_All, nullptr);
+        TInlineComponentArray<UMeshComponent*> Meshes(Monster);
+        for (UMeshComponent* Mesh : Meshes)
+        {
+            for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
+            {
+                auto* MID = Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot));
+                if (!TestNotNull(TEXT("몸체와 장비 모든 슬롯 MID"), MID)) continue;
+                float Amount = -1.f;
+                MID->GetScalarParameterValue(FMaterialParameterInfo(TEXT("DissolveAmount")), Amount);
+                TestEqual(TEXT("중간 시점 디졸브 동기화"), Amount, .5f);
+            }
+        }
+        Sync->TickComponent(.85f, LEVELTICK_All, nullptr);
+        float Final = -1.f;
+        Monster->GetMesh()->GetMaterial(0)->GetScalarParameterValue(FMaterialParameterInfo(TEXT("DissolveAmount")), Final);
+        TestEqual(TEXT("완료 시 전부 소멸"), Final, 1.f);
+        TestFalse(TEXT("완료 후 틱 종료"), Sync->IsComponentTickEnabled());
+        Monster->Destroy();
+    }
+    return true;
+}
+
 #endif

@@ -1,4 +1,4 @@
-﻿
+
 
 
 #pragma once
@@ -16,6 +16,10 @@ public:
 	UWHBTTask_ApproachTarget();
 
 protected:
+	// 두 캡슐 사이에 남겨 둘 거리. 사거리가 짧은 몬스터는 0으로 두고 공격 가능할 때 멈춘다.
+	UPROPERTY(EditAnywhere, Category = "Approach", meta = (ClampMin = "0.0", Units = "cm"))
+	float ApproachAcceptanceRadius = 30.f;
+
 	// 타깃 접근 시작
 	virtual EBTNodeResult::Type ExecuteTask(
 		UBehaviorTreeComponent& OwnerComp,

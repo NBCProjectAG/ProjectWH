@@ -12,6 +12,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogWHMonsterPoison, Log, All);
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_MonsterPoisonSlow, "SetByCaller.Monster.PoisonSlowMultiplier");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_MonsterPoisonAttackSlow, "SetByCaller.Monster.PoisonAttackSlowMultiplier");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_StateDebuffPoison, "State.Debuff.Poison");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_DamageTypeDoT, "Damage.Type.DoT");
 
@@ -63,6 +64,15 @@ UWHMonsterPoisonSlowEffect::UWHMonsterPoisonSlowEffect()
 	Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(Magnitude);
 	Modifiers.Add(Modifier);
 
+	// 공속도 GAS 배율로 적용해서 다른 버프와 함께 계산하고, 해제 시 현재 기본 수치로 복구한다.
+	FGameplayModifierInfo AttackModifier;
+	AttackModifier.Attribute = UWHCharacterAttributeSet::GetAttackSpeedAttribute();
+	AttackModifier.ModifierOp = EGameplayModOp::MultiplyCompound;
+	FSetByCallerFloat AttackMagnitude;
+	AttackMagnitude.DataTag = TAG_MonsterPoisonAttackSlow;
+	AttackModifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(AttackMagnitude);
+	Modifiers.Add(AttackModifier);
+
 	// 중독 상태 표시 (캐릭터·UI가 읽음). GE가 붙여 주는 태그라 클라에도 복제된다
 	auto* TagsComponent = CreateDefaultSubobject<UTargetTagsGameplayEffectComponent>(TEXT("PoisonGrantedTags"));
 	GEComponents.Add(TagsComponent);
@@ -76,6 +86,7 @@ void UWHMonsterPoisonSubsystem::RemoveSlow(UAbilitySystemComponent* ASC, FWHMons
 	const FActiveGameplayEffectHandle Handle = Target.SlowHandle;
 	Target.SlowHandle.Invalidate();
 	Target.AppliedSlow = 0.f;
+	Target.AppliedAttackSlow = 0.f;
 	if (IsValid(ASC) && Handle.IsValid()) ASC->RemoveActiveGameplayEffect(Handle);
 }
 
@@ -83,15 +94,22 @@ void UWHMonsterPoisonSubsystem::UpdateSlow(UAbilitySystemComponent* ASC, FWHMons
 {
 	float Sum = 0.f;
 	float Strongest = 0.f;
+	float AttackSum = 0.f;
+	float AttackStrongest = 0.f;
 	for (const auto& Pair : Target.Types)
 	{
 		const float Slow = Pair.Value.State.Settings.SlowFraction;
 		Sum += Slow;
 		Strongest = FMath::Max(Strongest, Slow);
+		const float AttackSlow = Pair.Value.State.Settings.AttackSlowFraction;
+		AttackSum += AttackSlow;
+		AttackStrongest = FMath::Max(AttackStrongest, AttackSlow);
 	}
 	// 가장 강한 감속은 전부, 나머지 독은 절반씩 합산. 적용 순서와 무관
 	// 예: 30% + 20% 독이면 40% 감속. 같은 ID는 Types에 하나만 있으므로 중복 합산 안 함
 	const float Combined = FMath::Clamp(Strongest + (Sum - Strongest) * .5f, 0.f, 1.f);
+	// 공속은 최대 90% 감소까지만 허용한다. 공격 자체가 정지하는 것을 막는다.
+	const float CombinedAttack = FMath::Clamp(AttackStrongest + (AttackSum - AttackStrongest) * .5f, 0.f, .9f);
 	// 감속이 0이어도 중독 중이면 효과를 유지한다 (중독 태그). 독이 하나도 없을 때만 뗀다
 	if (!IsValid(ASC) || Target.Types.IsEmpty())
 	{
@@ -102,14 +120,18 @@ void UWHMonsterPoisonSubsystem::UpdateSlow(UAbilitySystemComponent* ASC, FWHMons
 	{
 		if (!FMath::IsNearlyEqual(Target.AppliedSlow, Combined))
 			ASC->UpdateActiveGameplayEffectSetByCallerMagnitude(Target.SlowHandle, TAG_MonsterPoisonSlow, 1.f - Combined);
+		if (!FMath::IsNearlyEqual(Target.AppliedAttackSlow, CombinedAttack))
+			ASC->UpdateActiveGameplayEffectSetByCallerMagnitude(Target.SlowHandle, TAG_MonsterPoisonAttackSlow, 1.f - CombinedAttack);
 	}
 	else
 	{
 		FGameplayEffectSpec Spec(GetDefault<UWHMonsterPoisonSlowEffect>(), ASC->MakeEffectContext(), 1.f);
 		Spec.SetSetByCallerMagnitude(TAG_MonsterPoisonSlow, 1.f - Combined);
+		Spec.SetSetByCallerMagnitude(TAG_MonsterPoisonAttackSlow, 1.f - CombinedAttack);
 		Target.SlowHandle = ASC->ApplyGameplayEffectSpecToSelf(Spec);
 	}
 	Target.AppliedSlow = Combined;
+	Target.AppliedAttackSlow = CombinedAttack;
 }
 
 bool UWHMonsterPoisonSubsystem::DoesSupportWorldType(EWorldType::Type WorldType) const
@@ -147,7 +169,8 @@ void UWHMonsterPoisonSubsystem::AdvanceTarget(UAbilitySystemComponent* ASC,
 			// 늦어진 프레임에서 밀린 피해까지 처리한 뒤 만료 여부 확인
 			while (Record.State.ConsumeTick(Now))
 			{
-				DealDamage(ASC, Record.Context, Record.State.TickDamage);
+				DealDamage(ASC, Record.Context, Record.State.GetTickDamage(
+					ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute())));
 				if (!IsLivingTarget(ASC, Target.Avatar.Get())) break;
 			}
 			if (!IsLivingTarget(ASC, Target.Avatar.Get())) break;

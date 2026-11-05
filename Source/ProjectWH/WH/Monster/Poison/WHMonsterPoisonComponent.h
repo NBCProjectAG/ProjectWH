@@ -43,6 +43,7 @@ struct FWHMonsterPoisonTarget
 	TMap<FName, FWHMonsterPoisonRecord> Types;
 	FActiveGameplayEffectHandle SlowHandle;
 	float AppliedSlow = 0.f;
+	float AppliedAttackSlow = 0.f;
 };
 
 // 서버에서 독 수명/피해/감속 관리. 플레이어에 별도 컴포넌트를 붙이지 않음
@@ -77,7 +78,7 @@ private:
 // 4. 투사체 정지 시 자동 적용하거나, 근접/범위 판정에서 ApplyPoisonToTarget 호출
 // 예: 좀비 독은 PoisonId=ZombiePoison으로 분리하면 고블린 독과 각각 유지
 // 같은 ID의 설정을 다르게 넣어도 이미 걸린 독은 최초 설정 유지. 다른 효과면 ID도 분리
-// 현재 공통 기능은 지속 피해/감속/최대 중첩 폭발. 다른 종류의 효과는 별도 구현 필요
+// 현재 공통 기능은 지속 피해/이속·공속 감소/최대 중첩 폭발. 다른 종류의 효과는 별도 구현 필요
 UCLASS(Blueprintable, ClassGroup=(Monster), meta=(BlueprintSpawnableComponent))
 class PROJECTWH_API UWHMonsterPoisonComponentBase : public UActorComponent
 {

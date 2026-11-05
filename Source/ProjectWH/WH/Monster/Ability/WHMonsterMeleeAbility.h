@@ -1,4 +1,4 @@
-﻿
+
 
 
 #pragma once
@@ -44,6 +44,14 @@ struct FWHMonsterMeleePattern
         Category = "Start",
         meta = (ClampMin = "0.0", Units = "cm"))
     float StartDistance = 250.f;
+
+    // 뛰어들기처럼 거리를 두고 쓰는 공격의 최소 시작 거리.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start", meta=(ClampMin="0.0", Units="cm"))
+    float MinStartDistance = 0.f;
+
+    // 현재 체력이 이 비율 이하일 때 선택한다. 기본값 1은 항상 사용 가능하다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start", meta=(ClampMin="0.0", ClampMax="1.0"))
+    float MaxHealthRatio = 1.f;
 
     // 패턴별 판정 상자. 비워 두면 능력의 AttackHitboxId 사용.
     // 궁수의 주먹은 Fist, 활 휘두르기는 Bow처럼 나누어 쉬고 있는 무기에는 판정이 생기지 않게 한다.
@@ -242,6 +250,6 @@ private:
     bool CanStartMeleeAttackWithDistance(
         const AWHMonsterCharacterBase* Monster,
         const AActor* Target,
-        float InStartDistance) const;
+        float InStartDistance, float InMinDistance = 0.f) const;
     
 };
