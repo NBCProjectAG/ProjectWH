@@ -83,20 +83,20 @@ namespace
 		return FText::FromString(FString::Printf(TEXT("%lld:%02lld"), Seconds / 60, Seconds % 60));
 	}
 
-	const UDataTable* LoadRunResultTable(const TSoftObjectPtr<UDataTable>& Table)
+	const UDataTable* LoadResultTable(const TSoftObjectPtr<UDataTable>& Table)
 	{
 		return Table.IsNull() ? nullptr : Table.LoadSynchronous();
 	}
 
 	const FWHItemDefinitionRowStruct* FindItem(FName ItemId)
 	{
-		const UDataTable* Table = LoadRunResultTable(GetDefault<UWHRecordSettings>()->ItemTable);
+		const UDataTable* Table = LoadResultTable(GetDefault<UWHRecordSettings>()->ItemTable);
 		return Table ? Table->FindRow<FWHItemDefinitionRowStruct>(ItemId, TEXT("WHRunResult"), false) : nullptr;
 	}
 
 	const FWHMonsterDefinitionRowStruct* FindMonster(const FGameplayTag& SpeciesTag)
 	{
-		const UDataTable* Table = LoadRunResultTable(GetDefault<UWHRecordSettings>()->MonsterTable);
+		const UDataTable* Table = LoadResultTable(GetDefault<UWHRecordSettings>()->MonsterTable);
 		const FWHMonsterDefinitionRowStruct* Found = nullptr;
 		if (Table)
 		{
@@ -115,7 +115,7 @@ namespace
 	{
 		for (const TSoftObjectPtr<UDataTable>& AugmentTable : GetDefault<UWHRecordSettings>()->AugmentTables)
 		{
-			const UDataTable* Table = LoadRunResultTable(AugmentTable);
+			const UDataTable* Table = LoadResultTable(AugmentTable);
 			const FWHAugmentNodeRow* Row = Table ? Table->FindRow<FWHAugmentNodeRow>(NodeId, TEXT("WHRunResult"), false) : nullptr;
 			if (Row && !Row->DisplayName.IsEmpty())
 			{
@@ -323,7 +323,7 @@ void UWHRunResultViewModel::BuildUnlocks()
 			break;
 
 		case EWHCollectionType::Achievement:
-			if (const UDataTable* Table = LoadRunResultTable(GetDefault<UWHRecordSettings>()->AchievementTable))
+			if (const UDataTable* Table = LoadResultTable(GetDefault<UWHRecordSettings>()->AchievementTable))
 			{
 				if (const FWHAchievementRowStruct* Row = Table->FindRow<FWHAchievementRowStruct>(Key.Id, TEXT("WHRunResult"), false))
 				{
