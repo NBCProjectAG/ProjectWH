@@ -21,6 +21,7 @@
 #include "WH/Core/Message/WHMessageTags.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 #include "GameplayAbilitySpec.h"
 #include "GameplayEffect.h"
 #include "GameplayEffectExtension.h"
@@ -427,9 +428,33 @@ void AWHMonsterCharacterBase::OnRep_IsDead()
 	GetCapsuleComponent()->SetCollisionEnabled(
 		ECollisionEnabled::NoCollision);
 
+	// 머리와 몸통 피격용 모양은 살아 있을 때만 사용한다. 시체가 플레이어 발밑을 막지 않게 끈다.
+	TInlineComponentArray<UShapeComponent*> Shapes(this);
+	for (UShapeComponent* Shape : Shapes)
+	{
+		if (Shape->ComponentHasTag(TEXT("LivingHurtbox")))
+		{
+			Shape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+	}
+
 	USkeletalMeshComponent* MonsterMesh = GetMesh();
 
-	if (MonsterMesh && MonsterMesh->GetPhysicsAsset())
+	if (MonsterMesh && DeathPoseAnimation)
+	{
+		// 구울은 전용 사망 모션으로 쓰러진다. 공중에서 죽으면 캡슐이 바닥까지 내려간다.
+		UCapsuleComponent* Capsule = GetCapsuleComponent();
+		Capsule->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Capsule->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		Capsule->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+		Capsule->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+		MonsterMesh->SetAllBodiesSimulatePhysics(false);
+		MonsterMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		MonsterMesh->bPauseAnims = false;
+		MonsterMesh->PlayAnimation(DeathPoseAnimation, false);
+	}
+	else if (MonsterMesh && MonsterMesh->GetPhysicsAsset())
 	{
 		// 캡슐과 분리하고 현재 위치 유지
 		MonsterMesh->DetachFromComponent(

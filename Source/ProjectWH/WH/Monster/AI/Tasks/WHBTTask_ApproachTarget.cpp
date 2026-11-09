@@ -2,6 +2,7 @@
 
 
 #include "WHBTTask_ApproachTarget.h"
+#include "WH/Monster/Ghoul/WHGhoulStalkComponent.h"
 
 #include "AIController.h"
 #include "AITypes.h"
@@ -53,6 +54,13 @@ EBTNodeResult::Type UWHBTTask_ApproachTarget::ExecuteTask(
         return EBTNodeResult::Failed;
     }
 
+    if (auto* Stalk = Monster->FindComponentByClass<UWHGhoulStalkComponent>(); Stalk && Stalk->UpdateStalk(AI, Target))
+    {
+        ApproachTarget = Target;
+        LastProgressLocation = Monster->GetActorLocation();
+        return EBTNodeResult::InProgress;
+    }
+
     const TSubclassOf<UWHMonsterMeleeAbility> AbilityClass =
         Monster->GetMeleeAbilityClass();
 
@@ -99,11 +107,20 @@ void UWHBTTask_ApproachTarget::TickTask(
     {
         if (AI)
         {
+            if (AI->GetPawn()) if (auto* Stalk = AI->GetPawn()->FindComponentByClass<UWHGhoulStalkComponent>()) Stalk->StopStalk(AI);
             AI->StopMovement();
         }
 
         ApproachTarget.Reset();
         FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
+        return;
+    }
+
+    if (auto* Stalk = Monster->FindComponentByClass<UWHGhoulStalkComponent>(); Stalk && Stalk->UpdateStalk(AI, Target))
+    {
+        BlockedTime = 0.f;
+        LastProgressLocation = Monster->GetActorLocation();
+        NextRepathTime = 0.;
         return;
     }
 
@@ -277,6 +294,7 @@ EBTNodeResult::Type UWHBTTask_ApproachTarget::AbortTask(
     // 다른 행동으로 넘어갈 때 이전 이동 정리
     if (AAIController* AI = OwnerComp.GetAIOwner())
     {
+        if (AI->GetPawn()) if (auto* Stalk = AI->GetPawn()->FindComponentByClass<UWHGhoulStalkComponent>()) Stalk->StopStalk(AI);
         AI->StopMovement();
     }
 
