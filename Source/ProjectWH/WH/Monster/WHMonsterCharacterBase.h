@@ -27,6 +27,7 @@ class UWHCharacterAttributeSet;
 class UWHStatusEffectComponent;
 class UWHMonsterMeleeAbility;
 class UGameplayAbility;
+class UAnimSequence;
 class UPhysicalAnimationComponent;
 class UAnimMontage;
 class UGameplayEffect;
@@ -243,6 +244,10 @@ protected:
 
 	// 서버: 사망 상태 전환 (bReportNoise면 주변 몬스터에 사망 소음)
 	void EnterDeadState(bool bReportNoise);
+
+	// 지정한 몬스터는 쓰러지는 모션을 한 번 재생하고 마지막 자세로 남는다.
+	UPROPERTY(EditDefaultsOnly, Category = "Monster|Death")
+	TObjectPtr<UAnimSequence> DeathPoseAnimation;
 
 	// 클라이언트에 사망 상태 도착
 	UFUNCTION()
