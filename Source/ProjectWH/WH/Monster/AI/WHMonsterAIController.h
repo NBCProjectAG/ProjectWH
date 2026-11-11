@@ -50,6 +50,10 @@ public:
 	// 동료 지원을 끝내고 마지막 지원 위치 조사
 	void FinishSupport();
 
+    // 방어물 어그로 중 플레이어에게 맞으면 마지막 피격부터 이 시간 동안 반격한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Monster|Defense",meta=(ClampMin="0",Units="s"))
+    float DefenseRetaliationDuration=5.f;
+
 protected:
 	// 몬스터 제어를 시작할 때 호출
 	virtual void OnPossess(APawn* InPawn) override;
@@ -149,4 +153,6 @@ protected:
 	// 지원 요청의 최소 간격 제한
 	double NextSupportRequestTime = 0.0;
 	
+    TWeakObjectPtr<AActor> DefenseRetaliationTarget;
+    double DefenseRetaliationEndsAt=-1.;
 };

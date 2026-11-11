@@ -1,4 +1,15 @@
 ﻿#include "WHBansheeBlackOrb.h"
+#include "WHBansheePullComponent.h"
+#include "Components/MaterialBillboardComponent.h"
+#include "Components/DecalComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#if WITH_EDITOR
+#include "NiagaraEmitter.h"
+#include "NiagaraScript.h"
+#include "NiagaraDataInterfaceCurve.h"
+#endif
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "AbilitySystemComponent.h"
@@ -16,7 +27,6 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
-#include "GameFramework/RootMotionSource.h"
 #include "GameplayEffect.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
@@ -24,17 +34,6 @@
 
 namespace
 {
-    // 흡입이 끝날 때 가산 속도를 관성으로 남기지 않고, 플레이어가 원래 내던 속도로 돌아간다.
-    void RemovePull(UCharacterMovementComponent* Move, uint16 ID)
-    {
-        if(auto Source=Move->GetRootMotionSourceByID(ID))
-        {
-            Source->FinishVelocityParams.Mode=ERootMotionFinishVelocityMode::SetVelocity;
-            Source->FinishVelocityParams.SetVelocity=Move->CurrentRootMotion.bIsAdditiveVelocityApplied
-                ? Move->CurrentRootMotion.LastPreAdditiveVelocity : Move->Velocity;
-        }
-        Move->RemoveRootMotionSourceByID(ID);
-    }
     double OrbTime(const UWorld* W) { return W->GetGameState() ? W->GetGameState()->GetServerWorldTimeSeconds() : W->GetTimeSeconds(); }
     bool Alive(AActor* A)
     {
@@ -54,15 +53,52 @@ AWHBansheeBlackOrb::AWHBansheeBlackOrb()
         C->SetGenerateOverlapEvents(false);C->SetCastShadow(false);return C;
     };
     Core=MakeMesh(TEXT("Core"));Wave=MakeMesh(TEXT("Wave"));
+    GroundWarning=CreateDefaultSubobject<UDecalComponent>(TEXT("GroundWarning"));
+    GroundWarning->SetupAttachment(RootComponent);
+    GroundWarning->SetRelativeRotation(FRotator(-90.f,0.f,0.f));
+    GroundWarning->FadeScreenSize=0.f;
+    GroundWarning->SetVisibility(false);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> WarningMat(TEXT("/Game/WH/Monster/VFX/Banshee/M_BansheeOrbWarning"));
+    GroundWarning->SetDecalMaterial(WarningMat.Object);
+    // 구체 확대 대신 여러 연기 덩어리가 바깥으로 터져 나오는 폭발을 사용한다.
+    BurstSmoke=CreateDefaultSubobject<UNiagaraComponent>(TEXT("BurstSmoke"));
+    BurstSmoke->SetupAttachment(RootComponent);
+    BurstSmoke->SetAutoActivate(false);
+    BurstSmoke->SetAutoDestroy(false);
+    BurstSmoke->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Smoke(TEXT("/Game/WH/Monster/VFX/Banshee/NS_BansheeBlackOrbExplosion"));
+    BurstSmoke->SetAsset(Smoke.Object);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Billow(TEXT("/Game/WH/Monster/VFX/Banshee/M_BansheeSmokeFlipbook"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Flash(TEXT("/Game/WH/Monster/VFX/Banshee/M_BansheeBurstFlash"));
+    BillowMaterial=Billow.Object;FlashMaterial=Flash.Object;
+    for(int32 I=0;I<44;++I)
+    {
+        auto* Layer=CreateDefaultSubobject<UMaterialBillboardComponent>(*FString::Printf(TEXT("BurstLayer%d"),I));
+        Layer->SetupAttachment(RootComponent);
+        Layer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Layer->SetCastShadow(false);Layer->SetVisibility(true);
+        if(I==0) Layer->SetTranslucentSortPriority(1);
+        Layer->AddElement(I==0 ? FlashMaterial : BillowMaterial,nullptr,false,100.f,100.f,nullptr);
+        BurstLayers.Add(Layer);
+    }
     for(int32 I=0;I<16;++I) Wisps.Add(MakeMesh(*FString::Printf(TEXT("Wisp%d"),I)));
 }
 void AWHBansheeBlackOrb::BeginPlay()
 {
     Super::BeginPlay();
-    if(HasAuthority()) { StartedAt=OrbTime(GetWorld());SetLifeSpan(FMath::Max(.1f,Settings.CompressionDuration)+.65f); }
+    if(HasAuthority()) { StartedAt=OrbTime(GetWorld());SetLifeSpan(FMath::Max(.1f,Settings.CompressionDuration)+4.f); }
     if(OrbMaterial) { Core->SetMaterial(0,OrbMaterial);for(auto W:Wisps) W->SetMaterial(0,OrbMaterial); }
     if(WaveMaterial) Wave->SetMaterial(0,WaveMaterial);
     Wave->SetVisibility(false);
+    if(GetNetMode()!=NM_DedicatedServer)
+    {
+        for(int32 I=0;I<BurstLayers.Num();++I)
+        {
+            auto* MID=UMaterialInstanceDynamic::Create(I==0 ? FlashMaterial : BillowMaterial,this);
+            BurstLayerMaterials.Add(MID);BurstLayers[I]->SetMaterial(0,MID);
+            if(MID) { MID->SetScalarParameterValue(TEXT("Roll"),I*2.399963f); MID->SetScalarParameterValue(TEXT("Opacity"),0.f); MID->SetScalarParameterValue(TEXT("Size"),.01f); }
+        }
+    }
 }
 void AWHBansheeBlackOrb::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -82,48 +118,47 @@ bool AWHBansheeBlackOrb::CanAffect(ACharacter* P,float Radius) const
     FCollisionQueryParams Q(SCENE_QUERY_STAT(BansheeOrbWall),false,this);Q.AddIgnoredActor(GetOwner());Q.AddIgnoredActor(P);
     return !GetWorld()->LineTraceTestByChannel(GetActorLocation()+FVector(0,0,50),L,ECC_Visibility,Q);
 }
+FVector AWHBansheeBlackOrb::CalculatePullOffset(ACharacter* P, float Dt) const
+{
+    // 회피를 시작한 프레임부터 흡입을 제외한다. 폭발/삭제 알림이 늦어도 시간으로 먼저 멈춘다.
+    if (bExploded || !Alive(GetOwner()) || Settings.PullSpeed <= 0.f || Dt <= 0.f
+        || OrbTime(GetWorld()) - StartedAt >= FMath::Max(.1f, Settings.CompressionDuration)
+        || !CanAffect(P, Settings.PullRadius)) return FVector::ZeroVector;
+    // 현재 플레이어 회피는 일반 무적 태그와 별도로 State.Dodging을 쓴다.
+    // 회피 동작 중에는 당기지 않고, 회피가 끝나도 범위 안이면 다시 흡입한다.
+    const auto* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(P);
+    const auto Dodging = FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false);
+    if (TargetASC && Dodging.IsValid() && TargetASC->HasMatchingGameplayTag(Dodging)) return FVector::ZeroVector;
+    FVector Direction = GetActorLocation() - P->GetActorLocation();
+    Direction.Z = 0.f;
+    const float Distance = Direction.Size();
+    if (Distance <= 10.f) return FVector::ZeroVector;
+    return Direction / Distance * FMath::Min(Settings.PullSpeed * Dt, Distance - 10.f);
+}
 void AWHBansheeBlackOrb::ClearPulls()
 {
-    for(const auto& Entry:PullSources) if(auto* P=Entry.Key.Get()) RemovePull(P->GetCharacterMovement(),Entry.Value);
+    for (const auto& Entry : PullSources)
+        if (auto* P = Entry.Get()) UWHBansheePullComponent::RemoveSource(P, this);
     PullSources.Reset();
 }
 void AWHBansheeBlackOrb::UpdatePull()
 {
-    // 같은 루트모션의 방향만 갱신한다. 매번 제거·추가하면 흡입 속도가 관성으로 누적된다.
-    for(auto It=PullSources.CreateIterator();It;++It)
+    for (auto It = PullSources.CreateIterator(); It; ++It)
     {
-        auto* P=It.Key().Get();
-        if(!P || Settings.PullSpeed<=0.f || !CanAffect(P,Settings.PullRadius))
+        auto* P = It->Get();
+        if (!P || Settings.PullSpeed <= 0.f || !CanAffect(P, Settings.PullRadius))
         {
-            if(P) RemovePull(P->GetCharacterMovement(),It.Value());
+            if (P) UWHBansheePullComponent::RemoveSource(P, this);
             It.RemoveCurrent();
         }
     }
-    if(Settings.PullSpeed<=0.f) return;
-    for(TActorIterator<ACharacter> It(GetWorld());It;++It)
+    if (Settings.PullSpeed <= 0.f) return;
+    for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
     {
-        ACharacter* P=*It;if(!CanAffect(P,Settings.PullRadius)) continue;
-        auto* Move=P->GetCharacterMovement();if(!Move || Move->MovementMode==MOVE_None) continue;
-        FVector Direction=GetActorLocation()-P->GetActorLocation();Direction.Z=0;
-        const float Distance=Direction.Size();
-        const FVector Pull=Direction.GetSafeNormal()*FMath::Min(Settings.PullSpeed,FMath::Max(0.f,Distance-10.f)/.12f);
-        if(auto* ID=PullSources.Find(P))
-        {
-            auto Existing=Move->GetRootMotionSourceByID(*ID);
-            if(Existing.IsValid())
-            {
-                StaticCastSharedPtr<FRootMotionSource_ConstantForce>(Existing)->Force=Pull;
-                continue;
-            }
-            PullSources.Remove(P);
-        }
-        if(Distance<10.f) continue;
-        auto Force=MakeShared<FRootMotionSource_ConstantForce>();
-        Force->InstanceName=*FString::Printf(TEXT("BansheePull_%s"),*GetName());
-        Force->Priority=100;Force->AccumulateMode=ERootMotionAccumulateMode::Additive;
-        Force->Force=Pull;
-        Force->Duration=-1.f;
-        const uint16 ID=Move->ApplyRootMotionSource(Force);PullSources.Add(P,ID);
+        auto* P = *It;
+        if (!CanAffect(P, Settings.PullRadius) || PullSources.Contains(P)) continue;
+        UWHBansheePullComponent::AddSource(P, this);
+        PullSources.Add(P);
     }
 }
 void AWHBansheeBlackOrb::Explode()
@@ -156,6 +191,11 @@ void AWHBansheeBlackOrb::Tick(float Dt)
     }
     if(GetNetMode()==NM_DedicatedServer) return;
     const bool Burst=Age>=Duration;const float Alpha=FMath::Clamp(Age/Duration,0.f,1.f);
+    // 피해 판정과 같은 지면 중심·반경. 흡입 반경을 바꿔도 폭발 범위는 정확히 표시한다.
+    const float WarningRadius=FMath::Max(1.f,Settings.ExplosionRadius);
+    GroundWarning->DecalSize=FVector(30.f,WarningRadius,WarningRadius);
+    GroundWarning->MarkRenderStateDirty();
+    GroundWarning->SetVisibility(!Burst);
     const float Diameter=FMath::Lerp(Settings.InitialDiameter,Settings.CompressedDiameter,Alpha);
     Core->SetVisibility(!Burst);Core->SetRelativeLocation(FVector(0,0,Settings.OrbHeight));
     Core->SetRelativeScale3D(FVector(Diameter/100.f*(1.f+.04f*FMath::Sin(Age*24.f))));
@@ -168,14 +208,69 @@ void AWHBansheeBlackOrb::Tick(float Dt)
         W->SetRelativeLocation(FVector(FMath::Cos(Angle)*R,FMath::Sin(Angle)*R,Settings.OrbHeight+FMath::Sin(I*1.7f+Age*5.f)*Diameter*.25f));
         W->SetRelativeScale3D(FVector(I<8 ? Diameter/100.f*(.17f+.06f*FMath::Sin(Age*19.f+I)) : .09f*(1-Cycle)));
     }
-    Wave->SetVisibility(Burst);
-    if(Burst)
+    // 기존 매끈한 구체 파동은 표시하지 않는다. 피해는 위에서 한 번만 처리한다.
+    Wave->SetVisibility(false);
+    // 이전 Niagara 연기를 겹치지 않는다. 새 덩어리들은 같은 폭발 시각을 기준으로 퍼진다.
+    if(Burst) UpdateBurstLayers(Age-Duration);
+
+}
+void AWHBansheeBlackOrb::UpdateBurstLayers(float Age)
+{
+    if(BurstLayerMaterials.Num()!=BurstLayers.Num()) return;
+    const float RadiusScale=Settings.ExplosionRadius/300.f;
+    const FVector Center(0,0,Settings.OrbHeight);
+    for(int32 I=0;I<BurstLayers.Num();++I)
     {
-        const float T=FMath::Clamp((Age-Duration)/.55f,0.f,1.f);
-        // 지상에서 보이는 수평 폭은 실제 피해 반경에 맞추고, 중심은 공중 구체 위치 유지.
-        Wave->SetRelativeLocation(FVector(0,0,Settings.OrbHeight));
-        Wave->SetRelativeScale3D(FVector(Settings.ExplosionRadius/50.f*FMath::Sqrt(T),Settings.ExplosionRadius/50.f*FMath::Sqrt(T),Settings.ExplosionRadius/50.f*FMath::Sqrt(T)*.6f));
-        Wave->SetScalarParameterValueOnMaterials(TEXT("Opacity"),(1-T)*.65f);
+        auto* MID=BurstLayerMaterials[I].Get();if(!MID) continue;
+        FVector Offset=FVector::ZeroVector;float Size=1.f,Opacity=0.f;
+        float FlowAge=Age,Disperse=0.f;
+        FLinearColor Tint(.5f,.48f,.53f,1.f);
+        if(I==0)
+        {
+            // 보랏빛 섬광은 중심에만 짧게 남긴다. 연기 전체를 보라색으로 물들이지 않는다.
+            Size=FMath::Lerp(.25f,2.1f,FMath::Clamp(Age/.08f,0.f,1.f));
+            Opacity=FMath::Pow(FMath::Clamp(1.f-Age/.24f,0.f,1.f),1.2f);
+            Tint=FLinearColor(24.f,2.f,55.f,1.f);
+        }
+        else if(I<4)
+        {
+            float Angle=I*2.0944f;
+            Offset=FVector(FMath::Cos(Angle),FMath::Sin(Angle),.15f)*35.f*(1.f-FMath::Exp(-Age*9.f));
+            Size=FMath::Lerp(.12f,.85f,FMath::Clamp(Age/.2f,0.f,1.f));
+            Opacity=FMath::Clamp(1.f-Age/.65f,0.f,1.f);
+            Tint=FLinearColor(3.f,.025f,9.f,1.f)*FMath::Clamp(1.f-Age/.7f,0.f,1.f);
+        }
+        else if(I<13)
+        {
+            // 실제 연기 시퀀스를 재생한다. 중심에서 분출한 뒤 잔연으로 풀어지게 한다.
+            const int32 J=I-4;
+            const float T=FMath::Max(0.f,Age-.008f*J);
+            const float Life=2.0f+.07f*J;
+            const float A=J*2.399963f;
+            const float Z=.75f-1.5f*(J+.5f)/9.f;
+            const float R=FMath::Sqrt(1.f-Z*Z);
+            const FVector Dir(R*FMath::Cos(A),R*FMath::Sin(A),Z);
+            Offset=Dir*(165.f*(1.f-FMath::Exp(-T*13.f))+T*18.f);
+            Offset.Z+=T*T*24.f;
+            Size=(1.45f+.2f*FMath::Sin(J*2.7f))*(1.f+T*.16f);
+            Opacity=.9f*FMath::Clamp(1.f-(T-Life+.4f)/.4f,0.f,1.f);
+            // 처음 0.2초에 빠르게 피어나고, 이후 잔연은 기존 속도로 흐르게 한다.
+            FlowAge=FMath::Min(2.4f,(T+.16f*(1.f-FMath::Exp(-T*12.f)))/Life*2.4f);
+            Tint=FLinearColor(.14f,.12f,.18f,1.f);
+        }
+        else
+        {
+            // 같은 그림을 줄지어 늘어놓던 꼬리는 사용하지 않는다.
+            Opacity=0.f;
+        }
+        BurstLayers[I]->SetVisibility(Opacity>.001f);
+        BurstLayers[I]->SetRelativeLocation(Center+Offset*RadiusScale);
+        MID->SetScalarParameterValue(TEXT("FlowAge"),FlowAge);
+        MID->SetScalarParameterValue(TEXT("Disperse"),Disperse);
+        MID->SetScalarParameterValue(TEXT("Roll"),I*2.399963f);
+        MID->SetScalarParameterValue(TEXT("Size"),Size*RadiusScale);
+        MID->SetScalarParameterValue(TEXT("Opacity"),Opacity);
+        MID->SetVectorParameterValue(TEXT("Tint"),Tint);
     }
 }
 void AWHBansheeBlackOrb::EndPlay(const EEndPlayReason::Type R) { ClearPulls();Super::EndPlay(R); }
@@ -229,3 +324,77 @@ void UWHBansheeBlackOrbAbility::EndAbility(const FGameplayAbilitySpecHandle H,co
 }
 
 
+
+// 월드 좌표로 퍼지는 원본은 컴포넌트 크기를 줄여도 확산 거리가 그대로 남는다.
+// 밴시 복제본만 로컬 좌표로 바꿔 BP의 폭발 반경에 맞춰 크기를 조절한다.
+bool AWHBansheeBlackOrb::PrepareExplosionAsset(UNiagaraSystem* System)
+{
+#if WITH_EDITOR
+    if (!System || !System->GetPathName().StartsWith(TEXT("/Game/WH/Monster/VFX/Banshee/"))) return false;
+    System->Modify();
+    TArray<UObject*> Objects;
+    GetObjectsWithOuter(System, Objects, true);
+    for (UObject* Object : Objects)
+    {
+        if (auto* Emitter = Cast<UNiagaraEmitter>(Object))
+        {
+            Emitter->Modify();
+            Emitter->ForEachVersionData([](FVersionedNiagaraEmitterData& Data)
+            {
+                Data.RemoveParent();
+                Data.bLocalSpace = true;
+            });
+        }
+    }
+    // 큰 연기를 미리 재생해 놓지 않고, 중심에서 한 번에 생성한 뒤 감속하며 퍼뜨린다.
+    System->SetWarmupTime(0.f);
+    for (UObject* Object : Objects)
+    {
+        auto* Script = Cast<UNiagaraScript>(Object);
+        if (!Script || !Script->GetPathName().Contains(TEXT("Smoke"))) continue;
+        Script->Modify();
+        TArray<FNiagaraVariable> Parameters;
+        Script->RapidIterationParameters.GetParameters(Parameters);
+        for (const FNiagaraVariable& Param : Parameters)
+        {
+            const FString Name = Param.GetName().ToString();
+            if (Param.GetType() == FNiagaraTypeDefinition::GetFloatDef())
+            {
+                TOptional<float> Value;
+                if (Name.EndsWith(TEXT("EmitterState.Loop Delay")) || Name.EndsWith(TEXT("SpawnBurst_Instantaneous.Spawn Time")) || Name.EndsWith(TEXT("SpawnRate.SpawnRate"))) Value = 0.f;
+                else if (Name.EndsWith(TEXT("EmitterState.Loop Duration"))) Value = .15f;
+                else if (Name.EndsWith(TEXT("Drag.Drag"))) Value = 3.5f;
+                else if (Name.EndsWith(TEXT("RandomRangeFloat.Minimum"))) Value = 1500.f;
+                else if (Name.EndsWith(TEXT("RandomRangeFloat.Maximum"))) Value = 2000.f;
+                else if (Name.EndsWith(TEXT("InitializeParticle.Lifetime Min"))) Value = 1.4f;
+                else if (Name.EndsWith(TEXT("InitializeParticle.Lifetime Max"))) Value = 1.8f;
+                if (Value.IsSet()) Script->RapidIterationParameters.SetParameterValue(Value.GetValue(), Param);
+            }
+            else if (Param.GetType() == FNiagaraTypeDefinition::GetIntDef())
+            {
+                if (Name.EndsWith(TEXT("EmitterState.Loop Count"))) Script->RapidIterationParameters.SetParameterValue(int32(1), Param);
+                else if (Name.EndsWith(TEXT("SpawnBurst_Instantaneous.Spawn Count"))) Script->RapidIterationParameters.SetParameterValue(int32(12), Param);
+            }
+        }
+    }
+    // 크기 곡선을 바꾼 뒤 실제 재생에서 읽는 LUT도 갱신한다.
+    for(UObject* Object : Objects)
+    {
+        auto* Curve=Cast<UNiagaraDataInterfaceCurve>(Object);
+        if(!Curve || !Curve->GetPathName().Contains(TEXT("Smoke")) || !Curve->GetName().Contains(TEXT("ScaleSpriteSize_Uniform_Curve_Sprite_Scale"))) continue;
+        Curve->Modify();
+        Curve->Curve.Reset();
+        Curve->Curve.AddKey(0.f,.02f);
+        Curve->Curve.AddKey(.08f,.2f);
+        Curve->Curve.AddKey(.2f,.7f);
+        Curve->Curve.AddKey(.4f,1.f);
+        Curve->Curve.AddKey(1.f,1.1f);
+        Curve->UpdateLUT();
+    }
+    System->RequestCompile(true);
+    System->MarkPackageDirty();
+    return true;
+#else
+    return false;
+#endif
+}
