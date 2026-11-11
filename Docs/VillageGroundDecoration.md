@@ -3,7 +3,7 @@
 ## 구성
 
 - 방 BP에 `WHRoomGroundDecorationComponent`를 추가한다.
-- 공통 설정을 쓰려면 `WHRoomGroundDecorationPreset` 데이터 에셋을 만들고 컴포넌트의 `Preset`에 지정한다. 지정하지 않아도 C++ 기본값으로 FantasyBundle 흙 데칼과 세 종류의 풀이 사용된다.
+- 공통 설정은 `/Game/WH/Maps/Dungeon/Data/GroundDecoration/DA_VillageGroundDecoration`을 컴포넌트의 `Preset`에 지정한다. 지정하지 않아도 C++ 기본값으로 마을 흙 데칼과 세 종류의 풀이 사용된다.
 - 배치 대상이 될 **각 층의 바닥 Static Mesh Component**에 Component Tag `DecorFloor`를 넣는다. 이름이 아닌 태그를 사용한다. 바닥 메쉬의 Collision을 켜야 그 바닥 자체에만 레이캐스트할 수 있다.
 - 계단, 포탈 앞, 기타 배치 금지 구역은 해당 Box/Primitive Component에 `NoGroundDecoration` 태그를 넣는다. 포탈 포인트 주변에는 `PortalClearance`가 자동 적용된다.
 
@@ -13,7 +13,11 @@
 
 ## 생성 방식
 
-포탈 그래프는 방을 최종 위치로 옮긴 뒤 장식을 생성한다. 바닥 컴포넌트마다 따로 충돌 검사를 하므로, 동일 XY에 1층과 2층 바닥이 있어도 각각 올바른 높이를 사용한다. 흙은 기존 FantasyBundle 불규칙 가장자리 데칼로 찍고, 풀은 같은 패치의 내부에서 여러 메쉬를 가중치에 따라 골라 HISM으로 배치한다. 프리셋에서 패치 수, 반지름, 풀 밀도·크기, 포탈 여백을 조절할 수 있다.
+포탈 그래프는 방을 최종 위치로 옮긴 뒤 장식을 생성한다. 바닥 컴포넌트마다 따로 충돌 검사를 하므로, 동일 XY에 1층과 2층 바닥이 있어도 각각 올바른 높이를 사용한다. 흙은 `MI_VillageDirtDecal`의 불규칙 가장자리로 찍고 데칼마다 방향과 크기가 달라진다. 풀은 같은 패치의 내부에서 여러 메쉬를 가중치에 따라 골라 HISM으로 배치한다. 프리셋에서 패치 수, 반지름, 풀 밀도·크기, 포탈 여백을 조절할 수 있다.
+
+## 흙 데칼 조절
+
+`/Game/WH/Maps/Environment/Villige/Decals/MI_VillageDirtDecal`을 열어 `OpacityStrength`를 조절한다. 기본값 1.0에서는 얼룩 중앙이 바닥 색을 거의 전부 덮고, 가장자리만 부드럽게 섞인다. 부모 머티리얼 `M_VillageDirtDecal`은 `T_VillageDirtPatch`의 RGB와 Alpha를 각각 색과 투명도에 사용하고, 기존 흙 재질의 `T_Mud_N`을 노멀에 사용한다. `DirtTint`는 색 보정, `DirtRoughness`는 거칠기다. 돌의 높낮이가 실제 메쉬 형상에 들어 있다면 데칼로 그 형상까지 없앨 수는 없다. 현재 `BP_Village_2FStreet`의 프리셋에는 이 데칼 인스턴스가 이미 지정되어 있다.
 
 ## 주의
 

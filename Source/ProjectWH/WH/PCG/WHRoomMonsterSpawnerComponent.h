@@ -10,7 +10,7 @@ class UDungeonContentZoneComponent;
 class UWHRoomComponent;
 class AWHMonsterCharacterBase;
 class UAbilitySystemComponent;
-class UWHInfVillageExitComponent;
+class UWHMonsterSpawnExitComponent;
 
 UENUM(BlueprintType)
 enum class EWHMonsterSpawnRotationMode : uint8
@@ -148,7 +148,7 @@ private:
 	AWHMonsterCharacterBase* TrySpawnFromEntrances(TSubclassOf<AWHMonsterCharacterBase> MonsterClass);
 	void RetryPendingEntranceSpawns();
 	TArray<UDungeonContentZoneComponent*> GetEligibleZones() const;
-	TArray<UWHInfVillageExitComponent*> GetSpawnExits() const;
+	TArray<UWHMonsterSpawnExitComponent*> GetSpawnExits() const;
 	int32 CountLivingSpawnedMonsters() const;
 	bool CanSpawn() const;
 

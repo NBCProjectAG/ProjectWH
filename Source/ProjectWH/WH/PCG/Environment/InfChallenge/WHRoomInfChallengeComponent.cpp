@@ -2,7 +2,7 @@
 #include "WHInfChallengeActors.h"
 #include "WHInfChallengePlayerComponent.h"
 #include "WHInfChallengeParticipantComponent.h"
-#include "WHInfVillageExitComponent.h"
+#include "WH/PCG/Spawning/WHMonsterSpawnExitComponent.h"
 #include "WH/PCG/WHRoomComponent.h"
 #include "WH/PCG/WHRoomMonsterSpawnerComponent.h"
 #include "WH/PCG/Orb/Lighting/WHRoomLightController.h"
@@ -133,7 +133,7 @@ bool UWHRoomInfChallengeComponent::ValidateSettings(FString& Reason) const
 	if (bSpawnFromVillages)
 	{
 		const auto Exits=GetVillageExits();
-		if (Exits.IsEmpty()) return Fail(TEXT("움막 출현 지점(InfVillageExit) 누락"));
+		if (Exits.IsEmpty()) return Fail(TEXT("몬스터 출구(MonsterSpawnExit) 누락"));
 		for (auto* Exit:Exits) if (!FMath::IsFinite(Exit->SpawnInterval) || Exit->SpawnInterval<.1f || !FMath::IsFinite(Exit->EmergenceDuration) || Exit->EmergenceDuration<.1f || !FMath::IsFinite(Exit->ReleaseDistance) || Exit->ReleaseDistance<100.f) return Fail(TEXT("움막 출현 간격/거리 설정 오류"));
 	}
 	for (const auto& Wave:Waves)
@@ -273,10 +273,10 @@ void UWHRoomInfChallengeComponent::BeginWave()
 	}
 	SpawnPending();
 }
-TArray<UWHInfVillageExitComponent*> UWHRoomInfChallengeComponent::GetVillageExits() const
+TArray<UWHMonsterSpawnExitComponent*> UWHRoomInfChallengeComponent::GetVillageExits() const
 {
-	TArray<UWHInfVillageExitComponent*> Result;
-	if (GetOwner()) GetOwner()->GetComponents<UWHInfVillageExitComponent>(Result);
+	TArray<UWHMonsterSpawnExitComponent*> Result;
+	if (GetOwner()) GetOwner()->GetComponents<UWHMonsterSpawnExitComponent>(Result);
 	Result.Sort([](const auto& A,const auto& B){return A.GetFName().LexicalLess(B.GetFName());});
 	return Result;
 }

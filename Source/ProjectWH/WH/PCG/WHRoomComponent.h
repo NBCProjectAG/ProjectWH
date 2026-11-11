@@ -163,7 +163,7 @@ public:
 	/** 서버: 방 안의 살아 있는 플레이어 */
 	TArray<APlayerState*> GetPlayersInRoom() const;
 
-	/** 방에 배치된 BP_WHCaveStandTorch의 불꽃과 조명만 전환한다. 횃불 메시는 유지한다. */
+	/** 방에 배치된 횃대의 불꽃·조명과 마을 가로등의 조명을 전환한다. 메시는 유지한다. */
 	static void SetCaveTorchEffectsActive(AActor* RoomActor, bool bActive);
 
 	/** 서버: 방 상태가 바뀔 때 (방 진행이 문을 연다) */

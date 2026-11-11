@@ -1,7 +1,7 @@
 #include "WHRoomMonsterSpawnerComponent.h"
 
 #include "WHRoomComponent.h"
-#include "Environment/InfChallenge/WHInfVillageExitComponent.h"
+#include "Spawning/WHMonsterSpawnExitComponent.h"
 #include "Components/DungeonContentZoneComponent.h"
 #include "Generation/DungeonContentSet.h"
 #include "Rooms/DungeonRoomBase.h"
@@ -117,13 +117,13 @@ UWHRoomMonsterSpawnerComponent::GetEligibleZones() const
 	return Zones;
 }
 
-TArray<UWHInfVillageExitComponent*> UWHRoomMonsterSpawnerComponent::GetSpawnExits() const
+TArray<UWHMonsterSpawnExitComponent*> UWHRoomMonsterSpawnerComponent::GetSpawnExits() const
 {
-	TArray<UWHInfVillageExitComponent*> Result;
+	TArray<UWHMonsterSpawnExitComponent*> Result;
 	if (!GetOwner()) return Result;
-	TInlineComponentArray<UWHInfVillageExitComponent*> Exits(GetOwner());
+	TInlineComponentArray<UWHMonsterSpawnExitComponent*> Exits(GetOwner());
 	for (const FName Name : SpawnExitComponentNames)
-		for (UWHInfVillageExitComponent* Exit : Exits)
+		for (UWHMonsterSpawnExitComponent* Exit : Exits)
 			if (IsValid(Exit) && Exit->GetFName() == Name) { Result.AddUnique(Exit); break; }
 	return Result;
 }
@@ -268,7 +268,7 @@ void UWHRoomMonsterSpawnerComponent::SpawnSequenceWave()
 
 AWHMonsterCharacterBase* UWHRoomMonsterSpawnerComponent::TrySpawnFromEntrances(TSubclassOf<AWHMonsterCharacterBase> MonsterClass)
 {
-	const TArray<UWHInfVillageExitComponent*> Exits = GetSpawnExits();
+	const TArray<UWHMonsterSpawnExitComponent*> Exits = GetSpawnExits();
 	if (Exits.IsEmpty() || Exits.Num() != SpawnExitComponentNames.Num()) return nullptr;
 	const int32 FirstExit = RandomStream.RandRange(0, Exits.Num() - 1);
 	for (int32 Offset = 0; Offset < Exits.Num(); ++Offset)
@@ -305,7 +305,7 @@ int32 UWHRoomMonsterSpawnerComponent::SpawnWave()
 	{
 		// Backpressure: retain one blocked wave rather than accumulating waves or releasing a burst.
 		if (!PendingEntranceSpawns.IsEmpty()) return 0;
-		const TArray<UWHInfVillageExitComponent*> Exits = GetSpawnExits();
+		const TArray<UWHMonsterSpawnExitComponent*> Exits = GetSpawnExits();
 		if (Exits.Num() != SpawnExitComponentNames.Num())
 		{
 			UE_LOG(LogTemp, Warning, TEXT("[WHRoomSpawner] %s has missing or duplicate entrance names"), *GetName());

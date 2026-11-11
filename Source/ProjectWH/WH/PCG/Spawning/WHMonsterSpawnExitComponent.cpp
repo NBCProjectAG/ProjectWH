@@ -1,5 +1,5 @@
-#include "WHInfVillageExitComponent.h"
-#include "WHRoomInfChallengeComponent.h"
+#include "WHMonsterSpawnExitComponent.h"
+#include "WH/PCG/WHRoomComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Characters/WHCharacter.h"
 #include "AIController.h"
@@ -16,7 +16,7 @@
 
 namespace
 {
-	float VillageServerTime(const UObject* Context)
+	float SpawnExitServerTime(const UObject* Context)
 	{
 		const UWorld* W=Context->GetWorld();
 		const auto* GS=W?W->GetGameState():nullptr;
@@ -24,31 +24,31 @@ namespace
 	}
 }
 
-UWHInfVillageEmergenceComponent::UWHInfVillageEmergenceComponent()
+UWHMonsterSpawnEmergenceComponent::UWHMonsterSpawnEmergenceComponent()
 {
 	SetIsReplicatedByDefault(true);
 	PrimaryComponentTick.bCanEverTick=true;
 	PrimaryComponentTick.bStartWithTickEnabled=false;
 	PrimaryComponentTick.TickGroup=TG_PostPhysics;
 }
-void UWHInfVillageEmergenceComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+void UWHMonsterSpawnEmergenceComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-	DOREPLIFETIME(UWHInfVillageEmergenceComponent,Motion);
+	DOREPLIFETIME(UWHMonsterSpawnEmergenceComponent,Motion);
 }
-void UWHInfVillageEmergenceComponent::BeginPlay()
+void UWHMonsterSpawnEmergenceComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	OnRep_Motion();
 }
-void UWHInfVillageEmergenceComponent::Initialize(const FVector& Start,const FVector& Mouth,const FVector& End,float Duration)
+void UWHMonsterSpawnEmergenceComponent::Initialize(const FVector& Start,const FVector& Mouth,const FVector& End,float Duration)
 {
 	check(GetOwner()->HasAuthority());
 	Motion.Start=Start; Motion.Mouth=Mouth; Motion.End=End; Motion.Duration=FMath::Max(.1f,Duration);
-	Motion.ServerStart=VillageServerTime(this); Motion.bStarted=true;
+	Motion.ServerStart=SpawnExitServerTime(this); Motion.bStarted=true;
 	StartLocal(); GetOwner()->ForceNetUpdate();
 }
-void UWHInfVillageEmergenceComponent::StartLocal()
+void UWHMonsterSpawnEmergenceComponent::StartLocal()
 {
 	if (bLocalEmerging) return;
 	auto* Monster=Cast<AWHMonsterCharacterBase>(GetOwner()); if (!Monster) return;
@@ -59,11 +59,11 @@ void UWHInfVillageEmergenceComponent::StartLocal()
 	if (Monster->HasAuthority()) if (auto* AI=Cast<AAIController>(Monster->GetController()))
 	{
 		AI->StopMovement(); PausedBrain=AI->GetBrainComponent();
-		if (PausedBrain.IsValid() && !PausedBrain->IsPaused()) { PausedBrain->PauseLogic(TEXT("Inf village doorway")); bPausedByUs=true; }
+		if (PausedBrain.IsValid() && !PausedBrain->IsPaused()) { PausedBrain->PauseLogic(TEXT("Monster spawn exit")); bPausedByUs=true; }
 	}
 	SetComponentTickEnabled(true);
 }
-void UWHInfVillageEmergenceComponent::FinishLocal()
+void UWHMonsterSpawnEmergenceComponent::FinishLocal()
 {
 	auto* Monster=Cast<AWHMonsterCharacterBase>(GetOwner()); if (!Monster || !bLocalEmerging) return;
 	bLocalEmerging=false; SetComponentTickEnabled(false);
@@ -72,7 +72,7 @@ void UWHInfVillageEmergenceComponent::FinishLocal()
 	if (!Monster->IsDead()) Monster->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 	if (Monster->HasAuthority() && !Monster->IsDead())
 	{
-		if (bPausedByUs && PausedBrain.IsValid()) PausedBrain->ResumeLogic(TEXT("Inf village exit reached"));
+		if (bPausedByUs && PausedBrain.IsValid()) PausedBrain->ResumeLogic(TEXT("Monster spawn exit reached"));
 		if (auto* AI=Cast<AAIController>(Monster->GetController())) if (auto* BB=AI->GetBlackboardComponent())
 		{
 			BB->SetValueAsVector(TEXT("HomeLocation"),Monster->GetActorLocation());
@@ -82,8 +82,8 @@ void UWHInfVillageEmergenceComponent::FinishLocal()
 				const APawn* P=It->Get()?It->Get()->GetPawn():nullptr;
 				const auto* Character=Cast<AWHCharacter>(P);
 				if (!P || (Character && Character->IsDead())) continue;
-				const auto* Room=Monster->GetOwner()?Monster->GetOwner()->FindComponentByClass<UWHRoomInfChallengeComponent>():nullptr;
-				if (Room && !Room->IsLocalViewerInRoom(P)) continue;
+				const auto* Room=Monster->GetOwner()?Monster->GetOwner()->FindComponentByClass<UWHRoomComponent>():nullptr;
+				if (Room && !Room->GetPlayersInRoom().Contains(P->GetPlayerState())) continue;
 				const float D=FVector::DistSquared(P->GetActorLocation(),Monster->GetActorLocation());
 				if (D<Best) { Best=D; Nearest=P; }
 			}
@@ -91,18 +91,18 @@ void UWHInfVillageEmergenceComponent::FinishLocal()
 		}
 	}
 }
-void UWHInfVillageEmergenceComponent::OnRep_Motion()
+void UWHMonsterSpawnEmergenceComponent::OnRep_Motion()
 {
 	if (!Motion.bStarted) return;
 	if (!Motion.bFinished) StartLocal();
 	else if (bLocalEmerging) { GetOwner()->SetActorLocation(Motion.End,false); FinishLocal(); }
 	// A late joiner receiving an already finished snapshot must not move a fighting monster back to the doorway.
 }
-bool UWHInfVillageEmergenceComponent::TryFinish()
+bool UWHMonsterSpawnEmergenceComponent::TryFinish()
 {
 	auto* Monster=Cast<AWHMonsterCharacterBase>(GetOwner()); if (!Monster) return false;
 	const auto* Capsule=Monster->GetCapsuleComponent();
-	FCollisionQueryParams Q(SCENE_QUERY_STAT(InfVillageRelease),false,Monster);
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(SpawnExitRelease),false,Monster);
 	const auto Shape=FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(),Capsule->GetScaledCapsuleHalfHeight());
 	if (!Monster->IsDead() && GetWorld()->OverlapBlockingTestByChannel(Motion.End,FQuat::Identity,ECC_Pawn,Shape,Q))
 	{
@@ -115,7 +115,7 @@ bool UWHInfVillageEmergenceComponent::TryFinish()
 			const FVector Candidate=Motion.End+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0)*Ring*100.f;
 			FHitResult Hit;
 			if (!GetWorld()->LineTraceSingleByChannel(Hit,Candidate+FVector(0,0,150),Candidate-FVector(0,0,250),ECC_Visibility,Q) || Hit.bStartPenetrating || Hit.ImpactNormal.Z<.6f) continue;
-			if (Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(TEXT("InfVillageHut"))) continue;
+			if (Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(TEXT("SpawnExitIgnoredGeometry"))) continue;
 			const FVector Position=Hit.ImpactPoint+FVector(0,0,Capsule->GetScaledCapsuleHalfHeight()+2.f);
 			if (FMath::Abs(Position.Z-Motion.End.Z)>100.f) continue;
 			if (!GetWorld()->OverlapBlockingTestByChannel(Position,FQuat::Identity,ECC_Pawn,Shape,Q)) { Motion.End=Position; bFound=true; break; }
@@ -124,11 +124,11 @@ bool UWHInfVillageEmergenceComponent::TryFinish()
 	}
 	Motion.bFinished=true; Monster->SetActorLocation(Motion.End,false); FinishLocal(); Monster->ForceNetUpdate(); return true;
 }
-void UWHInfVillageEmergenceComponent::TickComponent(float Delta,ELevelTick Type,FActorComponentTickFunction* Fn)
+void UWHMonsterSpawnEmergenceComponent::TickComponent(float Delta,ELevelTick Type,FActorComponentTickFunction* Fn)
 {
 	Super::TickComponent(Delta,Type,Fn);
 	auto* Monster=Cast<AWHMonsterCharacterBase>(GetOwner()); if (!Monster || !bLocalEmerging) return;
-	const float Alpha=FMath::Clamp((VillageServerTime(this)-Motion.ServerStart)/Motion.Duration,0.f,1.f);
+	const float Alpha=FMath::Clamp((SpawnExitServerTime(this)-Motion.ServerStart)/Motion.Duration,0.f,1.f);
 	const float Split=.45f;
 	const FVector Next=Alpha<Split?FMath::Lerp(Motion.Start,Motion.Mouth,Alpha/Split):FMath::Lerp(Motion.Mouth,Motion.End,(Alpha-Split)/(1.f-Split));
 	Monster->GetCharacterMovement()->Velocity=Delta>0?(Next-Monster->GetActorLocation())/Delta:FVector::ZeroVector;
@@ -136,12 +136,12 @@ void UWHInfVillageEmergenceComponent::TickComponent(float Delta,ELevelTick Type,
 	if (Monster->HasAuthority() && (Alpha>=1.f || Monster->IsDead())) TryFinish();
 }
 
-UWHInfVillageExitComponent::UWHInfVillageExitComponent()
+UWHMonsterSpawnExitComponent::UWHMonsterSpawnExitComponent()
 {
 	PrimaryComponentTick.bCanEverTick=false;
-	ComponentTags.Add(TEXT("InfVillageExit"));
+	ComponentTags.Add(TEXT("MonsterSpawnExit"));
 }
-bool UWHInfVillageExitComponent::FindReleasePoint(const AWHMonsterCharacterBase* Defaults,FVector& Out) const
+bool UWHMonsterSpawnExitComponent::FindReleasePoint(const AWHMonsterCharacterBase* Defaults,FVector& Out) const
 {
 	if (!Defaults) return false;
 	const auto* Capsule=Defaults->GetCapsuleComponent();
@@ -168,10 +168,10 @@ bool UWHInfVillageExitComponent::FindReleasePoint(const AWHMonsterCharacterBase*
 		}
 		return false;
 	}
-	FCollisionQueryParams FloorQ(SCENE_QUERY_STAT(InfVillageFloor),false);
+	FCollisionQueryParams FloorQ(SCENE_QUERY_STAT(SpawnExitFloor),false);
 	TInlineComponentArray<UStaticMeshComponent*> Meshes(GetOwner());
-	for (const auto* M:Meshes) if (M->ComponentHasTag(TEXT("InfVillageHut"))) FloorQ.AddIgnoredComponent(M);
-	FCollisionQueryParams ClearanceQ(SCENE_QUERY_STAT(InfVillageClearance),false);
+	for (const auto* M:Meshes) if (M->ComponentHasTag(TEXT("SpawnExitIgnoredGeometry"))) FloorQ.AddIgnoredComponent(M);
+	FCollisionQueryParams ClearanceQ(SCENE_QUERY_STAT(SpawnExitClearance),false);
 	const float Spacing=FMath::Max(90.f,2.f*R+20.f);
 	const TArray<float> Lanes={0.f,-1.f,1.f,-2.f,2.f,-3.f,3.f};
 	for (int32 Row=0;Row<4;++Row) for (int32 I=0;I<Lanes.Num();++I)
@@ -195,7 +195,7 @@ bool UWHInfVillageExitComponent::FindReleasePoint(const AWHMonsterCharacterBase*
 	}
 	return false;
 }
-AWHMonsterCharacterBase* UWHInfVillageExitComponent::SpawnMonster(TSubclassOf<AWHMonsterCharacterBase> MonsterClass)
+AWHMonsterCharacterBase* UWHMonsterSpawnExitComponent::SpawnMonster(TSubclassOf<AWHMonsterCharacterBase> MonsterClass)
 {
 	if (!GetOwner()->HasAuthority() || !MonsterClass) return nullptr;
 	const auto* Defaults=MonsterClass->GetDefaultObject<AWHMonsterCharacterBase>();
@@ -209,7 +209,7 @@ AWHMonsterCharacterBase* UWHInfVillageExitComponent::SpawnMonster(TSubclassOf<AW
 	Monster->SetActorEnableCollision(false);
 	Monster->FinishSpawning(SpawnTransform);
 	if (!Monster->GetController()) Monster->SpawnDefaultController();
-	auto* Motion=NewObject<UWHInfVillageEmergenceComponent>(Monster);
+	auto* Motion=NewObject<UWHMonsterSpawnEmergenceComponent>(Monster);
 	Monster->AddInstanceComponent(Motion); Motion->RegisterComponent(); Motion->Initialize(Start,Mouth,End,EmergenceDuration);
 	Reservations.RemoveAll([](const auto& W){return !W.IsValid() || !W->IsEmerging();}); Reservations.Add(Motion);
 	++SpawnSerial;

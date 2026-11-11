@@ -26,6 +26,7 @@ AWHBreakableProp::AWHBreakableProp()
 	PropMesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
 	PropMesh->SetGenerateOverlapEvents(true);
 	Breakable = CreateDefaultSubobject<UWHBreakableComponent>(TEXT("Breakable"));
+	Breakable->AllowSource(EWHBreakSourceType::PlayerAttack);
 	PropAbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("PropAbilitySystem"));
 	PropAbilitySystem->SetIsReplicated(true);
 	PropAbilitySystem->SetReplicationMode(EGameplayEffectReplicationMode::Minimal);
