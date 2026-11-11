@@ -2,7 +2,7 @@
 
 UWHRoomGroundDecorationPreset::UWHRoomGroundDecorationPreset()
 {
-	DirtDecal = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/FantasyBundle/Materials/MI_GroundDirt01_Decal01.MI_GroundDirt01_Decal01")));
+	DirtDecal = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/WH/Maps/Environment/Villige/Decals/MI_VillageDirtDecal.MI_VillageDirtDecal")));
 	FWHGroundGrassVariant First;
 	First.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/FantasyBundle/Meshes/SM_Grass01.SM_Grass01")));
 	GrassVariants.Add(First);

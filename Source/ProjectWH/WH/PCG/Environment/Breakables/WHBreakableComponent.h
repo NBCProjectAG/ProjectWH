@@ -29,6 +29,9 @@ public:
 
 	static bool IsAttackSource(EWHBreakSourceType Source);
 
+	/** Adds a source to the native default for a specific breakable actor type. */
+	void AllowSource(EWHBreakSourceType Source) { AllowedSources.AddUnique(Source); }
+
 protected:
 	// 비어 있으면 모든 파괴 요청을 거부한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Break")

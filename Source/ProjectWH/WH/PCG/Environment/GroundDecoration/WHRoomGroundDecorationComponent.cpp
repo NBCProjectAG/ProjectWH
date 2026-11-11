@@ -164,7 +164,8 @@ void UWHRoomGroundDecorationComponent::GenerateDecoration(int32 Seed)
 			Decal->SetupAttachment(Room->MeshAnchor);
 			Owner->AddInstanceComponent(Decal);
 			Decal->RegisterComponent();
-			const FRotator Rotation = FRotationMatrix::MakeFromX(-CenterHit.ImpactNormal).Rotator();
+			const FQuat Rotation = FRotationMatrix::MakeFromX(-CenterHit.ImpactNormal).ToQuat()
+				* FQuat(FVector::ForwardVector, Stream.FRandRange(0.0f, 2.0f * PI));
 			Decal->SetWorldLocationAndRotation(Center + CenterHit.ImpactNormal * 10.0, Rotation);
 		}
 		if (Grass.IsEmpty() || TotalWeight <= 0.0f) continue;

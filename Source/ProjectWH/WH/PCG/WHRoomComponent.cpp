@@ -71,23 +71,34 @@ void UWHRoomComponent::SetCaveTorchEffectsActive(AActor* RoomActor, bool bActive
 	RoomActor->GetAllChildActors(ChildActors, true);
 	for (AActor* ChildActor : ChildActors)
 	{
-		if (!IsValid(ChildActor) || ChildActor->GetClass()->GetPathName() !=
-			TEXT("/Game/WH/Maps/Environment/Cave/CaveStandTorch/BP_WHCaveStandTorch.BP_WHCaveStandTorch_C"))
+		if (!IsValid(ChildActor))
+		{
+			continue;
+		}
+		const FString ChildClassPath = ChildActor->GetClass()->GetPathName();
+		const bool bCaveTorch = ChildClassPath ==
+			TEXT("/Game/WH/Maps/Environment/Cave/CaveStandTorch/BP_WHCaveStandTorch.BP_WHCaveStandTorch_C");
+		const bool bVillageStreetLight = ChildClassPath ==
+			TEXT("/Game/WH/Maps/Environment/Villige/BP_WHVillageStreetLight.BP_WHVillageStreetLight_C");
+		if (!bCaveTorch && !bVillageStreetLight)
 		{
 			continue;
 		}
 
-		if (UNiagaraComponent* Flame = ChildActor->FindComponentByClass<UNiagaraComponent>())
+		if (bCaveTorch)
 		{
-			if (bActive)
+			if (UNiagaraComponent* Flame = ChildActor->FindComponentByClass<UNiagaraComponent>())
 			{
-				Flame->SetVisibility(true);
-				Flame->Activate(true);
-			}
-			else
-			{
-				Flame->DeactivateImmediate();
-				Flame->SetVisibility(false);
+				if (bActive)
+				{
+					Flame->SetVisibility(true);
+					Flame->Activate(true);
+				}
+				else
+				{
+					Flame->DeactivateImmediate();
+					Flame->SetVisibility(false);
+				}
 			}
 		}
 		if (UPointLightComponent* FlameLight = ChildActor->FindComponentByClass<UPointLightComponent>())

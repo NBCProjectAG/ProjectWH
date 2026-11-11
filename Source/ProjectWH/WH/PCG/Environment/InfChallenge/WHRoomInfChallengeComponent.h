@@ -14,12 +14,12 @@ class UWHInfChallengeHUDWidget;
 class UWHInfChallengeChoiceWidget;
 class UAudioComponent;
 class USoundBase;
-class UWHInfVillageExitComponent;
+class UWHMonsterSpawnExitComponent;
 
 struct FWHInfVillageSpawnRequest
 {
 	FName Spawner;
-	TWeakObjectPtr<UWHInfVillageExitComponent> Exit;
+	TWeakObjectPtr<UWHMonsterSpawnExitComponent> Exit;
 	int32 Remaining = 0;
 	int32 Attempts = 0;
 };
@@ -121,7 +121,7 @@ private:
 	void BeginWave();
 	void SpawnPending();
 	void SpawnVillagePending();
-	TArray<UWHInfVillageExitComponent*> GetVillageExits() const;
+	TArray<UWHMonsterSpawnExitComponent*> GetVillageExits() const;
 	void UpdateCompleted();
 	void FinishCombat(bool bAbort = false);
 	void FinishLanding();
@@ -146,7 +146,7 @@ private:
 	TArray<bool> CompletedWaves, InvalidWaves;
 	TArray<FName> PendingSpawners;
 	TArray<FWHInfVillageSpawnRequest> PendingVillageSpawns;
-	TMap<TWeakObjectPtr<UWHInfVillageExitComponent>,float> NextVillageSpawnTimes;
+	TMap<TWeakObjectPtr<UWHMonsterSpawnExitComponent>,float> NextVillageSpawnTimes;
 	TMap<TWeakObjectPtr<APlayerController>, TWeakObjectPtr<UWHInfChallengeHUDWidget>> LocalHUDs;
 	int32 CurrentSpawningWave = INDEX_NONE;
 	int32 SpawnAttempt = 0;
