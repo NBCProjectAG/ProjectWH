@@ -1,11 +1,16 @@
-#pragma once
+﻿#pragma once
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "GameFramework/Actor.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
 #include "WHBansheeBlackOrb.generated.h"
 
+class UDecalComponent;
+class UMaterialBillboardComponent;
+class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
+class UNiagaraComponent;
+class UNiagaraSystem;
 class UMaterialInterface;
 class UGameplayEffect;
 class ACharacter;
@@ -58,6 +63,11 @@ class PROJECTWH_API AWHBansheeBlackOrb : public AActor
     GENERATED_BODY()
 public:
     AWHBansheeBlackOrb();
+    // 서버와 소유 클라이언트가 동일한 범위·회피 조건으로 이번 이동의 흡입량을 계산한다.
+    FVector CalculatePullOffset(ACharacter* Player, float DeltaSeconds) const;
+    // 밴시 전용 복제본에만 실행하는 에셋 준비. 폭발 크기가 컴포넌트 배율을 따르게 한다.
+    UFUNCTION(BlueprintCallable, Category="Banshee|Black Orb|Editor")
+    static bool PrepareExplosionAsset(UNiagaraSystem* System);
     UPROPERTY(Replicated) FWHBansheeOrbSettings Settings;
     UPROPERTY(Replicated) double StartedAt = 0.;
     UPROPERTY(Replicated) TObjectPtr<UMaterialInterface> OrbMaterial;
@@ -69,10 +79,21 @@ protected:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
+    // 구체 바로 아래에 실제 폭발 반경을 표시한다. 폭발·취소 시 함께 사라진다.
+    UPROPERTY() TObjectPtr<UDecalComponent> GroundWarning;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Core;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Wave;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Wisps;
-    TMap<TWeakObjectPtr<ACharacter>, uint16> PullSources;
+    TSet<TWeakObjectPtr<ACharacter>> PullSources;
+    // 압축 구체와 따로 재생하는 검은 연기 폭발. 화염과 발광은 없는 전용 에셋이다.
+    UPROPERTY() TObjectPtr<UNiagaraComponent> BurstSmoke;
+    // 폭발을 섬광, 중심 발광, 굵은 연기, 가느다란 분출로 나눠 표시한다.
+    UPROPERTY() TArray<TObjectPtr<UMaterialBillboardComponent>> BurstLayers;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> BurstLayerMaterials;
+    UPROPERTY() TObjectPtr<UMaterialInterface> BillowMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInterface> FlashMaterial;
+    void UpdateBurstLayers(float Age);
+    bool bBurstVisualStarted = false;
     bool bExploded = false;
     double NextPullUpdate = 0.;
     friend class FWHBansheeOrbTest;

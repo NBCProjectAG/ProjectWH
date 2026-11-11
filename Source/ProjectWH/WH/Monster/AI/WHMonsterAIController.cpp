@@ -3,6 +3,7 @@
 
 #include "WHMonsterAIController.h"
 #include "WH/Monster/Archer/WHArcherArcComponent.h"
+#include "WH/Monster/Defense/WHDefenseTargetComponent.h"
 
 #include "GameFramework/Pawn.h"
 #include "WH/Characters/WHCharacter.h"
@@ -202,6 +203,8 @@ void AWHMonsterAIController::ApplyMonsterPerceptionSettings(
 
 void AWHMonsterAIController::OnUnPossess()
 {
+    DefenseRetaliationTarget.Reset();
+    DefenseRetaliationEndsAt=-1.;
 	// 부모 함수 호출 전에 기존 몬스터 확인
 	UE_LOG(LogTemp, Log, TEXT("[MonsterAI] UnPossessed: %s"),
 		*GetNameSafe(GetPawn()));
@@ -392,6 +395,21 @@ void AWHMonsterAIController::RefreshVisibleTarget()
 		return;
 	}
 	
+    // 등록된 방어물을 우선한다. 별도의 몬스터 컴포넌트는 필요 없다.
+    auto* Objective=UWHDefenseTargetComponent::SelectTarget(Monster,Cast<AActor>(BB->GetValueAsObject(WHMonsterBB::TargetActor)));
+    if (Objective && !ShouldSkipUnreachableTarget(Objective))
+    {
+        AActor* Target=DefenseRetaliationTarget.Get();
+        if (GetWorld()->GetTimeSeconds()>=DefenseRetaliationEndsAt || !IsValidCombatTarget(Target) || ShouldSkipUnreachableTarget(Target)) Target=Objective;
+        BB->SetValueAsBool(WHMonsterBB::ShouldReturnHome,false);
+        BB->SetValueAsBool(WHMonsterBB::HasInvestigateLocation,false);
+        BB->ClearValue(WHMonsterBB::InvestigateLocation);
+        BB->ClearValue(WHMonsterBB::SupportActor);
+        SupportStartTime=-1.; bHasHeardLocation=false; LastHeardLocation=FVector::ZeroVector;
+        LastKnownTarget=Target; LastKnownTargetLocation=Target->GetActorLocation(); bHasLastKnownTargetLocation=true;
+        BB->SetValueAsObject(WHMonsterBB::TargetActor,Target);
+        return;
+    }
 	// 사라진 액터의 실패 기록 정리
 	for (auto It = UnreachableTargets.CreateIterator(); It; ++It)
 	{
@@ -738,6 +756,11 @@ void AWHMonsterAIController::NotifyAttackedBy(AActor* Attacker)
 		return;
 	}
 	
+    if (UWHDefenseTargetComponent::SelectTarget(Monster))
+    {
+        DefenseRetaliationTarget=Attacker;
+        DefenseRetaliationEndsAt=GetWorld()->GetTimeSeconds()+FMath::Max(0.f,DefenseRetaliationDuration);
+    }
 	// 다시 공격한 플레이어는 재평가
 	UnreachableTargets.Remove(
 		TWeakObjectPtr<AActor>(AttackerPawn));
@@ -1160,6 +1183,10 @@ void AWHMonsterAIController::FinishSupport()
 bool AWHMonsterAIController::IsValidCombatTarget(
 	const AActor* TargetActor) const
 {
+    if (const auto* Target=UWHDefenseTargetComponent::Find(TargetActor))
+    {
+        return Target->IsAvailable();
+    }
 	const AWHCharacter* Player =
 		Cast<AWHCharacter>(TargetActor);
 
