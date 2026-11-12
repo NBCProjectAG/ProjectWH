@@ -35,6 +35,12 @@ void UWHInteractionComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	if (OwnerPawn && OwnerPawn->IsLocallyControlled())
 	{
 		UpdateFocus();
+
+		// F를 누르고 있어도 죽었거나 대상에서 멀어지면 꾹 누르기를 끝낸다 (입력이 막힌 채 남지 않게)
+		if (HeldInteractable.IsValid() && !CanReach(HeldInteractable.Get()))
+		{
+			EndHold();
+		}
 	}
 }
 
@@ -101,8 +107,36 @@ void UWHInteractionComponent::Interact()
 {
 	if (UWHInteractableComponent* Target = FocusedInteractable.Get())
 	{
+		if (Target->IsHoldInteraction())
+		{
+			HeldInteractable = Target;
+		}
 		Server_Interact(Target);
 	}
+}
+
+void UWHInteractionComponent::ReleaseInteract()
+{
+	if (HeldInteractable.IsValid())
+	{
+		EndHold();
+	}
+}
+
+void UWHInteractionComponent::EndHold()
+{
+	UWHInteractableComponent* Target = HeldInteractable.Get();
+	HeldInteractable.Reset();
+	GetWorld()->GetTimerManager().SetTimer(HoldReleaseBlockTimer, HoldReleaseInputBlockTime, false);
+	if (Target)
+	{
+		Server_EndHoldInteract(Target);
+	}
+}
+
+bool UWHInteractionComponent::IsInteractInputBlocked() const
+{
+	return HeldInteractable.IsValid() || GetWorld()->GetTimerManager().IsTimerActive(HoldReleaseBlockTimer);
 }
 
 bool UWHInteractionComponent::CanReach(const UWHInteractableComponent* Target) const
@@ -125,4 +159,13 @@ void UWHInteractionComponent::Server_Interact_Implementation(UWHInteractableComp
 	}
 
 	Target->Interact(OwnerPawn);
+}
+
+void UWHInteractionComponent::Server_EndHoldInteract_Implementation(UWHInteractableComponent* Target)
+{
+	// 끝내는 쪽은 거리·생존과 상관없이 전달한다 (멀어지거나 죽어서 끝나는 경우도 있다). 누가 누르던 중인지는 대상이 판단한다
+	if (IsValid(Target))
+	{
+		Target->EndHoldInteract(Cast<APawn>(GetOwner()));
+	}
 }

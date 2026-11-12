@@ -39,6 +39,12 @@ public:
 	/** 로컬 입력(F)에서 호출. 현재 대상이 있으면 서버에 요청한다. */
 	void Interact();
 
+	/** 로컬 입력(F 뗌)에서 호출. 꾹 누르기 상호작용 중이면 끝낸다. */
+	void ReleaseInteract();
+
+	/** 꾹 누르기 상호작용 중(또는 뗀 직후 잠깐)이라 이동 외 입력을 막아야 하는지. 로컬 플레이어 전용. */
+	bool IsInteractInputBlocked() const;
+
 	/** 서버 검증용: 살아 있고 대상이 닿는 거리(여유 포함)인지. 상점 거래처럼 F 이후 요청도 이걸로 다시 본다. */
 	bool CanReach(const UWHInteractableComponent* Target) const;
 
@@ -50,13 +56,27 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Interaction")
 	float InteractionRange = 250.0f;
 
+	/** 꾹 누르기를 끝낸 뒤에도 입력을 더 막는 시간 (뗀 순간 다른 입력이 섞이지 않게) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Interaction")
+	float HoldReleaseInputBlockTime = 0.1f;
+
 private:
 	UFUNCTION(Server, Reliable)
 	void Server_Interact(UWHInteractableComponent* Target);
 
+	UFUNCTION(Server, Reliable)
+	void Server_EndHoldInteract(UWHInteractableComponent* Target);
+
 	void UpdateFocus();
 	bool IsOwnerAlive() const;
+	void EndHold();
 
 	TWeakObjectPtr<UWHInteractableComponent> FocusedInteractable;
 	FText FocusedInteractionText;
+
+	/** 지금 F를 누르고 있는 꾹 누르기 대상 (로컬 플레이어 전용) */
+	TWeakObjectPtr<UWHInteractableComponent> HeldInteractable;
+
+	/** 꾹 누르기를 끝낸 뒤 입력을 막는 시간 */
+	FTimerHandle HoldReleaseBlockTimer;
 };
