@@ -1012,6 +1012,7 @@ void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 		if (IA_Interact)
 		{
 			EnhancedInputComponent->BindAction(IA_Interact, ETriggerEvent::Started, this, &AWHCharacter::Input_Interact);
+			EnhancedInputComponent->BindAction(IA_Interact, ETriggerEvent::Completed, this, &AWHCharacter::Input_InteractReleased);
 		}
 
 		// Map (Tab - Hold to show, release to hide)
@@ -1134,6 +1135,11 @@ void AWHCharacter::Input_Zoom(const FInputActionValue& Value)
 
 void AWHCharacter::Input_LockOn()
 {
+	if (IsInputBlockedByInteraction())
+	{
+		return;
+	}
+
 	if (LockOnComponent)
 	{
 		LockOnComponent->ToggleLockOn();
@@ -1176,6 +1182,11 @@ void AWHCharacter::ServerTryActivateAbilityByClass_Implementation(TSubclassOf<UW
 
 void AWHCharacter::Input_Dash()
 {
+	if (IsInputBlockedByInteraction())
+	{
+		return;
+	}
+
 	// 공중에서는 대쉬하지 않는다 (공격 후딜도 끊지 않는다)
 	if (GetCharacterMovement()->IsFalling())
 	{
@@ -1292,6 +1303,11 @@ void AWHCharacter::ActivateBufferedSkill()
 
 void AWHCharacter::Input_Jump()
 {
+	if (IsInputBlockedByInteraction())
+	{
+		return;
+	}
+
 	CancelDashRecovery();
 	CancelDodgeRecovery();
 	CancelAttackInWindow(TEXT("State.AttackRecovery"));
@@ -1300,6 +1316,11 @@ void AWHCharacter::Input_Jump()
 
 void AWHCharacter::Input_Dodge()
 {
+	if (IsInputBlockedByInteraction())
+	{
+		return;
+	}
+
 	// 스킬2 후딜은 회피를 막는 State.Attacking.Locked를 달고 있어 먼저 끊는다
 	CancelAttackInWindow(TEXT("State.AttackRecovery"));
 	CancelDodgeRecovery();
@@ -1328,6 +1349,11 @@ void AWHCharacter::Input_BasicAttack()
 		{
 			WHPC->Server_SpectateNextTarget();
 		}
+		return;
+	}
+
+	if (IsInputBlockedByInteraction())
+	{
 		return;
 	}
 
@@ -1383,11 +1409,19 @@ TSubclassOf<UWHGameplayAbility> AWHCharacter::GetSkillAbilityClass(int32 SkillIn
 
 void AWHCharacter::Input_Skill1()
 {
+	if (IsInputBlockedByInteraction())
+	{
+		return;
+	}
 	ActivateSkillOrBuffer(GetSkillAbilityClass(1));
 }
 
 void AWHCharacter::Input_Skill2()
 {
+	if (IsInputBlockedByInteraction())
+	{
+		return;
+	}
 	ActivateSkillOrBuffer(GetSkillAbilityClass(2));
 }
 
@@ -1397,6 +1431,25 @@ void AWHCharacter::Input_Interact()
 	{
 		InteractionComponent->Interact();
 	}
+
+	// 꾹 누르기 상호작용을 시작했으면 직전에 예약된 스킬을 버린다 (누르는 도중이나 뗀 뒤에 튀어나오지 않게)
+	if (IsInputBlockedByInteraction())
+	{
+		BufferedSkillClass = nullptr;
+	}
+}
+
+void AWHCharacter::Input_InteractReleased()
+{
+	if (InteractionComponent)
+	{
+		InteractionComponent->ReleaseInteract();
+	}
+}
+
+bool AWHCharacter::IsInputBlockedByInteraction() const
+{
+	return InteractionComponent && InteractionComponent->IsInteractInputBlocked();
 }
 
 void AWHCharacter::Input_MapStarted()
@@ -1419,6 +1472,11 @@ void AWHCharacter::Input_MapCompleted()
 
 void AWHCharacter::Input_QuickSlotStarted()
 {
+	if (IsInputBlockedByInteraction())
+	{
+		return;
+	}
+
 	bQuickSlotHoldTriggered = false;
 
 	// Start timer for Hold threshold (e.g. 0.35s)
@@ -1437,6 +1495,12 @@ void AWHCharacter::Input_QuickSlotCompleted()
 	if (GetWorldTimerManager().IsTimerActive(QuickSlotHoldTimerHandle))
 	{
 		GetWorldTimerManager().ClearTimer(QuickSlotHoldTimerHandle);
+	}
+
+	// 상호작용 중 뗀 Q는 아이템 사용으로 치지 않는다
+	if (IsInputBlockedByInteraction())
+	{
+		return;
 	}
 
 	if (!bQuickSlotHoldTriggered)
@@ -1466,6 +1530,11 @@ void AWHCharacter::Input_QuickSlotHold()
 
 void AWHCharacter::Input_QuickSlotNext()
 {
+	if (IsInputBlockedByInteraction())
+	{
+		return;
+	}
+
 	if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetController()))
 	{
 		WHPC->RequestNextQuickSlot();

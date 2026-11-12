@@ -557,6 +557,9 @@ protected:
 	virtual void Input_Skill1();
 	virtual void Input_Skill2();
 	virtual void Input_Interact();
+	void Input_InteractReleased();
+	/** 꾹 누르기 상호작용(수레 밀기 등) 중이라 이동 외 입력을 막아야 하는지 */
+	bool IsInputBlockedByInteraction() const;
 	virtual void Input_MapStarted();
 	virtual void Input_MapCompleted();
 	virtual void Input_QuickSlotStarted();

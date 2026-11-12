@@ -23,11 +23,20 @@ public:
 	/** 서버 전용. UWHInteractionComponent가 거리/CanInteract 검증 후 호출한다. */
 	virtual void Interact(APawn* Instigator) {}
 
+	/** 서버 전용. 꾹 누르기 상호작용에서 F를 뗐거나(사망·거리 이탈 포함) 누르기가 끝났을 때 호출한다. F를 누를 때는 Interact가 불린다. */
+	virtual void EndHoldInteract(APawn* Instigator) {}
+
 	/** 안내 문구 (예: "루팅") */
 	UFUNCTION(BlueprintPure, Category = "WH|Interaction")
 	virtual const FText& GetInteractionText() const { return InteractionText; }
 
+	bool IsHoldInteraction() const { return bHoldInteraction; }
+
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Interaction")
 	FText InteractionText;
+
+	/** true면 F를 누르고 있는 동안 이어지는 상호작용 (예: 수레 밀기). 누르는 동안 이동 외 입력이 막히고, 뗄 때 EndHoldInteract가 불린다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Interaction")
+	bool bHoldInteraction = false;
 };
