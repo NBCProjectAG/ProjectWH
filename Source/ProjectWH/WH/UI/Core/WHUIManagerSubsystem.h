@@ -110,7 +110,7 @@ public:
 	void PopWidget(UUserWidget* Widget);
 
 	/** 층 이동 로딩화면을 덮는다 (서버가 층 생성을 시작할 때, AWHPlayerController가 부른다). 표시 중에는 게임 입력을 막는다 */
-	void ShowFloorLoading(int32 Floor);
+	void ShowFloorLoading(int32 Floor, const FText& RegionName, const FText& Lore);
 
 	/** 층 생성이 끝났다 — 등장 연출이 끝나는 대로 퇴장하고 화면을 치운다 */
 	void HideFloorLoading();

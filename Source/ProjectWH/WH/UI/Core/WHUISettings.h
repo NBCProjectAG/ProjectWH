@@ -680,23 +680,6 @@ struct FWHFloorMapSettingsStruct
 	const FWHFloorMapRoomDisplayStruct& GetRoomDisplay(const struct FWHFloorMapNodeStruct* Node) const;
 };
 
-/** 스테이지(장) 하나: 이름과 몇 층 동안 이어지는지. 로딩화면의 스테이지 이름이 여기서 나온다 */
-USTRUCT()
-struct FWHStageSettingsStruct
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Stage")
-	FText Name;
-
-	UPROPERTY(EditAnywhere, Category = "Stage", meta = (ClampMin = "1"))
-	int32 FloorCount = 2;
-
-	/** 층 이동 로딩화면 하단 문구. 비워 두면 안 보인다 */
-	UPROPERTY(EditAnywhere, Category = "Stage")
-	FText Lore;
-};
-
 /**
  * 프로젝트 설정 → Game → WH UI. UI 매니저가 띄우는 위젯 클래스를 한 곳에서 지정한다.
  * C++에 에셋 경로를 하드코딩하지 않는다.
@@ -794,28 +777,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Input")
 	TSoftObjectPtr<UInputAction> Skill2InputAction;
 
-	/** 스테이지 목록 (위에서부터 순서대로). 1층부터 FloorCount 층씩 이어 붙인다 */
-	UPROPERTY(Config, EditAnywhere, Category = "Loading")
-	TArray<FWHStageSettingsStruct> Stages;
-
 	/** 층 이동 로딩화면 위젯 (WHFloorLoadingWidget 상속) */
 	UPROPERTY(Config, EditAnywhere, Category = "Loading")
 	TSoftClassPtr<UWHFloorLoadingWidget> FloorLoadingWidgetClass;
-
-	/** 층이 속한 스테이지. 목록을 넘어선 층은 마지막 스테이지, 목록이 비면 nullptr */
-	const FWHStageSettingsStruct* FindStage(int32 Floor) const
-	{
-		int32 Remaining = Floor;
-		for (const FWHStageSettingsStruct& Stage : Stages)
-		{
-			Remaining -= Stage.FloorCount;
-			if (Remaining <= 0)
-			{
-				return &Stage;
-			}
-		}
-		return Stages.IsEmpty() ? nullptr : &Stages.Last();
-	}
 
 	/** 스킬 슬롯 아이콘 (TODO: 원소별 아이콘이 생기면 원소에 따라 바꾸기) */
 	UPROPERTY(Config, EditAnywhere, Category = "Icons")

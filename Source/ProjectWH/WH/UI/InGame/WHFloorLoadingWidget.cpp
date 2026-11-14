@@ -3,7 +3,7 @@
 #include "Components/TextBlock.h"
 #include "Slate/WidgetTransform.h"
 #include "WH/Core/Loading/WHLoadingSubsystem.h"
-#include "WH/UI/Core/WHUISettings.h"
+#include "WH/PCG/WHDungeonSettings.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWHFloorLoading, Log, All);
 
@@ -204,9 +204,14 @@ void UWHFloorLoadingWidget::SetLoadingText_Implementation(const FText& LoadingTe
 
 	if (Loading && Loading->IsRunStartTransition())
 	{
-		const FWHStageSettingsStruct* Stage = GetDefault<UWHUISettings>()->FindStage(1);
+		FText RegionName;
+		FText Lore;
+		if (!GetDefault<UWHDungeonSettings>()->GetFirstRegionText(RegionName, Lore))
+		{
+			UE_LOG(LogWHFloorLoading, Warning, TEXT("[%s] First region text not found (Project Settings > WH Dungeon > DungeonConfig)"), *GetName());
+		}
 		UE_LOG(LogWHFloorLoading, Log, TEXT("[%s] Shown as the level loading screen for a run start -> floor 1 card"), *GetName());
-		PlayIntro(1, Stage ? Stage->Name : FText::GetEmpty(), Stage ? Stage->Lore : FText::GetEmpty());
+		PlayIntro(1, RegionName, Lore);
 	}
 	else
 	{
