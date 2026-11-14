@@ -17,7 +17,7 @@
 
 namespace
 {
-	ESlateVisibility Shown(bool bShown)
+	ESlateVisibility ShownIf(bool bShown)
 	{
 		return bShown ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
 	}
@@ -32,8 +32,8 @@ void UWHHeroEntryViewModel::Init(const UWHHeroData& Hero, const FPrimaryAssetId&
 	HoverLift = InHoverLift;
 	UE_MVVM_SET_PROPERTY_VALUE(DisplayName, Hero.DisplayName);
 	UE_MVVM_SET_PROPERTY_VALUE(bReleased, Hero.bReleased);
-	UE_MVVM_SET_PROPERTY_VALUE(ReleasedVisibility, Shown(Hero.bReleased));
-	UE_MVVM_SET_PROPERTY_VALUE(ComingSoonVisibility, Shown(!Hero.bReleased));
+	UE_MVVM_SET_PROPERTY_VALUE(ReleasedVisibility, ShownIf(Hero.bReleased));
+	UE_MVVM_SET_PROPERTY_VALUE(ComingSoonVisibility, ShownIf(!Hero.bReleased));
 	RefreshState();
 }
 
@@ -46,13 +46,13 @@ void UWHHeroEntryViewModel::SetSelected(bool bInSelected)
 void UWHHeroEntryViewModel::SetPreviewMaterial(UMaterialInterface* InMaterial)
 {
 	UE_MVVM_SET_PROPERTY_VALUE(PreviewMaterial, InMaterial);
-	UE_MVVM_SET_PROPERTY_VALUE(PreviewVisibility, Shown(bReleased && InMaterial != nullptr));
+	UE_MVVM_SET_PROPERTY_VALUE(PreviewVisibility, ShownIf(bReleased && InMaterial != nullptr));
 }
 
 void UWHHeroEntryViewModel::RefreshState()
 {
-	UE_MVVM_SET_PROPERTY_VALUE(HighlightVisibility, Shown(bSelected));
-	UE_MVVM_SET_PROPERTY_VALUE(NormalNameVisibility, Shown(bReleased && !bSelected));
+	UE_MVVM_SET_PROPERTY_VALUE(HighlightVisibility, ShownIf(bSelected));
+	UE_MVVM_SET_PROPERTY_VALUE(NormalNameVisibility, ShownIf(bReleased && !bSelected));
 	UE_MVVM_SET_PROPERTY_VALUE(CardTranslation, FVector2D(0.0, bSelected ? -HoverLift : 0.0));
 }
 

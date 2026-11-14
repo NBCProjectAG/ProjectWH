@@ -11,6 +11,7 @@
 #include "SaveGame/WHRunSaveGame.h"
 #include "SaveGame/WHRunSaveSubsystem.h"
 #include "WH/PCG/WHDungeonConfigData.h"
+#include "WH/PCG/WHDungeonSettings.h"
 #include "Kismet/GameplayStatics.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/NetDriver.h"
@@ -26,9 +27,7 @@ AWHGameMode::AWHGameMode()
 
 int32 AWHGameMode::GetTotalFloors() const
 {
-	const int32 EffectiveChapterCount = DungeonConfig && !DungeonConfig->Chapters.IsEmpty()
-		? DungeonConfig->Chapters.Num() : ChapterCount;
-	return FloorsPerChapter * EffectiveChapterCount;
+	return ActiveDungeonConfig ? ActiveDungeonConfig->GetTotalFloors() : 0;
 }
 
 void AWHGameMode::ChangeRunPhase(TSubclassOf<UWHRunStateBase> NewPhaseStateClass)
@@ -53,6 +52,7 @@ void AWHGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	bSoloRun = GetNetMode() == NM_Standalone && UGameplayStatics::HasOption(Options, TEXT("Solo"));
+	ActiveDungeonConfig = DungeonConfigOverride ? DungeonConfigOverride.Get() : GetDefault<UWHDungeonSettings>()->DungeonConfig.LoadSynchronous();
 
 	if (bSoloRun && UGameplayStatics::HasOption(Options, TEXT("Resume")))
 	{

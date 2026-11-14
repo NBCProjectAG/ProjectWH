@@ -54,11 +54,11 @@ namespace
 		return Spots.Num() > 0 ? Spots[0]->GetComponentTransform() : GetRoomCenter(Room);
 	}
 
-	/** 이번 장의 조명 환경만 남긴다. 다른 장의 환경은 지우고, 없으면 스폰한다 */
-	void ApplyChapterLighting(UWorld* World, const UWHDungeonConfigData& Config, const FWHChapterConfig* Chapter)
+	/** 이번 지역의 조명 환경만 남긴다. 다른 지역의 환경은 지우고, 없으면 스폰한다 */
+	void ApplyRegionLighting(UWorld* World, const UWHDungeonConfigData& Config, const FWHRegionConfig* Region)
 	{
 		TSet<UClass*> EnvironmentClasses;
-		for (const FWHChapterConfig& Each : Config.Chapters)
+		for (const FWHRegionConfig& Each : Config.Regions)
 		{
 			if (Each.LightingEnvironmentClass)
 			{
@@ -66,7 +66,7 @@ namespace
 			}
 		}
 
-		UClass* Wanted = Chapter ? Chapter->LightingEnvironmentClass.Get() : nullptr;
+		UClass* Wanted = Region ? Region->LightingEnvironmentClass.Get() : nullptr;
 		bool bHasWanted = false;
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
@@ -96,19 +96,17 @@ void UWHRunState_Floor::OnEnterState(AWHGameState* InGameState)
 	const AWHGameMode* GameMode = InGameState->GetWorld()->GetAuthGameMode<AWHGameMode>();
 	Config = GameMode ? GameMode->GetDungeonConfig() : nullptr;
 
-	// 장마다 후보 목록을 사용하되, 장 목록이 비어 있는 기존 설정은 공통 후보 목록을 사용한다.
-	const int32 FloorsPerChapter = GameMode ? GameMode->GetFloorsPerChapter() : 3;
 	const int32 NextFloor = InGameState->GetCurrentFloor() + 1;
-	const FWHChapterConfig* Chapter = Config ? Config->GetChapterForFloor(NextFloor, FloorsPerChapter) : nullptr;
+	const FWHRegionConfig* Region = Config ? Config->GetRegionForFloor(NextFloor) : nullptr;
 	static const TArray<TObjectPtr<UWHFloorModeData>> NoFloorModes;
-	SelectedEntryIndex = InGameState->AdvanceFloor(Config ? Config->GetModeCandidatesForFloor(NextFloor, FloorsPerChapter) : NoFloorModes);
+	SelectedEntryIndex = InGameState->AdvanceFloor(Config ? Config->GetModeCandidatesForFloor(NextFloor) : NoFloorModes);
 
 	TActorIterator<ADungeonGenerator> It(InGameState->GetWorld());
 	Generator = It ? *It : nullptr;
 	if (!Config || !Generator.IsValid() || !InGameState->GetCurrentFloorMode())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[WHRunState_Floor] Floor %d is not generated (DungeonConfig=%s ChapterIndex=%d Generator=%s Mode=%s)"),
-			InGameState->GetCurrentFloor(), *GetNameSafe(Config), Chapter ? (NextFloor - 1) / FloorsPerChapter : INDEX_NONE,
+		UE_LOG(LogTemp, Warning, TEXT("[WHRunState_Floor] Floor %d is not generated (DungeonConfig=%s Region=%s Generator=%s Mode=%s)"),
+			InGameState->GetCurrentFloor(), *GetNameSafe(Config), Region ? *Region->RegionName.ToString() : TEXT("(none)"),
 			*GetNameSafe(Generator.Get()), *GetNameSafe(InGameState->GetCurrentFloorMode()));
 		return;
 	}
@@ -201,12 +199,10 @@ void UWHRunState_Floor::GenerateFloor()
 		GS->GetCurrentFloor(), *GetNameSafe(GS->GetCurrentFloorMode()), DungeonSeed);
 
 	Gen->OnDungeonGenerated.AddUniqueDynamic(this, &UWHRunState_Floor::HandleDungeonGenerated);
-	const AWHGameMode* GameMode = GS->GetWorld()->GetAuthGameMode<AWHGameMode>();
-	const int32 FloorsPerChapter = GameMode ? GameMode->GetFloorsPerChapter() : 3;
-	const FWHChapterConfig* Chapter = Config->GetChapterForFloor(GS->GetCurrentFloor(), FloorsPerChapter);
-	const FWHFloorModeEntry* Entry = Config->GetEntryForFloor(GS->GetCurrentFloor(), FloorsPerChapter, SelectedEntryIndex);
-	ApplyChapterLighting(GS->GetWorld(), *Config, Chapter);
-	Gen->GenerateWithLayout(Config->MakeLayout(GS->GetCurrentFloorMode(), Chapter, Entry), DungeonSeed);
+	const FWHRegionConfig* Region = Config->GetRegionForFloor(GS->GetCurrentFloor());
+	const FWHFloorModeEntry* Entry = Config->GetEntryForFloor(GS->GetCurrentFloor(), SelectedEntryIndex);
+	ApplyRegionLighting(GS->GetWorld(), *Config, Region);
+	Gen->GenerateWithLayout(Config->MakeLayout(GS->GetCurrentFloorMode(), Region, Entry), DungeonSeed);
 }
 
 void UWHRunState_Floor::HandleDungeonGenerated(bool bSuccess)
@@ -473,6 +469,7 @@ void UWHRunState_Floor::SetPlayersInTransit(bool bInTransit)
 {
 	bPlayersInTransit = bInTransit;
 	const AWHGameState* GS = GetGameState();
+	const FWHRegionConfig* Region = Config ? Config->GetRegionForFloor(GS->GetCurrentFloor()) : nullptr;
 
 	for (FConstPlayerControllerIterator It = GS->GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -485,7 +482,8 @@ void UWHRunState_Floor::SetPlayersInTransit(bool bInTransit)
 				PC->ClientSetCameraFade(true, FColor::Black, FVector2D(1.f, 1.f), 0.f, false, true);
 				if (WHPC)
 				{
-					WHPC->Client_ShowFloorLoading(GS->GetCurrentFloor());
+					WHPC->Client_ShowFloorLoading(GS->GetCurrentFloor(),
+						Region ? Region->RegionName : FText::GetEmpty(), Config ? Config->GetFloorLore(GS->GetCurrentFloor()) : FText::GetEmpty());
 				}
 			}
 			else

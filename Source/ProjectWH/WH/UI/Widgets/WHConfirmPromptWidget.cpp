@@ -22,13 +22,13 @@
 namespace
 {
 	// 등반 확인창(UWHRunStartPromptWidget)과 같은 톤
-	const FLinearColor BackgroundColor(FColor(0x0A, 0x09, 0x08, 0xF2));
-	const FLinearColor DimColor(0.f, 0.f, 0.f, 0.6f);
-	const FLinearColor AccentColor(FColor(0xA8, 0x90, 0x60));
-	const FLinearColor TextColor(FColor(0xDA, 0xD3, 0xC5));
-	const FLinearColor SubTextColor(FColor(0xB8, 0xB0, 0xA2));
+	const FLinearColor ConfirmBackgroundColor(FColor(0x0A, 0x09, 0x08, 0xF2));
+	const FLinearColor ConfirmDimColor(0.f, 0.f, 0.f, 0.6f);
+	const FLinearColor ConfirmAccentColor(FColor(0xA8, 0x90, 0x60));
+	const FLinearColor ConfirmTextColor(FColor(0xDA, 0xD3, 0xC5));
+	const FLinearColor ConfirmSubTextColor(FColor(0xB8, 0xB0, 0xA2));
 
-	FSlateFontInfo MakeFont(int32 Size, FName Typeface)
+	FSlateFontInfo ConfirmMakeFont(int32 Size, FName Typeface)
 	{
 		if (const UFont* Font = GetDefault<UWHUISettings>()->RunStartPromptFont.LoadSynchronous())
 		{
@@ -37,10 +37,10 @@ namespace
 		return FCoreStyle::GetDefaultFontStyle("Regular", Size);
 	}
 
-	UTextBlock* MakeText(UWidgetTree* Tree, int32 Size, FName Typeface, const FLinearColor& Color)
+	UTextBlock* ConfirmMakeText(UWidgetTree* Tree, int32 Size, FName Typeface, const FLinearColor& Color)
 	{
 		UTextBlock* Text = Tree->ConstructWidget<UTextBlock>();
-		Text->SetFont(MakeFont(Size, Typeface));
+		Text->SetFont(ConfirmMakeFont(Size, Typeface));
 		Text->SetColorAndOpacity(FSlateColor(Color));
 		Text->SetJustification(ETextJustify::Center);
 		return Text;
@@ -122,7 +122,7 @@ void UWHConfirmPromptWidget::BuildLayout()
 	WidgetTree->RootWidget = Root;
 
 	UBorder* Dim = WidgetTree->ConstructWidget<UBorder>();
-	Dim->SetBrushColor(DimColor);
+	Dim->SetBrushColor(ConfirmDimColor);
 	if (UOverlaySlot* DimSlot = Root->AddChildToOverlay(Dim))
 	{
 		DimSlot->SetHorizontalAlignment(HAlign_Fill);
@@ -138,21 +138,21 @@ void UWHConfirmPromptWidget::BuildLayout()
 	}
 
 	UBorder* Panel = WidgetTree->ConstructWidget<UBorder>();
-	Panel->SetBrush(FSlateRoundedBoxBrush(BackgroundColor, 0.f, AccentColor.CopyWithNewOpacity(0.4f), 1.f));
+	Panel->SetBrush(FSlateRoundedBoxBrush(ConfirmBackgroundColor, 0.f, ConfirmAccentColor.CopyWithNewOpacity(0.4f), 1.f));
 	Panel->SetPadding(FMargin(48.f, 40.f));
 	Size->SetContent(Panel);
 
 	UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>();
 	Panel->SetContent(Column);
 
-	TitleText = MakeText(WidgetTree, 13, TEXT("Light"), AccentColor);
+	TitleText = ConfirmMakeText(WidgetTree, 13, TEXT("Light"), ConfirmAccentColor);
 	if (UVerticalBoxSlot* TitleSlot = Column->AddChildToVerticalBox(TitleText))
 	{
 		TitleSlot->SetHorizontalAlignment(HAlign_Fill);
 		TitleSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 	}
 
-	MessageText = MakeText(WidgetTree, 20, TEXT("Light"), TextColor);
+	MessageText = ConfirmMakeText(WidgetTree, 20, TEXT("Light"), ConfirmTextColor);
 	MessageText->SetAutoWrapText(true);
 	if (UVerticalBoxSlot* MessageSlot = Column->AddChildToVerticalBox(MessageText))
 	{
@@ -184,16 +184,16 @@ UButton* UWHConfirmPromptWidget::MakeButton(TObjectPtr<UTextBlock>& OutLabel, bo
 {
 	UButton* Button = WidgetTree->ConstructWidget<UButton>();
 
-	const FLinearColor Outline = bPrimary ? AccentColor : AccentColor.CopyWithNewOpacity(0.4f);
+	const FLinearColor Outline = bPrimary ? ConfirmAccentColor : ConfirmAccentColor.CopyWithNewOpacity(0.4f);
 	FButtonStyle Style = Button->GetStyle();
 	Style.SetNormal(FSlateRoundedBoxBrush(FLinearColor(FColor(0x14, 0x12, 0x10)), 0.f, Outline, 1.f));
-	Style.SetHovered(FSlateRoundedBoxBrush(AccentColor.CopyWithNewOpacity(0.18f), 0.f, AccentColor, 1.f));
-	Style.SetPressed(FSlateRoundedBoxBrush(AccentColor.CopyWithNewOpacity(0.32f), 0.f, AccentColor, 1.f));
+	Style.SetHovered(FSlateRoundedBoxBrush(ConfirmAccentColor.CopyWithNewOpacity(0.18f), 0.f, ConfirmAccentColor, 1.f));
+	Style.SetPressed(FSlateRoundedBoxBrush(ConfirmAccentColor.CopyWithNewOpacity(0.32f), 0.f, ConfirmAccentColor, 1.f));
 	Style.SetNormalPadding(FMargin(36.f, 12.f));
 	Style.SetPressedPadding(FMargin(36.f, 13.f, 36.f, 11.f));
 	Button->SetStyle(Style);
 
-	OutLabel = MakeText(WidgetTree, 16, bPrimary ? TEXT("Medium") : TEXT("Light"), bPrimary ? TextColor : SubTextColor);
+	OutLabel = ConfirmMakeText(WidgetTree, 16, bPrimary ? TEXT("Medium") : TEXT("Light"), bPrimary ? ConfirmTextColor : ConfirmSubTextColor);
 	Button->SetContent(OutLabel);
 	return Button;
 }

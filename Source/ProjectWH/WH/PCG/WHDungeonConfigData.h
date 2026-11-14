@@ -13,7 +13,7 @@ class ADungeonClosingWall;
 class ULevelSequence;
 class UWHFloorModeData;
 
-/** One selectable floor mode. Room/connector classes here override the mode and chapter defaults. */
+/** One selectable floor mode. Room/connector classes here override the mode and region defaults. */
 USTRUCT(BlueprintType)
 struct PROJECTWH_API FWHFloorModeEntry
 {
@@ -35,16 +35,25 @@ struct PROJECTWH_API FWHFloorModeEntry
 	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
 };
 
-/** One chapter, configured inline in DA_WHDungeonConfig. */
+/** 지역 하나 (고블린 동굴, 언데드 마을 ...). 지역은 2층: 첫 층과 마지막 층. DA_WHDungeonConfig에 순서대로 둔다 */
 USTRUCT(BlueprintType)
-struct PROJECTWH_API FWHChapterConfig
+struct PROJECTWH_API FWHRegionConfig
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Chapter")
-	FText ChapterName;
+	/** 층 로딩화면의 지역 이름 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Region")
+	FText RegionName;
 
-	/** Optional defaults for every floor-mode entry in this chapter. */
+	/** 지역 첫 층의 층 로딩화면 하단 문구. 비워 두면 안 보인다 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Region")
+	FText FirstFloorLore;
+
+	/** 지역 마지막 층(보스층)의 층 로딩화면 하단 문구. 비워 두면 안 보인다 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Region")
+	FText FinalFloorLore;
+
+	/** Optional defaults for every floor-mode entry in this region. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonRoomBase> StartRoomClass;
 
@@ -57,19 +66,21 @@ struct PROJECTWH_API FWHChapterConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
 	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
 
-	/** 이 장의 조명 환경 (스카이라이트·노출 BP). 층을 만들 때 서버가 스폰하고, 장이 바뀌면 교체한다 */
+	/** 이 지역의 조명 환경 (스카이라이트·노출 BP). 층을 만들 때 서버가 스폰하고, 지역이 바뀌면 교체한다 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Lighting")
 	TSubclassOf<AActor> LightingEnvironmentClass;
 
+	/** 지역 첫 층의 층 모드 후보 (시드로 하나) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes")
-	TArray<FWHFloorModeEntry> NormalFloorRooms;
+	TArray<FWHFloorModeEntry> RegionFirstFloor;
 
+	/** 지역 마지막 층(보스층)의 층 모드 후보 (시드로 하나) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes")
-	TArray<FWHFloorModeEntry> ChapterFinalFloorRooms;
+	TArray<FWHFloorModeEntry> RegionFinalFloor;
 };
 
 /**
- * 장 목록과 공통 던전 설정. BP_WHGameMode의 DungeonConfig에 지정.
+ * 지역 목록과 공통 던전 설정. 런에 쓰는 에셋은 프로젝트 설정 > WH Dungeon (UWHDungeonSettings).
  * 에셋: /Game/WH/PCG/Data/DA_WHDungeonConfig  (PCG_DUNGEON_INTEGRATION_v2.md §8)
  */
 UCLASS(BlueprintType)
@@ -78,25 +89,36 @@ class PROJECTWH_API UWHDungeonConfigData : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	/** Chapter index is zero-based; floor 1 uses Chapters[0]. Null means legacy mode lists or an invalid floor. */
-	const FWHChapterConfig* GetChapterForFloor(int32 Floor, int32 FloorsPerChapter) const;
-	const FWHFloorModeEntry* GetEntryForFloor(int32 Floor, int32 FloorsPerChapter, int32 EntryIndex) const;
-	TArray<TObjectPtr<UWHFloorModeData>> GetModeCandidatesForFloor(int32 Floor, int32 FloorsPerChapter) const;
+	/** 지역 하나의 층 수 (첫 층 + 마지막 층) */
+	static constexpr int32 FloorsPerRegion = 2;
+
+	/** 1층 = Regions[0]. 목록을 넘어선 층이면 nullptr */
+	const FWHRegionConfig* GetRegionForFloor(int32 Floor) const;
+	const FWHFloorModeEntry* GetEntryForFloor(int32 Floor, int32 EntryIndex) const;
+	TArray<TObjectPtr<UWHFloorModeData>> GetModeCandidatesForFloor(int32 Floor) const;
+	/** 그 층의 로딩화면 문구 (지역 첫 층 / 마지막 층). 목록을 넘어선 층이면 빈 문구 */
+	FText GetFloorLore(int32 Floor) const;
+	int32 GetTotalFloors() const { return Regions.Num() * FloorsPerRegion; }
+
+	/** 첫 지역 이름·문구를 에셋 레지스트리 태그로 남긴다 — 클라가 에셋(방 BP까지 수백 개)을 올리지 않고 런 시작 카드에 쓴다 */
+	static const FName FirstRegionNameTag;
+	static const FName FirstRegionLoreTag;
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
 	/** 이 층 모드로 생성기에 넘길 구성: 시작 방 → 모드 방들 → 모드 앞 방들 → 화톳불 방 */
-	FDungeonLayoutStruct MakeLayout(const UWHFloorModeData* Mode, const FWHChapterConfig* Chapter,
+	FDungeonLayoutStruct MakeLayout(const UWHFloorModeData* Mode, const FWHRegionConfig* Region,
 		const FWHFloorModeEntry* Entry) const;
 
-	/** Entries are in chapter order. Adding one extends the run by FloorsPerChapter floors. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Chapters")
-	TArray<FWHChapterConfig> Chapters;
+	/** 위에서부터 순서대로. 지역 하나가 FloorsPerRegion 층 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Regions")
+	TArray<FWHRegionConfig> Regions;
 
 	// ── 공통 방 (기존 설정 에셋과의 호환용 기본값) ──
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonRoomBase> StartRoomClass;
 
-	/** 모든 층의 마지막 방 기본값. 모드/장에 값이 있으면 그 값을 사용한다. */
+	/** 모든 층의 마지막 방 기본값. 모드/지역에 값이 있으면 그 값을 사용한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonRoomBase> BonfireRoomClass;
 
@@ -106,15 +128,6 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
-
-	// ── 장 목록이 비어 있을 때만 사용하는 기존 층 모드 후보 ──
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Modes")
-	TArray<TObjectPtr<UWHFloorModeData>> NormalFloorModes;
-
-	/** 장의 마지막 층 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Modes")
-	TArray<TObjectPtr<UWHFloorModeData>> ChapterFinalFloorModes;
 
 	// ── 시작 방 ──
 

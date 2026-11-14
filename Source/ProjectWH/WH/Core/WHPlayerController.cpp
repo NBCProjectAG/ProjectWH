@@ -243,11 +243,11 @@ void AWHPlayerController::Client_OpenPartyBoard_Implementation()
 	WHMessageTags::Broadcast(this, WHMessageTags::Party_BoardOpened, Message);
 }
 
-void AWHPlayerController::Client_ShowFloorLoading_Implementation(int32 Floor)
+void AWHPlayerController::Client_ShowFloorLoading_Implementation(int32 Floor, const FText& RegionName, const FText& Lore)
 {
 	if (UWHUIManagerSubsystem* UIManager = ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(GetLocalPlayer()))
 	{
-		UIManager->ShowFloorLoading(Floor);
+		UIManager->ShowFloorLoading(Floor, RegionName, Lore);
 	}
 }
 

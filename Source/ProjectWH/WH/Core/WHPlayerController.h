@@ -88,7 +88,7 @@ public:
 
 	/** 층 이동 로딩화면 덮기 / 걷기 (UWHRunState_Floor가 층 생성 시작·완료 때 호출). 이 클라 화면에서만 */
 	UFUNCTION(Client, Reliable)
-	void Client_ShowFloorLoading(int32 Floor);
+	void Client_ShowFloorLoading(int32 Floor, const FText& RegionName, const FText& Lore);
 
 	UFUNCTION(Client, Reliable)
 	void Client_HideFloorLoading();

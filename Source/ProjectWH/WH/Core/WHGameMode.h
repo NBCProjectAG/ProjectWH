@@ -71,13 +71,12 @@ public:
 	/** 서버: 사망자 전원을 Anchor 근처에서 부활시킨다 (Bonfire 진입 시). Anchor가 없으면 쓰러진 자리. 부활한 인원 수를 돌려준다. */
 	int32 RejoinDeadPlayers(const AActor* Anchor);
 
-	int32 GetFloorsPerChapter() const { return FloorsPerChapter; }
 	int32 GetTotalFloors() const;
 	float GetBonfireMaxStaySeconds() const { return BonfireMaxStaySeconds; }
 	float GetBonfireCollapseSeconds() const { return BonfireCollapseSeconds; }
 	float GetPortalVoteCooldownSeconds() const { return PortalVoteCooldownSeconds; }
 	int32 GetAugmentChoiceCount() const { return AugmentChoiceCount; }
-	const UWHDungeonConfigData* GetDungeonConfig() const { return DungeonConfig; }
+	const UWHDungeonConfigData* GetDungeonConfig() const { return ActiveDungeonConfig; }
 	float GetAugmentSelectSeconds() const { return AugmentSelectSeconds; }
 
 	/** 관전 중인 플레이어의 카메라를 다음 살아있는 팀원으로 넘긴다 (AWHPlayerController::Server_SpectateNextTarget). 살아있으면 무시. */
@@ -134,17 +133,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Spectate")
 	float SpectateBlendSeconds = 0.5f;
 
-	/** 한 장의 층 수. 장의 마지막 층은 결투(보스전) 고정. 데모 = 3 */
-	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Floor", meta = (ClampMin = "1"))
-	int32 FloorsPerChapter = 3;
-
-	/** 층 생성 공통 설정 (/Game/WH/PCG/Data/DA_WHDungeonConfig). 비우면 층을 생성하지 않는다(테스트 맵) */
+	/** 테스트 맵 전용: 프로젝트 설정 > WH Dungeon의 던전 설정 대신 이 에셋을 쓴다 (RoomDev). 비우면 설정 값 */
 	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Floor")
-	TObjectPtr<UWHDungeonConfigData> DungeonConfig;
+	TObjectPtr<UWHDungeonConfigData> DungeonConfigOverride;
 
-	/** DungeonConfig의 Chapters가 비어 있을 때만 사용하는 기존 장 수. */
-	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Floor", meta = (ClampMin = "1"))
-	int32 ChapterCount = 1;
+	/** 이번 런의 던전 설정 (InitGame에서 Override 또는 설정 값) */
+	UPROPERTY(Transient)
+	TObjectPtr<UWHDungeonConfigData> ActiveDungeonConfig;
 
 	/** 화톳불 방에 머물 수 있는 최대 시간. 지나면 붕괴 후 강제로 다음 층 */
 	UPROPERTY(EditDefaultsOnly, Category = "RunPhase|Bonfire", meta = (ClampMin = "10"))

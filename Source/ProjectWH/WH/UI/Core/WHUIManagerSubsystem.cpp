@@ -363,7 +363,7 @@ void UWHUIManagerSubsystem::PopWidget(UUserWidget* Widget)
 	}
 }
 
-void UWHUIManagerSubsystem::ShowFloorLoading(int32 Floor)
+void UWHUIManagerSubsystem::ShowFloorLoading(int32 Floor, const FText& RegionName, const FText& Lore)
 {
 	// 맵 이동 직후의 층(1층, 이어 하기)은 레벨 로딩화면이 층 준비까지 덮는다 (AWHGameMode::ReleaseLoadingScreens)
 	const UWHLoadingSubsystem* LoadingSubsystem = GetLocalPlayer()->GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>();
@@ -408,10 +408,9 @@ void UWHUIManagerSubsystem::ShowFloorLoading(int32 Floor)
 		PC->SetShowMouseCursor(false);
 	}
 
-	const FWHStageSettingsStruct* Stage = Settings->FindStage(Floor);
-	UE_LOG(LogTemp, Log, TEXT("[WHUIManager] ShowFloorLoading(%d): %d stages configured, stage '%s'"), Floor, Settings->Stages.Num(), Stage ? *Stage->Name.ToString() : TEXT("(none)"));
+	UE_LOG(LogTemp, Log, TEXT("[WHUIManager] ShowFloorLoading(%d): region '%s'"), Floor, *RegionName.ToString());
 	FloorLoadingWidget->OnOutroFinished.AddDynamic(this, &ThisClass::HandleFloorLoadingOutroFinished);
-	FloorLoadingWidget->PlayIntro(Floor, Stage ? Stage->Name : FText::GetEmpty(), Stage ? Stage->Lore : FText::GetEmpty());
+	FloorLoadingWidget->PlayIntro(Floor, RegionName, Lore);
 }
 
 void UWHUIManagerSubsystem::ShowRunStartPrompt()
