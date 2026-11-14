@@ -2,7 +2,9 @@
 #include "../SaveGame/WHLocalProgressSaveGame.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Core/Loading/WHLoadingSubsystem.h"
+#include "WH/Characters/WHHeroData.h"
 #include "WH/Characters/WHHeroSettings.h"
+#include "WH/UI/Core/WHUISettings.h"
 
 const FName UWHFrontendFlowSubsystem::MainMenuLevelName = TEXT("L_MainMenu");
 const FName UWHFrontendFlowSubsystem::TutorialPracticeLevelName = TEXT("L_Tutorial");
@@ -27,15 +29,36 @@ void UWHFrontendFlowSubsystem::StartGameFlow()
 	SetPhase(EWHFrontendPhaseType::CharacterSelect);
 }
 
+bool UWHFrontendFlowSubsystem::SetSelectedHero(FPrimaryAssetId HeroId)
+{
+	if (!UWHHeroData::IsReleasedHero(HeroId))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[WHFrontendFlow] SetSelectedHero rejected %s: not a released hero"), *HeroId.ToString());
+		return false;
+	}
+	SelectedHeroId = HeroId;
+	return true;
+}
+
 void UWHFrontendFlowSubsystem::ConfirmCharacterSelect()
 {
-	if (LocalProgress && LocalProgress->bHasWatchedIntro)
+	// 인트로 영상이 아직 없으면(설정 비어 있음) 영상 단계를 건너뛴다. 본 것으로 저장하지는 않는다 (나중에 영상이 생기면 처음 유저는 보게)
+	const bool bHasIntroVideo = !GetDefault<UWHUISettings>()->IntroVideo.IsNull();
+	if (!bHasIntroVideo || (LocalProgress && LocalProgress->bHasWatchedIntro))
 	{
 		ProceedPastIntro();
 	}
 	else
 	{
 		SetPhase(EWHFrontendPhaseType::TutorialVideo);
+	}
+}
+
+void UWHFrontendFlowSubsystem::CancelCharacterSelect()
+{
+	if (CurrentPhase == EWHFrontendPhaseType::CharacterSelect)
+	{
+		SetPhase(EWHFrontendPhaseType::MainMenu);
 	}
 }
 

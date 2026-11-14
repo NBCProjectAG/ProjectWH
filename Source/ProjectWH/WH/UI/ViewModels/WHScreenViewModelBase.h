@@ -23,6 +23,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	virtual void Close();
 
+	/** 묻지 않고 바로 닫는다 (레벨 이동, 런 결과 화면 직전). 확인을 묻는 화면은 버리고 닫게 덮어쓴다 */
+	virtual void ForceClose() { Close(); }
+
 	/** ESC로 닫을 수 있는 화면인지 */
 	virtual bool CanCloseWithBack() const { return true; }
 

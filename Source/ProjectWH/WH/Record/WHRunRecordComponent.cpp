@@ -29,7 +29,6 @@ void UWHRunRecordComponent::BeginPlay()
 	UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(this);
 	StatReportHandle = Messages.RegisterListener(WHMessageTags::Stat_Report, this, &UWHRunRecordComponent::HandleStatReport);
 	RoomClearedHandle = Messages.RegisterListener(WHMessageTags::Room_Cleared, this, &UWHRunRecordComponent::HandleRoomCleared);
-	RoomEnteredHandle = Messages.RegisterListener(WHMessageTags::Room_Entered, this, &UWHRunRecordComponent::HandleRoomEntered);
 }
 
 void UWHRunRecordComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -39,7 +38,6 @@ void UWHRunRecordComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(this);
 		Messages.UnregisterListener(StatReportHandle);
 		Messages.UnregisterListener(RoomClearedHandle);
-		Messages.UnregisterListener(RoomEnteredHandle);
 	}
 
 	Super::EndPlay(EndPlayReason);
@@ -68,17 +66,10 @@ void UWHRunRecordComponent::HandleStatReport(FGameplayTag Channel, const FWHStat
 	}
 }
 
-bool UWHRunRecordComponent::IsOpenPassageFloor() const
-{
-	const AWHGameState* GS = Cast<AWHGameState>(GetOwner());
-	const UWHFloorModeData* Mode = GS ? GS->GetCurrentFloorMode() : nullptr;
-	return Mode && Mode->Progression == EWHRoomProgressionType::OpenPassages;
-}
-
 void UWHRunRecordComponent::HandleRoomCleared(FGameplayTag Channel, const FWHRoomMessageStruct& Message)
 {
-	// 문 있는 층: 방이 클리어되는 순간 그 방에 살아 있는 플레이어 +1. 화톳불 방은 떠날 때 센다.
-	if (IsOpenPassageFloor() || Message.RoomType == EWHRoomType::Bonfire
+	// 방이 클리어되는 순간 그 방에 살아 있는 플레이어 +1. 화톳불 방은 떠날 때 센다.
+	if (Message.RoomType == EWHRoomType::Bonfire
 		|| Message.CompletionResult != EWHRoomCompletionResultType::Success)
 	{
 		return;
@@ -90,33 +81,6 @@ void UWHRunRecordComponent::HandleRoomCleared(FGameplayTag Channel, const FWHRoo
 		{
 			PS->AddStat(EWHStatType::RoomsCleared);
 		}
-	}
-}
-
-void UWHRunRecordComponent::HandleRoomEntered(FGameplayTag Channel, const FWHRoomEnteredMessageStruct& Message)
-{
-	// 뚫린 통로 층: 새 방에 처음 들어가는 순간, 떠나온 방이 아직 안 셌으면 +1 (죽은 방은 안 세게)
-	AWHPlayerState* PS = Cast<AWHPlayerState>(Message.Player);
-	if (!PS || !Message.Room || !IsOpenPassageFloor())
-	{
-		return;
-	}
-
-	TWeakObjectPtr<AActor>& Current = CurrentRooms.FindOrAdd(PS);
-	AActor* Left = Current.Get();
-	Current = Message.Room;
-
-	if (!Message.bFirstVisitByPlayer || !Left || Left == Message.Room)
-	{
-		return;
-	}
-
-	const UWHRoomComponent* LeftRoom = Left->FindComponentByClass<UWHRoomComponent>();
-	TSet<TWeakObjectPtr<AActor>>& Counted = CountedRooms.FindOrAdd(PS);
-	if (LeftRoom && LeftRoom->GetRoomType() != EWHRoomType::Bonfire && !Counted.Contains(Left))
-	{
-		Counted.Add(Left);
-		PS->AddStat(EWHStatType::RoomsCleared);
 	}
 }
 
@@ -164,10 +128,6 @@ void UWHRunRecordComponent::HandleFloorAdvanced()
 	}
 	bResumingFloor = false;
 	FloorModes.Add(GS->GetCurrentFloor(), GS->GetCurrentFloorMode() ? GS->GetCurrentFloorMode()->GetFName() : NAME_None);
-
-	// 층이 바뀌면 이전 층 방은 사라진다
-	CurrentRooms.Reset();
-	CountedRooms.Reset();
 
 	// 중간 이탈 시 클라가 마지막으로 받은 값으로 저장하므로, 층마다 탐험 시간도 갱신해 둔다
 	UpdatePlaySeconds();

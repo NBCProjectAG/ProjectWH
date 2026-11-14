@@ -47,6 +47,7 @@
 #include "../AbilitySystem/Ability/WHTargetActor_FieldGrid.h"
 #include "ProjectWH.h"
 #include "../Input/WHInputUserSettings.h"
+#include "WH/UI/InGame/WHFloorMapWidget.h"
 
 AWHCharacter::AWHCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UWHCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -1015,11 +1016,10 @@ void AWHCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 			EnhancedInputComponent->BindAction(IA_Interact, ETriggerEvent::Completed, this, &AWHCharacter::Input_InteractReleased);
 		}
 
-		// Map (Tab - Hold to show, release to hide)
+		// Map (Tab - 눌러서 열고 다시 눌러 닫는다. 열린 동안은 지도 위젯이 키를 받는다)
 		if (IA_Map)
 		{
 			EnhancedInputComponent->BindAction(IA_Map, ETriggerEvent::Started, this, &AWHCharacter::Input_MapStarted);
-			EnhancedInputComponent->BindAction(IA_Map, ETriggerEvent::Completed, this, &AWHCharacter::Input_MapCompleted);
 		}
 
 		// Quick Slot (Q - Tap to use, Hold to open selection dropdown)
@@ -1115,8 +1115,9 @@ void AWHCharacter::Input_Look(const FInputActionValue& Value)
 		const UWHInputUserSettings* InputSettings = InputSubsystem ? Cast<UWHInputUserSettings>(InputSubsystem->GetUserSettings()) : nullptr;
 		const bool bInvertX = InputSettings && InputSettings->bInvertLookX;
 		const bool bInvertY = InputSettings && InputSettings->bInvertLookY;
-		AddControllerYawInput(bInvertX ? -LookAxisVector.X : LookAxisVector.X);
-		AddControllerPitchInput(bInvertY ? -LookAxisVector.Y : LookAxisVector.Y);
+		const float Sensitivity = InputSettings ? InputSettings->LookSensitivity : 1.0f;
+		AddControllerYawInput((bInvertX ? -LookAxisVector.X : LookAxisVector.X) * Sensitivity);
+		AddControllerPitchInput((bInvertY ? -LookAxisVector.Y : LookAxisVector.Y) * Sensitivity);
 	}
 }
 
@@ -1454,20 +1455,7 @@ bool AWHCharacter::IsInputBlockedByInteraction() const
 
 void AWHCharacter::Input_MapStarted()
 {
-	// Tab key pressed: Notify controller to show map UI
-	if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetController()))
-	{
-		WHPC->RequestSetMapVisibility(true);
-	}
-}
-
-void AWHCharacter::Input_MapCompleted()
-{
-	// Tab key released: Notify controller to hide map UI
-	if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetController()))
-	{
-		WHPC->RequestSetMapVisibility(false);
-	}
+	UWHFloorMapWidget::Toggle(Cast<APlayerController>(GetController()));
 }
 
 void AWHCharacter::Input_QuickSlotStarted()

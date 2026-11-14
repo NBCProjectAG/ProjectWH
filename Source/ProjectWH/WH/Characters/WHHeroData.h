@@ -5,6 +5,7 @@
 #include "WHHeroData.generated.h"
 
 class AWHCharacter;
+class AWHHeroPreviewActor;
 class UWHMotionData;
 
 /**
@@ -20,6 +21,8 @@ public:
 	// DefaultGame.ini [/Script/Engine.AssetManagerSettings] PrimaryAssetTypesToScan과 이름이 일치해야 한다.
 	static const FPrimaryAssetType PrimaryAssetType;
 	static const FName GameBundle;
+	/** 직업 선택 화면이 열릴 때 비동기로 올리는 번들 */
+	static const FName UIBundle;
 
 	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
 
@@ -28,6 +31,9 @@ public:
 	 * 클라가 보낸 값이라 서버는 항상 이걸로 거른다.
 	 */
 	static FPrimaryAssetId MakeValidHeroId(const FString& HeroName);
+
+	/** 등록된 영웅이고 출시된 직업인지 (출시 안 된 직업은 게임에 들고 갈 수 없다) */
+	static bool IsReleasedHero(const FPrimaryAssetId& HeroId);
 
 	/** 화면에 보이는 영웅 이름 (대기실 카드 등). 에셋 안의 글이라 번들 없이 이 에셋만 로드하면 읽힌다 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero")
@@ -44,4 +50,12 @@ public:
 	/** 회피·대쉬 동작과 연출 값 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero", meta = (AssetBundles = "Game"))
 	TSoftObjectPtr<UWHMotionData> MotionData;
+
+	/** 끄면 아직 출시 안 된 직업: 직업 선택 화면에 "출시 예정" 카드로만 보이고 고를 수 없다 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero")
+	bool bReleased = true;
+
+	/** 직업 선택 카드에 3D로 보일 미리보기 액터 (화면 밖에 스폰해 렌더 타깃으로 찍는다). 출시 안 된 직업은 비움 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero", meta = (AssetBundles = "UI"))
+	TSoftClassPtr<AWHHeroPreviewActor> PreviewActorClass;
 };
