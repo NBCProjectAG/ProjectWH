@@ -1,6 +1,7 @@
 #include "WHGameState.h"
 #include "Flow/WHRunStateManagerComponent.h"
 #include "WH/Record/WHRunRecordComponent.h"
+#include "WH/PCG/WHFloorMapComponent.h"
 #include "WH/PCG/WHFloorModeData.h"
 #include "SaveGame/WHRunSaveGame.h"
 #include "Net/UnrealNetwork.h"
@@ -9,6 +10,7 @@ AWHGameState::AWHGameState()
 {
 	RunStateManagerComponent = CreateDefaultSubobject<UWHRunStateManagerComponent>(TEXT("RunStateManagerComponent"));
 	RunRecordComponent = CreateDefaultSubobject<UWHRunRecordComponent>(TEXT("RunRecordComponent"));
+	FloorMapComponent = CreateDefaultSubobject<UWHFloorMapComponent>(TEXT("FloorMapComponent"));
 }
 
 void AWHGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

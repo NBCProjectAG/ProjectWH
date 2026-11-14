@@ -26,6 +26,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, SaveGame, Category = "WH|Input|Options")
 	bool bInvertLookY = true;
 
+	/** 시점 감도 배율 (AWHCharacter::Input_Look). 범위·단위는 WH UI 설정 > Settings Screen */
+	UPROPERTY(BlueprintReadWrite, SaveGame, Category = "WH|Input|Options")
+	float LookSensitivity = 1.0f;
+
 	/**
 	 * 키 변경 (충돌 시 맞바꾸기). 옵션 창은 엔진 MapPlayerKey 대신 이걸 쓴다.
 	 * NewKey를 이미 다른 동작이 쓰고 있으면, 그 동작에는 이 동작의 원래 키를 넣어준다 (예: 대시 Shift <-> 회피 우클릭).

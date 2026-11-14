@@ -84,7 +84,6 @@ FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mo
 	}
 
 	Layout.RoomSet = Mode->RoomSet;
-	Layout.RoomCount = Mode->RoomCount;
 	Layout.bUsePortalGraph = true;
 	Layout.IntermediateRoomCount = Mode->IntermediateRoomCount;
 	Layout.MaxPortalsPerRoom = Mode->MaxPortalsPerRoom;
@@ -106,24 +105,16 @@ FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mo
 		SelectedBonfireRoom = Entry->BonfireRoomClass;
 	}
 	Layout.FinalRooms.Add(SelectedBonfireRoom);
-	if (Mode->Progression == EWHRoomProgressionType::LockedRooms)
+	TSubclassOf<ADungeonDoor> SelectedDoor = DoorClass;
+	if (Chapter && Chapter->DoorClass)
 	{
-		TSubclassOf<ADungeonDoor> SelectedDoor = DoorClass;
-		if (Chapter && Chapter->DoorClass)
-		{
-			SelectedDoor = Chapter->DoorClass;
-		}
-		if (Entry && Entry->DoorClass)
-		{
-			SelectedDoor = Entry->DoorClass;
-		}
-		Layout.ConnectorClass = SelectedDoor;
+		SelectedDoor = Chapter->DoorClass;
 	}
-	else
+	if (Entry && Entry->DoorClass)
 	{
-		Layout.ConnectorClass = Entry && Entry->PassageClass ? Entry->PassageClass
-			: Chapter && Chapter->PassageClass ? Chapter->PassageClass : PassageClass;
+		SelectedDoor = Entry->DoorClass;
 	}
+	Layout.ConnectorClass = SelectedDoor;
 
 	Layout.MonsterSet = Mode->MonsterSet;
 	Layout.TreasureSet = Mode->TreasureSet;

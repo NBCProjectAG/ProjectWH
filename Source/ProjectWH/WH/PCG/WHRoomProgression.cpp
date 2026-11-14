@@ -10,12 +10,14 @@
 #include "Connectors/DungeonPortal.h"
 #include "Generation/DungeonGenerator.h"
 #include "Rooms/DungeonRoomBase.h"
+#include "WHFloorMapComponent.h"
 #include "WHRoomSpotComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Core/WHGameMode.h"
+#include "WH/Core/WHGameState.h"
 #include "WH/Core/WHPlayerController.h"
 #include "WH/Interaction/WHBonfire.h"
 #include "TimerManager.h"
@@ -40,13 +42,15 @@ float UWHRoomProgression::GetSideOffset(int32 Index)
 
 void UWHRoomProgression::Start(ADungeonGenerator* Generator, const UWHFloorModeData* Mode, const UWHDungeonConfigData* Config)
 {
-	bLockedRooms = Mode->Progression == EWHRoomProgressionType::LockedRooms;
 	bPortalGraph = Generator->Layout.bUsePortalGraph;
-	bRequireAllRoomsClearedForBonfire = Mode->bRequireAllRoomsClearedForBonfire;
 	CountdownSeconds = Config->RoomAdvanceCountdownSeconds;
 	FadeSeconds = Config->RoomTransitionFadeSeconds;
 	Connections = Generator->GetConnections();
 	for (ADungeonRoomBase* NodeRoom : Generator->GetRooms()) NodeRooms.Add(NodeRoom);
+	if (bPortalGraph)
+	{
+		BuildFloorMap(Generator, Mode);
+	}
 
 	for (ADungeonRoomBase* RoomActor : Generator->GetRooms())
 	{
@@ -56,7 +60,7 @@ void UWHRoomProgression::Start(ADungeonGenerator* Generator, const UWHFloorModeD
 			UE_LOG(LogTemp, Error, TEXT("[WHRoomProgression] %s has no UWHRoomComponent — it can never be cleared"), *GetNameSafe(RoomActor));
 			continue;
 		}
-		Room->InitRoom(bLockedRooms || bPortalGraph, Generator->GetRoomContent(RoomActor, EDungeonContentCategoryType::Monster));
+		Room->InitRoom(Generator->GetRoomContent(RoomActor, EDungeonContentCategoryType::Monster));
 		for (AActor* TrapActor : Generator->GetRoomContent(RoomActor, EDungeonContentCategoryType::Trap))
 		{
 			if (AWHRoomTrapBase* Trap = Cast<AWHRoomTrapBase>(TrapActor))
@@ -68,10 +72,7 @@ void UWHRoomProgression::Start(ADungeonGenerator* Generator, const UWHFloorModeD
 		Rooms.Add(Room);
 	}
 
-	if (bLockedRooms || bPortalGraph)
-	{
-		GetWorld()->GetTimerManager().SetTimer(CountdownTimerHandle, this, &UWHRoomProgression::TickCountdown, CountdownTickInterval, true);
-	}
+	GetWorld()->GetTimerManager().SetTimer(CountdownTimerHandle, this, &UWHRoomProgression::TickCountdown, CountdownTickInterval, true);
 }
 
 void UWHRoomProgression::Stop()
@@ -103,15 +104,98 @@ void UWHRoomProgression::Stop()
 	AdvanceEndTimeSeconds = -1.0f;
 }
 
+void UWHRoomProgression::BuildFloorMap(const ADungeonGenerator* Generator, const UWHFloorModeData* Mode) const
+{
+	const AWHGameState* GS = GetWorld()->GetGameState<AWHGameState>();
+	UWHFloorMapComponent* FloorMap = GS ? GS->GetFloorMapComponent() : nullptr;
+	if (!FloorMap)
+	{
+		return;
+	}
+
+	const int32 NodeCount = NodeRooms.Num();
+	TArray<FWHFloorMapEdgeStruct> Edges;
+	for (const FDungeonConnectionStruct& Connection : Connections)
+	{
+		FWHFloorMapEdgeStruct& Edge = Edges.AddDefaulted_GetRef();
+		Edge.From = NodeRooms.IndexOfByKey(Connection.FromRoom.Get());
+		Edge.To = NodeRooms.IndexOfByKey(Connection.ToRoom.Get());
+	}
+
+	// 줄 = 시작방(노드 0)에서 몇 칸 위인가. 포탈 그래프는 바로 위 줄로만 이어진다
+	TArray<int32> Rows;
+	Rows.Init(INDEX_NONE, NodeCount);
+	if (NodeCount > 0)
+	{
+		Rows[0] = 0;
+	}
+	for (bool bChanged = true; bChanged;)
+	{
+		bChanged = false;
+		for (const FWHFloorMapEdgeStruct& Edge : Edges)
+		{
+			if (Rows.IsValidIndex(Edge.From) && Rows.IsValidIndex(Edge.To) && Rows[Edge.From] != INDEX_NONE && Rows[Edge.To] == INDEX_NONE)
+			{
+				Rows[Edge.To] = Rows[Edge.From] + 1;
+				bChanged = true;
+			}
+		}
+	}
+
+	// 줄 안 순서 = 생성기가 그 줄에 놓은 순서 (노드 ID 순)
+	TArray<FWHFloorMapNodeStruct> Nodes;
+	TArray<int32> HideCandidates;
+	TMap<int32, int32> NextColumnByRow;
+	for (int32 NodeId = 0; NodeId < NodeCount; ++NodeId)
+	{
+		FWHFloorMapNodeStruct& Node = Nodes.AddDefaulted_GetRef();
+		Node.Row = Rows[NodeId];
+		Node.Column = NextColumnByRow.FindOrAdd(Node.Row)++;
+
+		const UWHRoomComponent* Room = GetRoomComponent(NodeRooms[NodeId].Get());
+		Node.RoomType = Room ? Room->GetRoomType() : EWHRoomType::Normal;
+		if (Node.RoomType == EWHRoomType::Normal || Node.RoomType == EWHRoomType::Gimmick || Node.RoomType == EWHRoomType::Rest)
+		{
+			HideCandidates.Add(NodeId);
+		}
+	}
+
+	// 미지: 중간 방 중 층마다 무작위로 몇 개를 들어가기 전까지 가린다 (같은 시드면 같은 방)
+	TMap<int32, EWHRoomType> Hidden;
+	FRandomStream Stream = GS->MakeRunStream(TEXT("FloorMapUnknown"), GS->GetCurrentFloor());
+	for (int32 Count = 0; Count < Mode->UnknownRoomCount && !HideCandidates.IsEmpty(); ++Count)
+	{
+		const int32 NodeId = HideCandidates[Stream.RandRange(0, HideCandidates.Num() - 1)];
+		HideCandidates.Remove(NodeId);
+		Hidden.Add(NodeId, Nodes[NodeId].RoomType);
+		Nodes[NodeId].RoomType = EWHRoomType::Normal;
+		Nodes[NodeId].bUnknown = true;
+	}
+
+	FloorMap->SetGraph(MoveTemp(Nodes), MoveTemp(Edges), MoveTemp(Hidden));
+}
+
 void UWHRoomProgression::HandleRoomStateChanged(UWHRoomComponent* Room)
 {
+	if (bPortalGraph)
+	{
+		const AWHGameState* GS = GetWorld()->GetGameState<AWHGameState>();
+		const int32 NodeId = NodeRooms.IndexOfByKey(Room->GetOwner());
+		if (UWHFloorMapComponent* FloorMap = GS ? GS->GetFloorMapComponent() : nullptr)
+		{
+			if (Room->GetRoomState() == EWHRoomStateType::Active)
+			{
+				FloorMap->NotifyRoomEntered(NodeId);
+			}
+			else if (Room->GetRoomState() == EWHRoomStateType::Cleared)
+			{
+				FloorMap->NotifyRoomCleared(NodeId);
+			}
+		}
+	}
+
 	if (Room->GetRoomState() == EWHRoomStateType::Active && Room->GetRoomType() == EWHRoomType::Bonfire)
 	{
-		if (bPortalGraph && !bAllRoomsClearedNotified)
-		{
-			bAllRoomsClearedNotified = true;
-			OnAllRoomsCleared.Broadcast();
-		}
 		// 이 호출로 층이 끝나(Bonfire 전이) Stop()이 불릴 수 있다 — 이후엔 이 방에 대해 더 할 일이 없다
 		NotifyBonfireRoomReached(Room);
 		return;
@@ -123,13 +207,6 @@ void UWHRoomProgression::HandleRoomStateChanged(UWHRoomComponent* Room)
 	}
 
 	RefreshDoors();
-
-	if (!bAllRoomsClearedNotified && AreAllRoomsCleared())
-	{
-		bAllRoomsClearedNotified = true;
-		UE_LOG(LogTemp, Log, TEXT("[WHRoomProgression] All rooms cleared"));
-		OnAllRoomsCleared.Broadcast();
-	}
 }
 
 void UWHRoomProgression::NotifyBonfireRoomReached(const UWHRoomComponent* Room) const
@@ -197,18 +274,6 @@ void UWHRoomProgression::RefreshDoors()
 	}
 }
 
-bool UWHRoomProgression::AreAllRoomsCleared() const
-{
-	for (const TWeakObjectPtr<UWHRoomComponent>& Room : Rooms)
-	{
-		if (Room.IsValid() && Room->GetRoomType() != EWHRoomType::Bonfire && Room->GetRoomState() != EWHRoomStateType::Cleared)
-		{
-			return false;
-		}
-	}
-	return true;
-}
-
 UWHRoomComponent* UWHRoomProgression::GetAdvanceTarget(const FDungeonConnectionStruct& Connection) const
 {
 	UWHRoomComponent* From = GetRoomComponent(Connection.FromRoom);
@@ -227,21 +292,15 @@ UWHRoomComponent* UWHRoomProgression::GetAdvanceTarget(const FDungeonConnectionS
 		return nullptr;
 	}
 
-	UWHRoomComponent* Target = nullptr;
 	if (From->GetRoomState() == EWHRoomStateType::Cleared && To->GetRoomState() == EWHRoomStateType::Unvisited)
 	{
-		Target = To;
+		return To;
 	}
-	else if (To->GetRoomState() == EWHRoomStateType::Cleared && From->GetRoomState() == EWHRoomStateType::Unvisited)
+	if (To->GetRoomState() == EWHRoomStateType::Cleared && From->GetRoomState() == EWHRoomStateType::Unvisited)
 	{
-		Target = From;
+		return From;
 	}
-
-	if (Target && Target->GetRoomType() == EWHRoomType::Bonfire && bRequireAllRoomsClearedForBonfire && !bPortalGraph && !AreAllRoomsCleared())
-	{
-		return nullptr;
-	}
-	return Target;
+	return nullptr;
 }
 
 void UWHRoomProgression::TickCountdown()

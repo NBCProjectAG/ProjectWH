@@ -31,6 +31,7 @@ namespace WHMessageTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Room_Entered, "Message.Room.Entered", "Server only: a player entered a PCG room (FWHRoomEnteredMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Room_Started, "Message.Room.Started", "Server only: the party is in and the room's clear rule started (FWHRoomMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Room_Cleared, "Message.Room.Cleared", "Server only: a room completed with a result (FWHRoomMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Map_Updated, "Message.Map.Updated", "Machine-local: floor map graph or party progress changed (FWHFloorMapUpdatedMessageStruct)");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Stat_Report, "Message.Stat.Report", "Server only: add to a player's run stat from another team's actor (trap, mimic, parry telegraph) (FWHStatReportMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Record_ResultReady, "Message.Record.ResultReady", "Client-local: run result screen data is ready (FWHRecordResultReadyMessageStruct)");

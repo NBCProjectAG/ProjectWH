@@ -2,6 +2,7 @@
 #include "PCGDungeon.h"
 #include "Rooms/DungeonRoomBase.h"
 #include "Rooms/DungeonRoomPlacementListener.h"
+#include "Rooms/DungeonRoomTypeProvider.h"
 #include "Connectors/DungeonClosingWall.h"
 #include "Connectors/DungeonDoor.h"
 #include "Connectors/DungeonPortal.h"
@@ -238,7 +239,7 @@ void ADungeonGenerator::GeneratePortalGraph()
 				for (const FDungeonRoomPoolEntryStruct& Entry : Layout.RoomSet->Rooms)
 				{
 					Roll -= FMath::Max(1, Entry.Weight);
-					if (Roll < 0) { Node.RoomClass = Entry.RoomClass; Node.Type = Entry.RoomType; break; }
+					if (Roll < 0) { Node.RoomClass = Entry.RoomClass; Node.Type = TEXT("Normal"); break; }
 				}
 			}
 			FActorSpawnParameters Params;
@@ -251,6 +252,15 @@ void ADungeonGenerator::GeneratePortalGraph()
 				if (IsValid(Node.Room)) Node.Room->Destroy();
 				FailLayer();
 				return;
+			}
+			// The room's own type wins over the slot type (portal styles match on it)
+			for (UActorComponent* Component : Node.Room->GetComponents())
+			{
+				if (Component && Component->GetClass()->ImplementsInterface(UDungeonRoomTypeProvider::StaticClass()))
+				{
+					Node.Type = IDungeonRoomTypeProvider::Execute_GetDungeonRoomType(Component);
+					break;
+				}
 			}
 			Layer.Add(Node.Id);
 		}

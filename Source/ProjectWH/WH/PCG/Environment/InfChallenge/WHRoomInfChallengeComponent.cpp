@@ -89,7 +89,7 @@ void UWHRoomInfChallengeComponent::BeginPlay()
 	if (!Room.IsValid() || !Room->ConfigureManualClearRule()) { UE_LOG(LogTemp,Error,TEXT("[InfChallenge] Manual room rule unavailable")); return; }
 	Room->OnRoomMonsterRegistered.AddUObject(this,&ThisClass::HandleMonsterRegistered);
 	if (LiftRoot.IsValid()) LiftMotion.RestLocation=LiftRoot->GetRelativeLocation();
-	if (bInitializeStandalonePreview && GetNetMode()==NM_Standalone) { Room->InitRoom(true,{}); Room->StartRoom(); }
+	if (bInitializeStandalonePreview && GetNetMode()==NM_Standalone) { Room->InitRoom({}); Room->StartRoom(); }
 }
 
 void UWHRoomInfChallengeComponent::EndPlay(const EEndPlayReason::Type Reason)

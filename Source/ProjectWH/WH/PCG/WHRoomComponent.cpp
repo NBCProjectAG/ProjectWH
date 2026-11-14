@@ -34,6 +34,11 @@ UWHRoomComponent::UWHRoomComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
+FName UWHRoomComponent::GetDungeonRoomType_Implementation() const
+{
+	return FName(StaticEnum<EWHRoomType>()->GetNameStringByValue(static_cast<int64>(RoomType)));
+}
+
 void UWHRoomComponent::BeginPlay()
 {
 	Super::BeginPlay();
@@ -128,12 +133,11 @@ void UWHRoomComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void UWHRoomComponent::InitRoom(bool bInLockedRooms, const TArray<AActor*>& InMonsters)
+void UWHRoomComponent::InitRoom(const TArray<AActor*>& InMonsters)
 {
 	bInitialized = true;
 	bRoomStartRequested = false;
 	bStartTriggerActivated = false;
-	bLockedRooms = bInLockedRooms;
 	RoomState = EWHRoomStateType::Unvisited;
 	CompletionResult = EWHRoomCompletionResultType::None;
 	SelectedSpawnerNumber = 0;
@@ -211,7 +215,7 @@ void UWHRoomComponent::StartRoom()
 		return;
 	}
 
-	if (!bLockedRooms || !ClearRule)
+	if (!ClearRule)
 	{
 		ClearRoom();
 		return;
@@ -503,14 +507,6 @@ void UWHRoomComponent::OnRoomBeginOverlap(UPrimitiveComponent* OverlappedCompone
 	{
 		return; // 몬스터 등
 	}
-	// 문/포탈 층은 순간이동 시점에 방 진행 코드가 전환한다. 뚫린 통로만 입장 겹침으로 전환한다.
-	if (bInitialized && !bLockedRooms)
-	{
-		if (AWHPlayerController* PC = Cast<AWHPlayerController>(Pawn->GetController()))
-		{
-			PC->SetActiveTorchRoom(GetOwner());
-		}
-	}
 
 	bool bAlreadyVisited = false;
 	VisitedPlayers.Add(Player, &bAlreadyVisited);
@@ -524,12 +520,6 @@ void UWHRoomComponent::OnRoomBeginOverlap(UPrimitiveComponent* OverlappedCompone
 	Message.Player = Player;
 	Message.bFirstVisitByPlayer = !bAlreadyVisited;
 	WHMessageTags::Broadcast(this, WHMessageTags::Room_Entered, Message);
-
-	// 뚫린 통로 층: 문이 없으니 누가 처음 들어오면 방 시작(= 곧바로 클리어)
-	if (bInitialized && !bLockedRooms)
-	{
-		StartRoom();
-	}
 }
 
 

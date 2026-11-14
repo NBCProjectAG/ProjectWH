@@ -53,6 +53,9 @@ namespace WHMessageTags
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Room_Started);
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Room_Cleared);
 
+	// Map (각 머신 로컬: 서버는 값을 바꿀 때, 클라는 OnRep에서)
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Map_Updated);
+
 	// Record
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Stat_Report);				// 서버 전용
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Record_ResultReady);		// 클라 로컬

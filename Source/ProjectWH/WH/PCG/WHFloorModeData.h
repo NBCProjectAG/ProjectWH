@@ -9,16 +9,6 @@ class ADungeonRoomBase;
 class UDungeonRoomSet;
 class UDungeonContentSet;
 
-/** 방을 지나가는 방식 */
-UENUM(BlueprintType)
-enum class EWHRoomProgressionType : uint8
-{
-	// 문: 방을 클리어하기 전엔 닫힘. 안 간 방은 문 앞 카운트다운 → 전원 순간이동 (결투/섬멸)
-	LockedRooms,
-	// 뚫린 통로: 잠금 없음, 방에 처음 들어가면 클리어 (생존)
-	OpenPassages
-};
-
 /**
  * 층 모드(결투/생존/섬멸 ...) 하나. 장별 후보 목록에 등록한다.
  * 에셋: /Game/WH/PCG/Modes/DA_WHFloorMode_*  (PCG_DUNGEON_INTEGRATION_v2.md §3)
@@ -40,19 +30,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonRoomBase> BonfireRoomClass;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mode")
-	EWHRoomProgressionType Progression = EWHRoomProgressionType::LockedRooms;
-
-	/** 화톳불 방 입구 카운트다운은 층의 모든 방을 클리어해야 시작된다 (섬멸) */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mode", meta = (EditCondition = "Progression == EWHRoomProgressionType::LockedRooms"))
-	bool bRequireAllRoomsClearedForBonfire = false;
-
 	/** 중간 방 부품 목록 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TObjectPtr<UDungeonRoomSet> RoomSet;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms", meta = (ClampMin = "0"))
-	int32 RoomCount = 10;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph", meta=(ClampMin="0"))
 	int32 IntermediateRoomCount = 5;
@@ -64,6 +44,10 @@ public:
 	float BranchChance = 0.5f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph")
 	TArray<FDungeonPortalStyle> PortalStyles;
+
+	/** 지도에서 들어가기 전까지 물음표로 가릴 중간 방 수 (층마다 무작위) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph", meta=(ClampMin="0"))
+	int32 UnknownRoomCount = 2;
 
 	/** 화톳불 방 바로 앞에 순서대로 붙는 방 (결투 = 보스 방) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")

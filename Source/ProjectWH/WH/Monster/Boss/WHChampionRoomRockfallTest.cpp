@@ -33,7 +33,7 @@ bool FWHChampionRoomRockfallTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("한 회차 7개 설정"),FindFProperty<FIntProperty>(Spawner->GetClass(),TEXT("RocksPerBatch"))->GetPropertyValue_InContainer(Spawner),7);
     TestEqual(TEXT("동시 최대 12개 설정"),FindFProperty<FIntProperty>(Spawner->GetClass(),TEXT("MaxTotalRocks"))->GetPropertyValue_InContainer(Spawner),12);
     TestTrue(TEXT("기존 낙석 위 착지 허용"),FindFProperty<FBoolProperty>(Spawner->GetClass(),TEXT("bAllowLandingOnExistingRocks"))->GetPropertyValue_InContainer(Spawner));
-    Room->InitRoom(true,{}); Room->ConfigureManualClearRule();
+    Room->InitRoom({}); Room->ConfigureManualClearRule();
     // 전투 AI를 돌리지 않고 실제 방과 바닥, 생성 영역, 낙석 BP를 그대로 검증한다.
     auto* Boss=World->SpawnActor<AActor>(Spawn);
     auto* Combat=NewObject<UWHChampionCombatComponent>(Boss);

@@ -108,10 +108,6 @@ void AWHRoomTestGenerator::HandleTestRoomGenerated(bool bSuccess)
     if (bEnableRoomConnections)
     {
         TestFloorMode = NewObject<UWHFloorModeData>(this);
-        TestFloorMode->Progression =
-            EWHRoomProgressionType::LockedRooms;
-
-        TestFloorMode->bRequireAllRoomsClearedForBonfire = false;
 
         TestDungeonConfig = NewObject<UWHDungeonConfigData>(this);
         TestDungeonConfig->RoomAdvanceCountdownSeconds = 3.f;
@@ -129,7 +125,6 @@ void AWHRoomTestGenerator::HandleTestRoomGenerated(bool bSuccess)
     {
         // 기존 방 하나 테스트 방식.
         Room->InitRoom(
-            true,
             GetRoomContent(
                 RoomActor,
                 EDungeonContentCategoryType::Monster));

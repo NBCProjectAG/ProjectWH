@@ -71,6 +71,9 @@ public:
 
 	FWHOnAugmentSelectVisibilityChanged OnVisibilityChanged;
 
+	/** 창을 닫는다 (내 화면만, 선택은 보내지 않는다). UI 매니저가 런 결과 직전에도 부른다 */
+	void Close();
+
 	/** 티어 노드: 1/2/3 = 일반/고급/희귀. 조합: 두 줄 티어 합 3 = 희귀, 4 이상 = 영웅. 조합의 강화판 = 영웅 (선택 카드와 스킬창 테두리가 같이 쓴다) */
 	static FLinearColor GetNodeRarityColor(const FWHAugmentNodeRow& Row);
 
@@ -113,7 +116,6 @@ private:
 	void HandleElementPrompt(FGameplayTag Channel, const FWHAugmentOfferMessageStruct& Message);
 	bool IsForLocalPawn(const FWHAugmentOfferMessageStruct& Message) const;
 	void Open(bool bInElementMode, float InEndTimeSeconds);
-	void Close();
 	void UpdateRemainingSeconds();
 
 	UWHAugmentCardViewModel* GetCard(int32 Index) const;

@@ -32,9 +32,6 @@ struct PROJECTWH_API FWHFloorModeEntry
 	TSubclassOf<ADungeonDoor> DoorClass;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
-	TSubclassOf<AActor> PassageClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
 	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
 };
 
@@ -56,9 +53,6 @@ struct PROJECTWH_API FWHChapterConfig
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
 	TSubclassOf<ADungeonDoor> DoorClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
-	TSubclassOf<AActor> PassageClass;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
 	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
@@ -106,13 +100,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonRoomBase> BonfireRoomClass;
 
-	/** LockedRooms 모드의 방 연결부 */
+	/** 방 연결부 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonDoor> DoorClass;
-
-	/** OpenPassages 모드의 방 연결부 (비우면 그냥 뚫린 구멍) */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
-	TSubclassOf<AActor> PassageClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonClosingWall> ClosingWallClass;

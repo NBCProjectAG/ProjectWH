@@ -10,11 +10,10 @@
 class APlayerState;
 class UWHRunSaveGame;
 struct FWHRoomMessageStruct;
-struct FWHRoomEnteredMessageStruct;
 
 /**
  * UWHRunRecordComponent — 서버에서 한 판 기록을 모은다 (AWHGameState에 붙음, RECORDS.md §4).
- *  - 다른 담당 액터가 보내는 Message.Stat.Report, 방 클리어/입장(돌파한 방)을 받아 PlayerState 통계에 넣는다.
+ *  - 다른 담당 액터가 보내는 Message.Stat.Report, 방 클리어(돌파한 방)를 받아 PlayerState 통계에 넣는다.
  *  - 층마다 미니맵을 찍어 두고, 판이 끝나면(RunResult) 결과 패킷을 각 클라에 보낸다.
  * 캐릭터/아이템/상인 등 코어 코드는 PlayerState::AddStat을 직접 부른다.
  */
@@ -51,18 +50,11 @@ protected:
 private:
 	void HandleStatReport(FGameplayTag Channel, const FWHStatReportMessageStruct& Message);
 	void HandleRoomCleared(FGameplayTag Channel, const FWHRoomMessageStruct& Message);
-	void HandleRoomEntered(FGameplayTag Channel, const FWHRoomEnteredMessageStruct& Message);
 
-	bool IsOpenPassageFloor() const;
 	void UpdatePlaySeconds() const;
 
 	FGameplayMessageListenerHandle StatReportHandle;
 	FGameplayMessageListenerHandle RoomClearedHandle;
-	FGameplayMessageListenerHandle RoomEnteredHandle;
-
-	/** 뚫린 통로 층: 플레이어별 지금 있는 방 / 이미 돌파로 센 방 (층이 바뀌면 비운다) */
-	TMap<TWeakObjectPtr<APlayerState>, TWeakObjectPtr<AActor>> CurrentRooms;
-	TMap<TWeakObjectPtr<APlayerState>, TSet<TWeakObjectPtr<AActor>>> CountedRooms;
 
 	TArray<FWHFloorMapStruct> FloorMaps;
 

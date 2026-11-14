@@ -5,15 +5,14 @@
 
 class ADungeonRoomBase;
 
-/** One entry in a UDungeonRoomSet: a room type and how often it should be picked relative to the others. */
+/**
+ * One entry in a UDungeonRoomSet: a room and how often it should be picked relative to the others.
+ * The room's type comes from the room itself (IDungeonRoomTypeProvider), not from the set.
+ */
 USTRUCT(BlueprintType)
 struct FDungeonRoomPoolEntryStruct
 {
 	GENERATED_BODY()
-
-	/** Portal appearance shown when this room is selected as a destination. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon")
-	FName RoomType = TEXT("Normal");
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
 	TSubclassOf<ADungeonRoomBase> RoomClass;

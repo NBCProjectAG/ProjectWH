@@ -6,10 +6,15 @@
 #include "WHUIManagerSubsystem.generated.h"
 
 class IInputProcessor;
+class SWidget;
 class UUserWidget;
 class UWHAugmentSelectViewModel;
+class UWHCharacterSelectViewModel;
 class UWHScreenViewModelBase;
+class UWHSettingsViewModel;
 class UWHViewModelBase;
+struct FWHConfirmPromptArgs;
+struct FWHFrontendPhaseChangedStruct;
 struct FWHLoadingMessageStruct;
 
 /** 화면 레이어. 레이어가 Z 순서와 입력 모드를 정한다. */
@@ -25,8 +30,9 @@ enum class EWHUILayerType : uint8
 UENUM()
 enum class EWHUIBaseScreenType : uint8
 {
-	InGame,	// HUD + 월드 표시 (Tutorial, Hub, 런)
-	Lobby	// 대기실 (L_Lobby)
+	InGame,		// HUD + 월드 표시 (Tutorial, Hub, 런)
+	Lobby,		// 대기실 (L_Lobby)
+	Frontend	// 프론트엔드 단계별 화면 (L_MainMenu: MainMenu 단계 → 메인 화면)
 };
 
 USTRUCT()
@@ -45,6 +51,9 @@ struct FWHUIStackEntryStruct
 	/** 뷰모델이 여닫는 화면이면 그 뷰모델 (ESC로 닫을 때 씀) */
 	UPROPERTY()
 	TObjectPtr<UWHScreenViewModelBase> ScreenViewModel;
+
+	/** 위에 다른 창이 덮일 때 이 창에서 포커스를 갖고 있던 위젯. 다시 맨 위가 되면 여기로 돌려준다 */
+	TWeakPtr<SWidget> LastFocusedWidget;
 };
 
 /** 뷰모델의 bVisible로 여닫는 화면 하나 */
@@ -72,7 +81,7 @@ struct FWHUIScreenStruct
  *   하나가 닫히면 남은 맨 위 위젯 기준으로 되돌리고, 다 닫히면 게임 입력으로 돌아간다.
  * - 레벨의 기본 화면(HUD 또는 대기실)은 로딩화면이 내려간 뒤에 만들고, 로딩이 시작되면 전부 치운다.
  * - 뷰모델을 만들어 MVVM 전역 컬렉션에 이름으로 등록한다. WBP는 그 이름으로 찾는다.
- *   (PlayerStatus, SkillBar, Party, RunInfo, Boss, Interaction, AugmentSelect, Toast, RunResult, PartyBoard, Lobby)
+ *   (PlayerStatus, SkillBar, Party, RunInfo, Boss, Interaction, AugmentSelect, Toast, RunResult, PartyBoard, Lobby, MainMenu, Settings)
  * - 화면 뷰모델(UWHScreenViewModelBase)의 bVisible이 바뀌면 그 화면 위젯을 Push/Pop 한다.
  * - ESC: 맨 위 화면이 포커스를 갖고 있고 ESC로 닫을 수 있으면 그 뷰모델의 Close를 부른다.
  */
@@ -91,6 +100,9 @@ public:
 	/** ESC. 맨 위 화면을 닫았으면 true (입력을 먹는다) */
 	bool HandleBackKey();
 
+	/** 설정 화면이 키 입력을 기다리는 중이면 그 키를 넘긴다. 먹었으면 true */
+	bool HandleCapturedKey(const FKey& Key);
+
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	UUserWidget* PushWidget(EWHUILayerType Layer, TSubclassOf<UUserWidget> WidgetClass, bool bBlockGameInput = false);
 
@@ -106,6 +118,9 @@ public:
 	/** 솔로 등반 확인창 (이어 하기/포기 또는 등반/취소). 솔로 출시용으로 파티 보드 대신 뜬다 (UWHUISettings::bSoloOnly) */
 	void ShowRunStartPrompt();
 
+	/** 공용 확인창 (Modal). 버튼을 누르면 스스로 닫고 콜백을 부른다 */
+	void ShowConfirmPrompt(FWHConfirmPromptArgs&& Args);
+
 	/** HUD 포함 매니저가 띄운 위젯을 모두 닫고 게임 입력으로 되돌린다 */
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	void ClearAll();
@@ -115,15 +130,22 @@ private:
 	void HandleLoadingScreenHidden();
 
 	void HandleLoadingStarted(FGameplayTag Channel, const FWHLoadingMessageStruct& Message);
+	void HandleFrontendPhaseChanged(FGameplayTag Channel, const FWHFrontendPhaseChangedStruct& Message);
 
 	UFUNCTION()
 	void HandleFloorLoadingOutroFinished();
 	void HandleAugmentSelectVisibilityChanged(bool bVisible);
 	void HandleScreenVisibilityChanged(bool bVisible, UWHScreenViewModelBase* ViewModel);
+
+	/** 쌓인 Menu·Modal 창을 위에서부터 모두 닫는다 (HUD 등 Game 레이어는 그대로). 런 결과 화면 직전 */
+	void CloseAllWindows();
 	void ApplyInputMode();
 
 	void ShowInGameScreen(APlayerController* PC);
 	void ShowLobbyScreen(APlayerController* PC);
+
+	/** 프론트엔드 단계에 맞는 화면 (MainMenu → 메인 화면, CharacterSelect → 직업 선택. 그 외 단계 화면은 아직 없음) */
+	void ShowFrontendScreen();
 
 	void CreateViewModels();
 	void AddScreen(UWHScreenViewModelBase* ViewModel, const TSoftClassPtr<UUserWidget>& WidgetClass, EWHUILayerType Layer);
@@ -155,6 +177,19 @@ private:
 	TArray<FWHUIStackEntryStruct> WidgetStack;
 
 	FGameplayMessageListenerHandle LoadingStartedListener;
+	FGameplayMessageListenerHandle FrontendPhaseListener;
+
+	/** 메인 화면 (프론트엔드 기본 화면, 스택에 Modal로 들어간다) */
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> MainMenuWidget;
+
+	/** 설정 화면 (키 입력 대기를 입력 전처리기가 넘긴다) */
+	UPROPERTY(Transient)
+	TObjectPtr<UWHSettingsViewModel> SettingsViewModel;
+
+	/** 직업 선택 화면 (프론트엔드 단계가 CharacterSelect일 때 연다) */
+	UPROPERTY(Transient)
+	TObjectPtr<UWHCharacterSelectViewModel> CharacterSelectViewModel;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UWHViewModelBase>> ViewModels;

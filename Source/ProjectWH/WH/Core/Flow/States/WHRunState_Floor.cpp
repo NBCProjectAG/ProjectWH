@@ -306,7 +306,6 @@ void UWHRunState_Floor::FinishFloorTransition()
 
 	Progression = NewObject<UWHRoomProgression>(this);
 	Progression->OnAdvanceCountdownChanged.AddUObject(this, &UWHRunState_Floor::RefreshPayload);
-	Progression->OnAllRoomsCleared.AddUObject(this, &UWHRunState_Floor::HandleAllRoomsCleared);
 	Progression->Start(Gen, GS->GetCurrentFloorMode(), Config);
 
 	// 이어 하기(화톳불 체크포인트): 시작 방 대신 화톳불 방에서. 방이 시작되면 바로 Bonfire로 넘어가 이 상태는 끝난다
@@ -555,15 +554,6 @@ void UWHRunState_Floor::PlayCutsceneForAll(EWHBonfireCutsceneType Type, const TS
 		{
 			PC->Client_PlayCutscene(Type, Sequence, Origin);
 		}
-	}
-}
-
-void UWHRunState_Floor::HandleAllRoomsCleared()
-{
-	const UWHFloorModeData* Mode = GetGameState() ? GetGameState()->GetCurrentFloorMode() : nullptr;
-	if (Mode && Mode->bRequireAllRoomsClearedForBonfire)
-	{
-		MarkCleared();
 	}
 }
 
