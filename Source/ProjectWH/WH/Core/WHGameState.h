@@ -7,6 +7,7 @@
 
 class UWHRunStateManagerComponent;
 class UWHRunRecordComponent;
+class UWHFloorMapComponent;
 class UWHFloorModeData;
 class UWHRunSaveGame;
 
@@ -25,6 +26,9 @@ public:
 
 	/** 서버: 한 판 기록 수집 (통계/미니맵/결과 패킷) */
 	UWHRunRecordComponent* GetRunRecordComponent() const { return RunRecordComponent; }
+
+	/** 이번 층 지도 (그래프·진행 상태, 복제) */
+	UWHFloorMapComponent* GetFloorMapComponent() const { return FloorMapComponent; }
 
 	/** 지금 층 (1부터). 런 시작 전엔 0. 레벨 담당은 Floor 페이즈 진입 시 이 값과 모드로 층을 구성한다. */
 	UFUNCTION(BlueprintPure, Category = "RunPhase|Floor")
@@ -76,6 +80,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RunPhase")
 	TObjectPtr<UWHRunRecordComponent> RunRecordComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "RunPhase")
+	TObjectPtr<UWHFloorMapComponent> FloorMapComponent;
 
 private:
 	UPROPERTY(Replicated)

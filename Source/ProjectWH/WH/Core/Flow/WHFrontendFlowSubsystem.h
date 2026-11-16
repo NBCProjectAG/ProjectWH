@@ -33,9 +33,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Frontend")
 	void StartGameFlow();
 
-	// CharacterSelect 확정 시 호출. 인트로를 본 적 없으면 TutorialVideo로, 봤으면 조작연습/Hub 판단으로 넘어감.
+	// CharacterSelect 확정 시 호출. 인트로를 본 적 없고 인트로 영상이 지정돼 있으면 TutorialVideo로, 아니면 조작연습/Hub 판단으로 넘어감.
 	UFUNCTION(BlueprintCallable, Category = "Frontend")
 	void ConfirmCharacterSelect();
+
+	// 직업 선택 화면에서 ESC(뒤로). 레벨 이동 없이 MainMenu 단계로 돌아감.
+	UFUNCTION(BlueprintCallable, Category = "Frontend")
+	void CancelCharacterSelect();
 
 	// 튜토리얼 영상 위젯의 재생 종료/스킵 시 호출. 조작연습을 완료한 적 없으면 그 레벨로, 있으면 Hub로 이동.
 	UFUNCTION(BlueprintCallable, Category = "Frontend")
@@ -53,9 +57,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Frontend")
 	void ReturnToMainMenu();
 
-	// 캐릭터 선택 화면에서 호출. UWHLocalPlayer가 이후 모든 접속에 ?Hero=로 붙인다.
+	// 캐릭터 선택 화면에서 호출. UWHLocalPlayer가 이후 모든 접속에 ?Hero=로 붙인다. 출시 안 된 직업이면 거부(false).
 	UFUNCTION(BlueprintCallable, Category = "Frontend")
-	void SetSelectedHero(FPrimaryAssetId HeroId) { SelectedHeroId = HeroId; }
+	bool SetSelectedHero(FPrimaryAssetId HeroId);
 
 	// 고른 영웅. 아직 안 골랐으면 기본 영웅 (WH Hero 설정).
 	UFUNCTION(BlueprintPure, Category = "Frontend")

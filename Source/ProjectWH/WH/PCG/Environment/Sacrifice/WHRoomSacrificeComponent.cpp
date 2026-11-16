@@ -241,7 +241,7 @@ void UWHRoomSacrificeComponent::BeginPlay()
 	for (AActor* Actor : Room->GetRoomMonsters()) RegisterParticipant(Actor);
 	if (bInitializeStandalonePreview && GetNetMode()==NM_Standalone)
 	{
-		Room->InitRoom(true,{});Room->StartRoom();
+		Room->InitRoom({});Room->StartRoom();
 	}
 	GetOwner()->ForceNetUpdate();
 }

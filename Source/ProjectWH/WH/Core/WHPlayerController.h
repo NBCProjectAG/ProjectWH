@@ -10,7 +10,6 @@
 class ALevelSequenceActor;
 class ULevelSequencePlayer;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnMapVisibilityChangedDelegate, bool, bVisible);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnBonfireCutsceneDelegate, EWHBonfireCutsceneType, Type);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnQuickSlotMenuRequestedDelegate);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnQuickSlotItemUsedDelegate);
@@ -24,10 +23,6 @@ class PROJECTWH_API AWHPlayerController : public APlayerController
 public:
 	AWHPlayerController();
 
-	/** Requests opening/closing the full map UI (Sudden Attack style Tab hold) */
-	UFUNCTION(BlueprintCallable, Category = "WH|Input")
-	virtual void RequestSetMapVisibility(bool bVisible);
-
 	/** Requests using the registered quickslot item (Q tap) */
 	UFUNCTION(BlueprintCallable, Category = "WH|Input")
 	virtual void RequestUseQuickSlot();
@@ -39,9 +34,6 @@ public:
 	/** Requests selecting the next registered quickslot (E) */
 	UFUNCTION(BlueprintCallable, Category = "WH|Input")
 	virtual void RequestNextQuickSlot();
-	UPROPERTY(BlueprintAssignable, Category = "WH|Input")
-	FWHOnMapVisibilityChangedDelegate OnMapVisibilityChanged;
-
 	UPROPERTY(BlueprintAssignable, Category = "WH|Input")
 	FWHOnQuickSlotMenuRequestedDelegate OnQuickSlotMenuRequested;
 
@@ -96,7 +88,7 @@ public:
 
 	/** 층 이동 로딩화면 덮기 / 걷기 (UWHRunState_Floor가 층 생성 시작·완료 때 호출). 이 클라 화면에서만 */
 	UFUNCTION(Client, Reliable)
-	void Client_ShowFloorLoading(int32 Floor);
+	void Client_ShowFloorLoading(int32 Floor, const FText& RegionName, const FText& Lore);
 
 	UFUNCTION(Client, Reliable)
 	void Client_HideFloorLoading();

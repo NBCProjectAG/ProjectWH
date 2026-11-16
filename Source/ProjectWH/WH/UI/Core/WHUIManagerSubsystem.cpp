@@ -6,6 +6,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "GameFramework/PlayerController.h"
 #include "MVVMGameSubsystem.h"
 #include "Types/MVVMViewModelCollection.h"
@@ -26,7 +27,12 @@
 #include "WH/UI/ViewModels/WHRunResultViewModel.h"
 #include "WH/UI/ViewModels/WHSkillBarViewModel.h"
 #include "WH/UI/ViewModels/WHToastViewModel.h"
+#include "WH/UI/ViewModels/WHCharacterSelectViewModel.h"
+#include "WH/UI/ViewModels/WHMainMenuViewModel.h"
+#include "WH/UI/ViewModels/WHSettingsViewModel.h"
+#include "WH/UI/Widgets/WHConfirmPromptWidget.h"
 #include "WH/UI/Widgets/WHRunStartPromptWidget.h"
+#include "WH/Core/Flow/WHFrontendFlowSubsystem.h"
 
 namespace
 {
@@ -40,7 +46,10 @@ namespace
 		}
 	}
 
-	/** ESC를 게임·위젯보다 먼저 받아 매니저에 넘긴다 (닫을 화면이 없으면 그대로 흘려보냄) */
+	/**
+	 * ESC를 게임·위젯보다 먼저 받아 매니저에 넘긴다 (닫을 화면이 없으면 그대로 흘려보냄).
+	 * 설정 화면이 키 입력을 기다리는 중이면 키·마우스 버튼을 먼저 그쪽에 넘긴다.
+	 */
 	class FWHUIBackInputProcessor final : public IInputProcessor
 	{
 	public:
@@ -50,12 +59,22 @@ namespace
 
 		virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
 		{
-			if (InKeyEvent.GetKey() != EKeys::Escape || InKeyEvent.IsRepeat())
+			UWHUIManagerSubsystem* ManagerPtr = Manager.Get();
+			if (!ManagerPtr || InKeyEvent.IsRepeat())
 			{
 				return false;
 			}
+			if (ManagerPtr->HandleCapturedKey(InKeyEvent.GetKey()))
+			{
+				return true;
+			}
+			return InKeyEvent.GetKey() == EKeys::Escape && ManagerPtr->HandleBackKey();
+		}
+
+		virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+		{
 			UWHUIManagerSubsystem* ManagerPtr = Manager.Get();
-			return ManagerPtr && ManagerPtr->HandleBackKey();
+			return ManagerPtr && ManagerPtr->HandleCapturedKey(MouseEvent.GetEffectingButton());
 		}
 
 		virtual const TCHAR* GetDebugName() const override { return TEXT("WHUIBack"); }
@@ -74,6 +93,8 @@ void UWHUIManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		LoadingStartedListener = MessageSubsystem->RegisterListener(
 			WHMessageTags::Loading_Started, this, &ThisClass::HandleLoadingStarted);
+		FrontendPhaseListener = MessageSubsystem->RegisterListener(
+			WHMessageTags::Frontend_PhaseChanged, this, &ThisClass::HandleFrontendPhaseChanged);
 	}
 
 	CreateViewModels();
@@ -105,6 +126,7 @@ void UWHUIManagerSubsystem::Deinitialize()
 	BackInputProcessor.Reset();
 
 	LoadingStartedListener.Unregister();
+	FrontendPhaseListener.Unregister();
 	UnbindViewModels();
 
 	if (UMVVMGameSubsystem* MVVMSubsystem = GetLocalPlayer()->GetGameInstance()->GetSubsystem<UMVVMGameSubsystem>())
@@ -148,6 +170,9 @@ void UWHUIManagerSubsystem::HandleLoadingScreenHidden()
 	case EWHUIBaseScreenType::Lobby:
 		ShowLobbyScreen(PC);
 		break;
+	case EWHUIBaseScreenType::Frontend:
+		ShowFrontendScreen();
+		break;
 	default:
 		ShowInGameScreen(PC);
 		break;
@@ -162,6 +187,78 @@ void UWHUIManagerSubsystem::ShowLobbyScreen(APlayerController* PC)
 		return;
 	}
 	LobbyWidget = PushWidget(EWHUILayerType::Modal, GetDefault<UWHUISettings>()->LobbyRoomWidgetClass.LoadSynchronous());
+}
+
+void UWHUIManagerSubsystem::ShowFrontendScreen()
+{
+	const UWHFrontendFlowSubsystem* Flow = GetLocalPlayer()->GetGameInstance()->GetSubsystem<UWHFrontendFlowSubsystem>();
+	const EWHFrontendPhaseType Phase = Flow ? Flow->GetCurrentPhase() : EWHFrontendPhaseType::None;
+	APlayerController* PC = GetPlayerController();
+
+	if (Phase != EWHFrontendPhaseType::CharacterSelect)
+	{
+		CharacterSelectViewModel->Hide();
+	}
+
+	if (Phase == EWHFrontendPhaseType::MainMenu)
+	{
+		// 같은 컨트롤러로 이미 떠 있으면 그대로 둔다
+		if (MainMenuWidget && MainMenuWidget->GetOwningPlayer() == PC && MainMenuWidget->IsInViewport())
+		{
+			return;
+		}
+		MainMenuWidget = PushWidget(EWHUILayerType::Modal, GetDefault<UWHUISettings>()->MainMenuWidgetClass.LoadSynchronous());
+		if (!MainMenuWidget)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[WHUIManager] MainMenuWidgetClass is not set in Project Settings > WH UI"));
+		}
+		return;
+	}
+
+	if (MainMenuWidget)
+	{
+		PopWidget(MainMenuWidget);
+	}
+	if (Phase == EWHFrontendPhaseType::CharacterSelect)
+	{
+		CharacterSelectViewModel->Open();
+		return;
+	}
+	// 나머지 단계(튜토리얼 영상 등)의 화면은 아직 없다
+	UE_LOG(LogTemp, Log, TEXT("[WHUIManager] Frontend phase %s has no screen yet"), *UEnum::GetValueAsString(Phase));
+}
+
+void UWHUIManagerSubsystem::HandleFrontendPhaseChanged(FGameplayTag Channel, const FWHFrontendPhaseChangedStruct& Message)
+{
+	UE_LOG(LogTemp, Log, TEXT("[WHUIManager] Frontend.PhaseChanged %s -> %s"),
+		*UEnum::GetValueAsString(Message.PreviousPhase), *UEnum::GetValueAsString(Message.NewPhase));
+	// 프론트엔드 기본 화면이 떠 있는 레벨(L_MainMenu)에서만 화면을 갈아 끼운다. 레벨 이동이 따르는 단계는 로딩이 화면을 치운다
+	if (BaseScreen == EWHUIBaseScreenType::Frontend && bViewModelsBound)
+	{
+		ShowFrontendScreen();
+	}
+}
+
+void UWHUIManagerSubsystem::ShowConfirmPrompt(FWHConfirmPromptArgs&& Args)
+{
+	if (UWHConfirmPromptWidget* Prompt = Cast<UWHConfirmPromptWidget>(PushWidget(EWHUILayerType::Modal, UWHConfirmPromptWidget::StaticClass())))
+	{
+		Prompt->Setup(MoveTemp(Args));
+	}
+}
+
+bool UWHUIManagerSubsystem::HandleCapturedKey(const FKey& Key)
+{
+	if (!SettingsViewModel || !SettingsViewModel->IsWaitingForKey())
+	{
+		return false;
+	}
+	// 설정 화면이 맨 위일 때만 (확인창이 덮고 있으면 그쪽 입력)
+	if (WidgetStack.IsEmpty() || WidgetStack.Last().ScreenViewModel.Get() != SettingsViewModel.Get())
+	{
+		return false;
+	}
+	return SettingsViewModel->HandleCapturedKey(Key);
 }
 
 void UWHUIManagerSubsystem::ShowInGameScreen(APlayerController* PC)
@@ -218,6 +315,15 @@ UUserWidget* UWHUIManagerSubsystem::PushWidget(EWHUILayerType Layer, TSubclassOf
 		return nullptr;
 	}
 
+	// 덮이는 창의 포커스를 기억해 둔다 (새 창이 만들어지며 포커스를 가져가기 전에)
+	if (Layer != EWHUILayerType::Game && !WidgetStack.IsEmpty())
+	{
+		if (const TSharedPtr<FSlateUser> SlateUser = GetLocalPlayer()->GetSlateUser())
+		{
+			WidgetStack.Last().LastFocusedWidget = SlateUser->GetFocusedWidget();
+		}
+	}
+
 	Widget->AddToPlayerScreen(GetLayerZOrder(Layer));
 
 	// Game 레이어는 입력 모드를 바꾸지 않으니 쌓지 않는다
@@ -246,6 +352,10 @@ void UWHUIManagerSubsystem::PopWidget(UUserWidget* Widget)
 	{
 		LobbyWidget = nullptr;
 	}
+	if (Widget == MainMenuWidget)
+	{
+		MainMenuWidget = nullptr;
+	}
 
 	if (WidgetStack.RemoveAll([Widget](const FWHUIStackEntryStruct& Entry) { return Entry.Widget == Widget; }) > 0)
 	{
@@ -253,7 +363,7 @@ void UWHUIManagerSubsystem::PopWidget(UUserWidget* Widget)
 	}
 }
 
-void UWHUIManagerSubsystem::ShowFloorLoading(int32 Floor)
+void UWHUIManagerSubsystem::ShowFloorLoading(int32 Floor, const FText& RegionName, const FText& Lore)
 {
 	// 맵 이동 직후의 층(1층, 이어 하기)은 레벨 로딩화면이 층 준비까지 덮는다 (AWHGameMode::ReleaseLoadingScreens)
 	const UWHLoadingSubsystem* LoadingSubsystem = GetLocalPlayer()->GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>();
@@ -298,10 +408,9 @@ void UWHUIManagerSubsystem::ShowFloorLoading(int32 Floor)
 		PC->SetShowMouseCursor(false);
 	}
 
-	const FWHStageSettingsStruct* Stage = Settings->FindStage(Floor);
-	UE_LOG(LogTemp, Log, TEXT("[WHUIManager] ShowFloorLoading(%d): %d stages configured, stage '%s'"), Floor, Settings->Stages.Num(), Stage ? *Stage->Name.ToString() : TEXT("(none)"));
+	UE_LOG(LogTemp, Log, TEXT("[WHUIManager] ShowFloorLoading(%d): region '%s'"), Floor, *RegionName.ToString());
 	FloorLoadingWidget->OnOutroFinished.AddDynamic(this, &ThisClass::HandleFloorLoadingOutroFinished);
-	FloorLoadingWidget->PlayIntro(Floor, Stage ? Stage->Name : FText::GetEmpty(), Stage ? Stage->Lore : FText::GetEmpty());
+	FloorLoadingWidget->PlayIntro(Floor, RegionName, Lore);
 }
 
 void UWHUIManagerSubsystem::ShowRunStartPrompt()
@@ -342,6 +451,7 @@ void UWHUIManagerSubsystem::ClearAll()
 	AugmentSelectWidget = nullptr;
 	FloorLoadingWidget = nullptr;
 	LobbyWidget = nullptr;
+	MainMenuWidget = nullptr;
 	for (FWHUIScreenStruct& Screen : Screens)
 	{
 		Screen.Widget = nullptr;
@@ -394,6 +504,11 @@ void UWHUIManagerSubsystem::HandleScreenVisibilityChanged(bool bVisible, UWHScre
 
 	if (bVisible && !Screen->Widget)
 	{
+		// 런이 끝났으니 열려 있던 지도·설정·증강 선택 등은 닫고 결과만 띄운다 (결과를 닫았을 때 끝난 런의 창이 되살아나지 않게)
+		if (ViewModel->IsA<UWHRunResultViewModel>())
+		{
+			CloseAllWindows();
+		}
 		Screen->Widget = PushWidget(Screen->Layer, Screen->WidgetClass.LoadSynchronous());
 		if (Screen->Widget && WidgetStack.Num() > 0 && WidgetStack.Last().Widget == Screen->Widget)
 		{
@@ -405,6 +520,31 @@ void UWHUIManagerSubsystem::HandleScreenVisibilityChanged(bool bVisible, UWHScre
 		UUserWidget* Widget = Screen->Widget;
 		Screen->Widget = nullptr;
 		PopWidget(Widget);
+	}
+}
+
+void UWHUIManagerSubsystem::CloseAllWindows()
+{
+	// 뷰모델이 여닫는 창은 뷰모델로 닫아야 다음에 다시 열린다 (닫히면서 스택에서 빠진다)
+	for (int32 Index = WidgetStack.Num() - 1; Index >= 0; --Index)
+	{
+		if (!WidgetStack.IsValidIndex(Index))
+		{
+			continue;
+		}
+		const FWHUIStackEntryStruct Entry = WidgetStack[Index];
+		if (Entry.ScreenViewModel)
+		{
+			Entry.ScreenViewModel->ForceClose();
+		}
+		else if (Entry.Widget && Entry.Widget == AugmentSelectWidget)
+		{
+			AugmentSelectViewModel->Close();
+		}
+		else
+		{
+			PopWidget(Entry.Widget);
+		}
 	}
 }
 
@@ -457,6 +597,11 @@ void UWHUIManagerSubsystem::CreateViewModels()
 	const UWHUISettings* Settings = GetDefault<UWHUISettings>();
 	AddScreen(Cast<UWHScreenViewModelBase>(Add(UWHRunResultViewModel::StaticClass(), TEXT("RunResult"))), Settings->RunResultWidgetClass, EWHUILayerType::Modal);
 	AddScreen(Cast<UWHScreenViewModelBase>(Add(UWHPartyBoardViewModel::StaticClass(), TEXT("PartyBoard"))), Settings->PartyBoardWidgetClass, EWHUILayerType::Modal);
+	SettingsViewModel = Cast<UWHSettingsViewModel>(Add(UWHSettingsViewModel::StaticClass(), TEXT("Settings")));
+	AddScreen(SettingsViewModel, Settings->SettingsWidgetClass, EWHUILayerType::Modal);
+	Cast<UWHMainMenuViewModel>(Add(UWHMainMenuViewModel::StaticClass(), TEXT("MainMenu")))->SetSettingsViewModel(SettingsViewModel);
+	CharacterSelectViewModel = Cast<UWHCharacterSelectViewModel>(Add(UWHCharacterSelectViewModel::StaticClass(), TEXT("CharacterSelect")));
+	AddScreen(CharacterSelectViewModel, Settings->CharacterSelectWidgetClass, EWHUILayerType::Modal);
 }
 
 void UWHUIManagerSubsystem::AddScreen(UWHScreenViewModelBase* ViewModel, const TSoftClassPtr<UUserWidget>& WidgetClass, EWHUILayerType Layer)
@@ -531,7 +676,17 @@ void UWHUIManagerSubsystem::ApplyInputMode()
 		return;
 	}
 
-	const FWHUIStackEntryStruct& Top = WidgetStack.Last();
+	FWHUIStackEntryStruct& Top = WidgetStack.Last();
+
+	// 포커스: 덮였다 돌아온 창이면 그때 포커스를 갖던 위젯, 창 안에 이미 포커스가 있으면 그대로(확인창의 확인 버튼 등), 아니면 창 자체
+	TSharedPtr<SWidget> FocusTarget = Top.LastFocusedWidget.Pin();
+	Top.LastFocusedWidget.Reset();
+	if (!FocusTarget.IsValid())
+	{
+		const TSharedPtr<FSlateUser> SlateUser = GetLocalPlayer()->GetSlateUser();
+		FocusTarget = SlateUser && Top.Widget->HasFocusedDescendants() ? SlateUser->GetFocusedWidget() : Top.Widget->TakeWidget();
+	}
+
 	if (Top.Layer == EWHUILayerType::Modal || Top.bBlockGameInput)
 	{
 		if (Top.bBlockGameInput)
@@ -539,13 +694,13 @@ void UWHUIManagerSubsystem::ApplyInputMode()
 			PC->FlushPressedKeys(); // 누르던 이동키가 계속 먹지 않게
 		}
 		FInputModeUIOnly InputMode;
-		InputMode.SetWidgetToFocus(Top.Widget->TakeWidget());
+		InputMode.SetWidgetToFocus(FocusTarget);
 		PC->SetInputMode(InputMode);
 	}
 	else
 	{
 		FInputModeGameAndUI InputMode;
-		InputMode.SetWidgetToFocus(Top.Widget->TakeWidget());
+		InputMode.SetWidgetToFocus(FocusTarget);
 		InputMode.SetHideCursorDuringCapture(false);
 		PC->SetInputMode(InputMode);
 	}

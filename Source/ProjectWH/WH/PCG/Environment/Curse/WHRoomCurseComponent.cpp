@@ -195,7 +195,7 @@ void UWHRoomCurseComponent::BeginPlay()
     ShamanDead.Init(false,Groups.Num());LivingEscorts.Init(0,Groups.Num());
     if (bAutoStartOnPartyEntry && (!Room.IsValid() || !Room->ConfigureManualClearRule()))
     { State=EWHCurseRoomState::ConfigurationError;ConfigurationError=TEXT("Manual room rule unavailable");return; }
-    if (bInitializeStandalonePreview && GetNetMode()==NM_Standalone && Room.IsValid()) Room->InitRoom(true,{});
+    if (bInitializeStandalonePreview && GetNetMode()==NM_Standalone && Room.IsValid()) Room->InitRoom({});
 }
 void UWHRoomCurseComponent::EnsureCurseGranter()
 {

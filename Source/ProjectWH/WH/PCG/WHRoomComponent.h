@@ -4,6 +4,8 @@
 #include "Components/ActorComponent.h"
 #include "GameplayTagContainer.h"
 #include "WHRoomCompletionTypes.h"
+#include "WHRoomTypes.h"
+#include "Rooms/DungeonRoomTypeProvider.h"
 #include "WHRoomComponent.generated.h"
 
 class APlayerState;
@@ -11,16 +13,6 @@ class UPrimitiveComponent;
 class UWHRoomClearRule;
 class UWHRoomComponent;
 class AWHRoomSpawnerChoice;
-
-/** 방 종류. 함정/상인/상자 방도 전부 Normal (상인·상자는 방 안에 스폰되는 액터일 뿐) */
-UENUM(BlueprintType)
-enum class EWHRoomType : uint8
-{
-	Start,		// 층 첫 방 (1층은 원소 선택)
-	Normal,
-	Boss,
-	Bonfire
-};
 
 UENUM(BlueprintType)
 enum class EWHRoomStateType : uint8
@@ -83,10 +75,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FWHOnRoomCompleted, UWHRoomComponen
  * UWHRoomComponent — PCG 방(ADungeonRoomBase) BP에 붙여 방 종류와 클리어 조건을 지정한다.
  * - 플레이어 입장 → GMR Message.Room.Entered (방 입장 = 이전 방을 나간 것이라 "나감" 이벤트는 없다)
  * - 방 진행(UWHRoomProgression)이 층 생성 후 InitRoom → 파티가 들어오면 StartRoom → 클리어 규칙 → ClearRoom
- * - 문 있는 층: 규칙대로. 뚫린 통로 층: 누가 처음 들어오면 바로 클리어.
  */
 UCLASS(ClassGroup = (WH), meta = (BlueprintSpawnableComponent))
-class PROJECTWH_API UWHRoomComponent : public UActorComponent
+class PROJECTWH_API UWHRoomComponent : public UActorComponent, public IDungeonRoomTypeProvider
 {
 	GENERATED_BODY()
 
@@ -96,6 +87,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WH|Room")
 	EWHRoomType GetRoomType() const { return RoomType; }
 
+	/** 생성기에 알려 주는 방 종류 = EWHRoomType 이름 (포탈 스타일의 Destination Type 키) */
+	virtual FName GetDungeonRoomType_Implementation() const override;
+
 	/** 서버 값 */
 	UFUNCTION(BlueprintPure, Category = "WH|Room")
 	EWHRoomStateType GetRoomState() const { return RoomState; }
@@ -104,8 +98,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WH|Room")
 	EWHRoomCompletionResultType GetCompletionResult() const { return CompletionResult; }
 
-	/** 서버: 층 생성 직후 방 진행이 호출. bLockedRooms = 문 있는 층, Monsters = 이 방에 생성된 몬스터 */
-	void InitRoom(bool bInLockedRooms, const TArray<AActor*>& InMonsters);
+	/** 서버: 층 생성 직후 방 진행이 호출. Monsters = 이 방에 생성된 몬스터 */
+	void InitRoom(const TArray<AActor*>& InMonsters);
 
 	/** 서버: 파티가 들어와 방 시작 → Message.Room.Started, 클리어 규칙 시작 (규칙이 없으면 바로 클리어) */
 	void StartRoom();
@@ -227,7 +221,6 @@ private:
 	TSet<TWeakObjectPtr<APlayerState>> VisitedPlayers;
 
 	bool bInitialized = false;
-	bool bLockedRooms = true;
 	EWHRoomStateType RoomState = EWHRoomStateType::Unvisited;
 	EWHRoomCompletionResultType CompletionResult = EWHRoomCompletionResultType::None;
 	TArray<TWeakObjectPtr<AActor>> Monsters;

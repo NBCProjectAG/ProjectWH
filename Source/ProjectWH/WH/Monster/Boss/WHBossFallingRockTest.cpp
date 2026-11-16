@@ -29,7 +29,7 @@ bool FWHBossFallingRockTest::RunTest(const FString& Parameters)
     FActorSpawnParameters Spawn;Spawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     auto* Owner=World->SpawnActor<AActor>(Spawn);
     auto* Room=NewObject<UWHRoomComponent>(Owner);Owner->AddInstanceComponent(Room);Room->RegisterComponent();
-    Room->InitRoom(true,{});Room->ConfigureManualClearRule();Owner->DispatchBeginPlay();Room->StartRoom();
+    Room->InitRoom({});Room->ConfigureManualClearRule();Owner->DispatchBeginPlay();Room->StartRoom();
     auto* Boss=World->SpawnActor<AActor>(Spawn);
     auto* Combat=NewObject<UWHChampionCombatComponent>(Boss);Boss->AddInstanceComponent(Combat);Combat->RegisterComponent();
     auto* Other=World->SpawnActor<AActor>(Spawn);

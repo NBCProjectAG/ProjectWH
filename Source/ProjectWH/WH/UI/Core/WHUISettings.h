@@ -3,14 +3,96 @@
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
 #include "Fonts/SlateFontInfo.h"
+#include "InputCoreTypes.h"
+#include "WH/PCG/WHRoomTypes.h"
 #include "WHUISettings.generated.h"
 
 class UInputAction;
+class UInputMappingContext;
+class UMediaSource;
 class UFont;
 class UMaterialInterface;
+class USoundClass;
+class USoundMix;
 class UTexture2D;
 class UUserWidget;
 class UWHFloorLoadingWidget;
+
+/** 메인 메뉴 한 줄이 하는 일 */
+UENUM()
+enum class EWHMainMenuActionType : uint8
+{
+	StartGame,
+	OpenSettings,
+	OpenCredits,
+	Quit
+};
+
+/** 메인 메뉴 한 줄 (위에서부터 순서대로) */
+USTRUCT()
+struct FWHMainMenuItemSettingsStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Main Menu")
+	FText Label;
+
+	UPROPERTY(EditAnywhere, Category = "Main Menu")
+	EWHMainMenuActionType Action = EWHMainMenuActionType::StartGame;
+
+	/** 끄면 흐리게 보이고 선택·실행이 안 된다 (화면이 아직 없는 메뉴) */
+	UPROPERTY(EditAnywhere, Category = "Main Menu")
+	bool bEnabled = true;
+};
+
+/** 설정 화면 (키 설정 / 사운드 / 화면) */
+USTRUCT()
+struct FWHSettingsScreenSettingsStruct
+{
+	GENERATED_BODY()
+
+	/** 키 설정 목록을 만드는 IMC. 폰이 없는 메인 화면에서도 목록이 나오게 화면을 열 때 입력 사용자 설정에 등록한다 */
+	UPROPERTY(EditAnywhere, Category = "Keys")
+	TSoftObjectPtr<UInputMappingContext> KeyBindingMappingContext;
+
+	/** 키 버튼에 보일 글자. 없는 키는 엔진 표시 이름 */
+	UPROPERTY(EditAnywhere, Category = "Keys")
+	TMap<FKey, FText> KeyDisplayNames;
+
+	/** IMC에 있어도 키 설정 목록에 안 보일 동작 (쓰지 않을 기능) */
+	UPROPERTY(EditAnywhere, Category = "Keys")
+	TArray<TSoftObjectPtr<UInputAction>> HiddenKeyBindingActions;
+
+	UPROPERTY(EditAnywhere, Category = "Mouse", meta = (ClampMin = "0.01"))
+	float LookSensitivityMin = 0.1f;
+
+	UPROPERTY(EditAnywhere, Category = "Mouse", meta = (ClampMin = "0.01"))
+	float LookSensitivityMax = 3.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Mouse", meta = (ClampMin = "0.01"))
+	float LookSensitivityStep = 0.05f;
+
+	/** 사용자 음량을 거는 믹스. 아래 클래스 볼륨을 이 믹스의 클래스 덮어쓰기로 바꾼다 */
+	UPROPERTY(EditAnywhere, Category = "Sound")
+	TSoftObjectPtr<USoundMix> UserVolumeSoundMix;
+
+	/** 전체 음량. 나머지 셋의 부모 클래스 */
+	UPROPERTY(EditAnywhere, Category = "Sound")
+	TSoftObjectPtr<USoundClass> MasterSoundClass;
+
+	UPROPERTY(EditAnywhere, Category = "Sound")
+	TSoftObjectPtr<USoundClass> MusicSoundClass;
+
+	UPROPERTY(EditAnywhere, Category = "Sound")
+	TSoftObjectPtr<USoundClass> SFXSoundClass;
+
+	UPROPERTY(EditAnywhere, Category = "Sound")
+	TSoftObjectPtr<USoundClass> UISoundClass;
+
+	/** 해상도·화면 모드를 바꾼 뒤 확인을 안 누르면 이만큼 지나 이전 설정으로 돌아간다 */
+	UPROPERTY(EditAnywhere, Category = "Screen", meta = (ClampMin = "1.0", Units = "s"))
+	float VideoConfirmSeconds = 10.0f;
+};
 
 /** 적 머리 위 체력바 모양과 표시 조건 */
 USTRUCT()
@@ -193,21 +275,409 @@ struct FWHStatusIconSettingsStruct
 	TSoftObjectPtr<UMaterialInterface> TimerMaterial;
 };
 
-/** 스테이지(장) 하나: 이름과 몇 층 동안 이어지는지. 로딩화면의 스테이지 이름이 여기서 나온다 */
+/** 지도에 보이는 방 종류 하나 (아이콘·툴팁) */
 USTRUCT()
-struct FWHStageSettingsStruct
+struct FWHFloorMapRoomDisplayStruct
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Stage")
+	UPROPERTY(EditAnywhere, Category = "Room")
 	FText Name;
 
-	UPROPERTY(EditAnywhere, Category = "Stage", meta = (ClampMin = "1"))
-	int32 FloorCount = 2;
+	/** 툴팁 설명 */
+	UPROPERTY(EditAnywhere, Category = "Room")
+	FText Description;
 
-	/** 층 이동 로딩화면 하단 문구. 비워 두면 안 보인다 */
-	UPROPERTY(EditAnywhere, Category = "Stage")
-	FText Lore;
+	/** 흰색 아이콘 (상태별 색을 Tint로 입힌다) */
+	UPROPERTY(EditAnywhere, Category = "Room")
+	TSoftObjectPtr<UTexture2D> Icon;
+
+	/** 큰 원 (시작·포탈·보스) */
+	UPROPERTY(EditAnywhere, Category = "Room")
+	bool bLargeNode = false;
+};
+
+/** 지도 노드 상태 하나의 모양 (현재 위치 / 지나온 방 / 갈 수 있는 방 / 아직 못 간 방 / 고르지 않은 방) */
+USTRUCT()
+struct FWHFloorMapNodeStyleStruct
+{
+	GENERATED_BODY()
+
+	/** 범례 글자, 노드 접근성 이름("<방 이름>, <상태>")에도 쓴다 */
+	UPROPERTY(EditAnywhere, Category = "Node")
+	FText Label;
+
+	/** 링 세로 그라데이션: 위 0% / 40% / 70% / 아래 100% */
+	UPROPERTY(EditAnywhere, Category = "Ring")
+	FLinearColor RingTop = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "Ring")
+	FLinearColor RingUpper = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "Ring")
+	FLinearColor RingLower = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "Ring")
+	FLinearColor RingBottom = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "Ring", meta = (ClampMin = "0.0"))
+	float RingWidth = 3.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Icon")
+	FLinearColor IconColor = FLinearColor::White;
+
+	/** 바깥 빛 (알파 = 세기). 알파 0이면 없음 */
+	UPROPERTY(EditAnywhere, Category = "Glow")
+	FLinearColor GlowColor = FLinearColor::Transparent;
+
+	UPROPERTY(EditAnywhere, Category = "Glow", meta = (ClampMin = "0.0"))
+	float GlowBlur = 0.0f;
+
+	/** 0보다 크면 이 주기로 빛이 GlowBlur·GlowColor.A ↔ PulseGlowBlur·PulseGlowAlpha 사이를 오간다 */
+	UPROPERTY(EditAnywhere, Category = "Glow", meta = (ClampMin = "0.0", Units = "s"))
+	float PulseSeconds = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Glow", meta = (ClampMin = "0.0"))
+	float PulseGlowBlur = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Glow", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float PulseGlowAlpha = 0.0f;
+
+	/** 노드 전체 불투명도 */
+	UPROPERTY(EditAnywhere, Category = "Node", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float Opacity = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Node")
+	bool bShadow = true;
+
+	/** 현재 위치 노드 왼쪽 삼각 표시 */
+	UPROPERTY(EditAnywhere, Category = "Node")
+	bool bMarker = false;
+};
+
+/** 지도 선 상태 하나의 모양 (지나온 길 / 갈 수 있는 길 / 아직 안 간 길 / 끊긴 길) */
+USTRUCT()
+struct FWHFloorMapLineStyleStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Line", meta = (ClampMin = "0.0"))
+	float Thickness = 3.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Line")
+	FLinearColor Color = FLinearColor::White;
+
+	/** 선 전체 불투명도 */
+	UPROPERTY(EditAnywhere, Category = "Line", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float Opacity = 1.0f;
+
+	/** 빛 (알파 = 세기). 알파 0이면 없음 */
+	UPROPERTY(EditAnywhere, Category = "Glow")
+	FLinearColor GlowColor = FLinearColor::Transparent;
+
+	UPROPERTY(EditAnywhere, Category = "Glow", meta = (ClampMin = "0.0"))
+	float GlowBlur = 0.0f;
+
+	/** 점선: 밝은 칸 DashLength + 어두운 칸 GapLength(알파 GapAlpha). DashCycleSeconds마다 한 칸씩 진행 방향으로 흐른다 */
+	UPROPERTY(EditAnywhere, Category = "Dash")
+	bool bDashed = false;
+
+	UPROPERTY(EditAnywhere, Category = "Dash", meta = (ClampMin = "0.0"))
+	float DashLength = 14.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Dash", meta = (ClampMin = "0.0"))
+	float GapLength = 8.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Dash", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float GapAlpha = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Dash", meta = (ClampMin = "0.0", Units = "s"))
+	float DashCycleSeconds = 0.8f;
+};
+
+/**
+ * Tab 층 지도 (UWHFloorMapWidget). 명세: ProjectWH-Docs/ui/MINIMAP.md. 1920×1080 기준 UMG 단위.
+ * 색 기본값은 명세 값 그대로다.
+ */
+USTRUCT()
+struct FWHFloorMapSettingsStruct
+{
+	GENERATED_BODY()
+
+	FWHFloorMapSettingsStruct();
+
+	/** 여닫기 입력 (지도가 떠 있으면 게임 입력이 막혀서 창이 직접 받아 닫는다). 키캡 글자도 이 입력의 키 */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TSoftObjectPtr<UInputAction> ToggleAction;
+
+	/** 방 종류 → 모양 (지도 노드와 포탈 위 다음 방 아이콘이 같이 쓴다) */
+	UPROPERTY(EditAnywhere, Category = "Rooms")
+	TMap<EWHRoomType, FWHFloorMapRoomDisplayStruct> RoomTypes;
+
+	/** 미지로 가린 방 (목록에 없는 종류도 이걸로 보인다) */
+	UPROPERTY(EditAnywhere, Category = "Rooms")
+	FWHFloorMapRoomDisplayStruct UnknownRoom;
+
+	/** 클리어한 방 노드 위에 덮는 자국. 노드 지름 = 한 변인 정사각형으로 그린다. 비우면 안 그린다 */
+	UPROPERTY(EditAnywhere, Category = "Rooms")
+	TSoftObjectPtr<UTexture2D> ClearedMark;
+
+	/** 자국을 찍는 방 종류. 휴식·시작·포탈처럼 들어가자마자 클리어되는 방은 넣지 않는다 */
+	UPROPERTY(EditAnywhere, Category = "Rooms")
+	TArray<EWHRoomType> ClearedMarkRoomTypes = { EWHRoomType::Normal, EWHRoomType::Gimmick, EWHRoomType::Boss };
+
+	/** 노드 (링·안쪽 원·빛·그림자). M_WHUI_MapNode */
+	UPROPERTY(EditAnywhere, Category = "Materials")
+	TSoftObjectPtr<UMaterialInterface> NodeMaterial;
+
+	/** 선 (빛·점선 흐름). M_WHUI_MapLine */
+	UPROPERTY(EditAnywhere, Category = "Materials")
+	TSoftObjectPtr<UMaterialInterface> LineMaterial;
+
+	/** 창 배경·테두리. M_WHUI_MapFrame */
+	UPROPERTY(EditAnywhere, Category = "Materials")
+	TSoftObjectPtr<UMaterialInterface> FrameMaterial;
+
+	/** 제목 아래 구분선. M_WHUI_MapDivider */
+	UPROPERTY(EditAnywhere, Category = "Materials")
+	TSoftObjectPtr<UMaterialInterface> DividerMaterial;
+
+	/** 현재 위치 삼각 표시. M_WHUI_MapMarker */
+	UPROPERTY(EditAnywhere, Category = "Materials")
+	TSoftObjectPtr<UMaterialInterface> MarkerMaterial;
+
+	/** 제목. {0} = 지금 층 */
+	UPROPERTY(EditAnywhere, Category = "Text")
+	FText TitleFormat;
+
+	UPROPERTY(EditAnywhere, Category = "Text")
+	FText CloseLabel;
+
+	UPROPERTY(EditAnywhere, Category = "Fonts")
+	FSlateFontInfo TitleFont;
+
+	/** 키캡·닫기·범례 */
+	UPROPERTY(EditAnywhere, Category = "Fonts")
+	FSlateFontInfo SmallFont;
+
+	UPROPERTY(EditAnywhere, Category = "Fonts")
+	FSlateFontInfo TooltipNameFont;
+
+	UPROPERTY(EditAnywhere, Category = "Fonts")
+	FSlateFontInfo TooltipDescriptionFont;
+
+	// --- 창 ---
+
+	UPROPERTY(EditAnywhere, Category = "Window")
+	FVector2D WindowSize = FVector2D(864.0, 1004.0);
+
+	UPROPERTY(EditAnywhere, Category = "Window")
+	FLinearColor BackgroundTop;
+
+	UPROPERTY(EditAnywhere, Category = "Window")
+	FLinearColor BackgroundBottom;
+
+	UPROPERTY(EditAnywhere, Category = "Window")
+	FLinearColor BorderColor;
+
+	/** 바깥 테두리와 안쪽 선 사이 */
+	UPROPERTY(EditAnywhere, Category = "Window")
+	FLinearColor BorderBandColor;
+
+	UPROPERTY(EditAnywhere, Category = "Window")
+	FLinearColor InnerLineColor;
+
+	/** 안쪽 선이 바깥 테두리에서 들어간 거리 */
+	UPROPERTY(EditAnywhere, Category = "Window", meta = (ClampMin = "0.0"))
+	float InnerLineInset = 7.0f;
+
+	// --- 머리 ---
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	float HeaderTop = 24.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	float HeaderSidePadding = 38.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	FLinearColor TitleColor;
+
+	/** 제목 자간 (1/1000 em, 시안 6px @26pt ≈ 230) */
+	UPROPERTY(EditAnywhere, Category = "Header")
+	int32 TitleLetterSpacing = 230;
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	FVector2D TitleShadowOffset = FVector2D(0.0, 3.0);
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	FLinearColor TitleShadowColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.7f);
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	float KeycapHeight = 30.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	FMargin KeycapPadding = FMargin(10.0f, 0.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	FLinearColor KeycapBackground;
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	FLinearColor KeycapTextColor;
+
+	/** 키캡과 "닫기" 사이 */
+	UPROPERTY(EditAnywhere, Category = "Header")
+	float KeycapGap = 8.0f;
+
+	/** "닫기", 범례 글자 */
+	UPROPERTY(EditAnywhere, Category = "Header")
+	FLinearColor SubTextColor;
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	float DividerGap = 16.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	FVector2D DividerSize = FVector2D(756.0, 9.0);
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	FLinearColor DividerLineColor;
+
+	UPROPERTY(EditAnywhere, Category = "Header")
+	FLinearColor DividerDiamondColor;
+
+	// --- 연결도 ---
+
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	float GraphGap = 11.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	FVector2D GraphSize = FVector2D(702.0, 797.0);
+
+	/** 맨 아래 줄 노드 중심이 영역 아래에서 떨어진 거리 */
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	float RowBottomMargin = 62.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	float RowSpacing = 112.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	float ColumnSpacing = 151.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	float SmallNodeSize = 73.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	float LargeNodeSize = 92.0f;
+
+	/** 아이콘 크기 = 노드 지름 × 이 값 */
+	UPROPERTY(EditAnywhere, Category = "Graph", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float IconScale = 0.58f;
+
+	/** 노드 그림 영역이 원 바깥으로 더 잡는 여백 (빛·그림자가 잘리지 않게) */
+	UPROPERTY(EditAnywhere, Category = "Graph", meta = (ClampMin = "0.0"))
+	float NodeGlowPadding = 40.0f;
+
+	/** 노드 안쪽 원: 방사형 그라데이션 (중심을 위로 40% 지점) */
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	FLinearColor NodeInnerCenter;
+
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	FLinearColor NodeInnerEdge;
+
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	FLinearColor NodeShadowColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.7f);
+
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	float NodeShadowOffset = 3.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	float NodeShadowBlur = 5.0f;
+
+	/** 선이 노드 가장자리에서 떨어지는 거리 */
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	float LineGap = 5.0f;
+
+	/** 선 그림 영역이 위아래로 더 잡는 여백 (빛이 잘리지 않게) */
+	UPROPERTY(EditAnywhere, Category = "Graph", meta = (ClampMin = "0.0"))
+	float LineGlowPadding = 16.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	FVector2D MarkerSize = FVector2D(15.0, 19.0);
+
+	/** 삼각 표시가 노드 왼쪽 가장자리에서 떨어진 거리 */
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	float MarkerGap = 30.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Graph")
+	FLinearColor MarkerColor;
+
+	UPROPERTY(EditAnywhere, Category = "States")
+	FWHFloorMapNodeStyleStruct CurrentNode;
+
+	UPROPERTY(EditAnywhere, Category = "States")
+	FWHFloorMapNodeStyleStruct VisitedNode;
+
+	UPROPERTY(EditAnywhere, Category = "States")
+	FWHFloorMapNodeStyleStruct AvailableNode;
+
+	UPROPERTY(EditAnywhere, Category = "States")
+	FWHFloorMapNodeStyleStruct LockedNode;
+
+	UPROPERTY(EditAnywhere, Category = "States")
+	FWHFloorMapNodeStyleStruct SkippedNode;
+
+	UPROPERTY(EditAnywhere, Category = "States")
+	FWHFloorMapLineStyleStruct TraveledLine;
+
+	UPROPERTY(EditAnywhere, Category = "States")
+	FWHFloorMapLineStyleStruct AvailableLine;
+
+	UPROPERTY(EditAnywhere, Category = "States")
+	FWHFloorMapLineStyleStruct LockedLine;
+
+	UPROPERTY(EditAnywhere, Category = "States")
+	FWHFloorMapLineStyleStruct BrokenLine;
+
+	// --- 툴팁 ---
+
+	UPROPERTY(EditAnywhere, Category = "Tooltip")
+	float TooltipWidth = 227.0f;
+
+	/** 노드 가장자리에서 옆으로 / 노드 중심에서 위로 */
+	UPROPERTY(EditAnywhere, Category = "Tooltip")
+	FVector2D TooltipOffset = FVector2D(16.0, 46.0);
+
+	UPROPERTY(EditAnywhere, Category = "Tooltip")
+	FMargin TooltipPadding = FMargin(14.0f, 10.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Tooltip")
+	FLinearColor TooltipBackground;
+
+	UPROPERTY(EditAnywhere, Category = "Tooltip")
+	FLinearColor TooltipBorder;
+
+	UPROPERTY(EditAnywhere, Category = "Tooltip")
+	FLinearColor TooltipDividerColor;
+
+	/** 이름 아래 구분선 위아래 간격 */
+	UPROPERTY(EditAnywhere, Category = "Tooltip")
+	float TooltipDividerSpacing = 6.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Tooltip")
+	FLinearColor TooltipNameColor;
+
+	UPROPERTY(EditAnywhere, Category = "Tooltip")
+	FLinearColor TooltipDescriptionColor;
+
+	// --- 포탈 위 다음 방 아이콘 (UWHPortalRoomIconComponent, 화면 공간) ---
+
+	UPROPERTY(EditAnywhere, Category = "Portal Icon")
+	FVector2D PortalIconSize = FVector2D(64.0, 64.0);
+
+	UPROPERTY(EditAnywhere, Category = "Portal Icon")
+	FLinearColor PortalIconColor = FLinearColor::White;
+
+	/** 노드(없거나 미지면 nullptr) → 보일 모양. 목록에 없는 종류는 미지 모양 */
+	const FWHFloorMapRoomDisplayStruct& GetRoomDisplay(const struct FWHFloorMapNodeStruct* Node) const;
 };
 
 /**
@@ -242,6 +712,45 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Widgets")
 	TSoftClassPtr<UUserWidget> LobbyRoomWidgetClass;
 
+	/** 메인 화면 (Modal 레이어, MainMenu 뷰모델). 프론트엔드 단계가 MainMenu일 때 L_MainMenu의 기본 화면 */
+	UPROPERTY(Config, EditAnywhere, Category = "Widgets")
+	TSoftClassPtr<UUserWidget> MainMenuWidgetClass;
+
+	/** 설정 화면 (Modal 레이어, Settings 뷰모델). 메인 화면·인게임 어디서든 Settings 뷰모델 Open으로 연다 */
+	UPROPERTY(Config, EditAnywhere, Category = "Widgets")
+	TSoftClassPtr<UUserWidget> SettingsWidgetClass;
+
+	/** 직업 선택 화면 (Modal 레이어, CharacterSelect 뷰모델). 프론트엔드 단계가 CharacterSelect일 때 L_MainMenu에 뜬다 */
+	UPROPERTY(Config, EditAnywhere, Category = "Widgets")
+	TSoftClassPtr<UUserWidget> CharacterSelectWidgetClass;
+
+	/** 직업 확정 뒤 처음 한 번 보는 튜토리얼 영상. 비워 두면 영상 단계를 건너뛴다 */
+	UPROPERTY(Config, EditAnywhere, Category = "Frontend")
+	TSoftObjectPtr<UMediaSource> IntroVideo;
+
+	/** 직업 선택 카드 3D 미리보기 액터를 스폰할 곳 (L_MainMenu에서 카메라에 안 보이는 곳) */
+	UPROPERTY(Config, EditAnywhere, Category = "Character Select")
+	FVector HeroPreviewSpawnLocation = FVector(0.0, 0.0, -10000.0);
+
+	/** 직업 카드에 마우스를 올리거나 포커스가 오면 위로 뜨는 거리 */
+	UPROPERTY(Config, EditAnywhere, Category = "Character Select")
+	float HeroCardHoverLift = 6.0f;
+
+	/** 메인 메뉴 줄 (위에서부터) */
+	UPROPERTY(Config, EditAnywhere, Category = "Main Menu")
+	TArray<FWHMainMenuItemSettingsStruct> MainMenuItems;
+
+	/** 오른쪽 아래 버전 글. {0} = 프로젝트 설정의 버전 */
+	UPROPERTY(Config, EditAnywhere, Category = "Main Menu")
+	FText VersionFormat;
+
+	/** 비활성 메뉴 줄·적용 버튼의 불투명도 */
+	UPROPERTY(Config, EditAnywhere, Category = "Main Menu", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float DisabledOpacity = 0.45f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Settings Screen")
+	FWHSettingsScreenSettingsStruct SettingsScreen;
+
 	/** 파티 보드 방 목록이 적어도 이만큼 줄을 채운다 (남는 줄은 "빈 세션") */
 	UPROPERTY(Config, EditAnywhere, Category = "Party Board", meta = (ClampMin = "0"))
 	int32 PartyBoardMinSessionRows = 4;
@@ -257,7 +766,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Party Board")
 	bool bSoloOnly = true;
 
-	/** 등반 확인창 글꼴 (Light / Medium 타입페이스). 비워 두면 엔진 기본 글꼴 */
+	/** 등반 확인창·공용 확인창(UWHConfirmPromptWidget) 글꼴 (Light / Medium 타입페이스). 비워 두면 엔진 기본 글꼴 */
 	UPROPERTY(Config, EditAnywhere, Category = "Party Board")
 	TSoftObjectPtr<UFont> RunStartPromptFont;
 
@@ -268,28 +777,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Input")
 	TSoftObjectPtr<UInputAction> Skill2InputAction;
 
-	/** 스테이지 목록 (위에서부터 순서대로). 1층부터 FloorCount 층씩 이어 붙인다 */
-	UPROPERTY(Config, EditAnywhere, Category = "Loading")
-	TArray<FWHStageSettingsStruct> Stages;
-
 	/** 층 이동 로딩화면 위젯 (WHFloorLoadingWidget 상속) */
 	UPROPERTY(Config, EditAnywhere, Category = "Loading")
 	TSoftClassPtr<UWHFloorLoadingWidget> FloorLoadingWidgetClass;
-
-	/** 층이 속한 스테이지. 목록을 넘어선 층은 마지막 스테이지, 목록이 비면 nullptr */
-	const FWHStageSettingsStruct* FindStage(int32 Floor) const
-	{
-		int32 Remaining = Floor;
-		for (const FWHStageSettingsStruct& Stage : Stages)
-		{
-			Remaining -= Stage.FloorCount;
-			if (Remaining <= 0)
-			{
-				return &Stage;
-			}
-		}
-		return Stages.IsEmpty() ? nullptr : &Stages.Last();
-	}
 
 	/** 스킬 슬롯 아이콘 (TODO: 원소별 아이콘이 생기면 원소에 따라 바꾸기) */
 	UPROPERTY(Config, EditAnywhere, Category = "Icons")
@@ -310,4 +800,7 @@ public:
 	/** 어떤 GE를 띄울지·아이콘은 GE 에셋의 WH Status Icon 컴포넌트에서 정한다 */
 	UPROPERTY(Config, EditAnywhere, Category = "Status Icons")
 	FWHStatusIconSettingsStruct StatusIcons;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Floor Map")
+	FWHFloorMapSettingsStruct FloorMap;
 };

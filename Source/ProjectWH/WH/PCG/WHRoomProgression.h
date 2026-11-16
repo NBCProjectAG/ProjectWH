@@ -19,7 +19,6 @@ class UWHDungeonConfigData;
  * - 문: 양쪽 방이 모두 클리어됐을 때만 열림. 안 간 방의 문은 열리지 않는다.
  * - 클리어한 방에서 안 간 방 문 앞에 살아 있는 사람이 서면 카운트다운. 전원이 모이거나 시간이 끝나면
  *   암전 → 살아 있는 전원을 다음 방 입구 안쪽으로 순간이동 → 밝아지면 방 시작. 문 앞이 비면 취소.
- * - 뚫린 통로 층은 방이 스스로 입장 시 클리어되므로 문/카운트다운 없이 클리어 집계만 한다.
  */
 UCLASS()
 class PROJECTWH_API UWHRoomProgression : public UObject
@@ -39,9 +38,6 @@ public:
 	/** 카운트다운이 시작/취소될 때 */
 	FSimpleMulticastDelegate OnAdvanceCountdownChanged;
 
-	/** 화톳불 방을 뺀 모든 방이 클리어됐을 때 한 번 */
-	FSimpleMulticastDelegate OnAllRoomsCleared;
-
 	/**
 	 * 이어 하기(화톳불 체크포인트): 살아 있는 전원을 화톳불 방 입구 안쪽에 세우고 그 방을 시작한다.
 	 * 시작과 함께 Bonfire로 전이하므로 부른 쪽(Floor 상태)은 그 뒤에 아무것도 하지 말 것. 화톳불 방이 없으면 false.
@@ -49,12 +45,14 @@ public:
 	bool StartAtBonfireRoom();
 
 private:
+	/** 층 지도(AWHGameState의 UWHFloorMapComponent)에 이번 층 그래프를 넣는다 */
+	void BuildFloorMap(const ADungeonGenerator* Generator, const UWHFloorModeData* Mode) const;
+
 	void HandleRoomStateChanged(UWHRoomComponent* Room);
 
 	/** 화톳불 방이 시작됨 = 층 클리어 (AWHGameMode::NotifyBonfireRoomEntered) */
 	void NotifyBonfireRoomReached(const UWHRoomComponent* Room) const;
 	void RefreshDoors();
-	bool AreAllRoomsCleared() const;
 
 	/** 이 연결로 다음 방에 갈 수 있으면 갈 방을 돌려준다 */
 	UWHRoomComponent* GetAdvanceTarget(const FDungeonConnectionStruct& Connection) const;
@@ -80,10 +78,7 @@ private:
 	TArray<TWeakObjectPtr<UWHRoomComponent>> Rooms;
 	TArray<TWeakObjectPtr<ADungeonRoomBase>> NodeRooms;
 
-	bool bLockedRooms = true;
 	bool bPortalGraph = false;
-	bool bRequireAllRoomsClearedForBonfire = false;
-	bool bAllRoomsClearedNotified = false;
 	float CountdownSeconds = 20.0f;
 	float FadeSeconds = 0.3f;
 

@@ -149,12 +149,12 @@ bool FWHSacrificeChestPlacementTest::RunTest(const FString& Parameters)
  TestNull(TEXT("Chest is not spawned at the room's temporary position"),Ritual->Chest.Get());
  const FVector FinalPosition(5000.f, 2000.f, 100.f);
  Owner->SetActorLocation(FinalPosition);
- Room->InitRoom(true,{});
+ Room->InitRoom({});
  if (!TestNotNull(TEXT("Chest spawns after room placement"),Ritual->Chest.Get())) return false;
  TestTrue(TEXT("Chest uses the placed room location"),Ritual->Chest->GetActorLocation().Equals(Ritual->GetComponentLocation(),.1f));
  TestTrue(TEXT("Chest is outside the temporary start location"),Ritual->Chest->GetActorLocation().Equals(FinalPosition,.1f));
  AWHSacrificeChest* FirstChest=Ritual->Chest;
- Room->InitRoom(true,{});
+ Room->InitRoom({});
  TestTrue(TEXT("Reinitializing does not duplicate the chest"),Ritual->Chest==FirstChest);
  return true;
 }
@@ -181,7 +181,7 @@ bool FWHSacrificeLifecycleTest::RunTest(const FString& Parameters)
  Ritual->RequiredSacrifices=2;Ritual->EligibleActorClasses={AActor::StaticClass()};Ritual->RequiredActorTags={TEXT("Offering")};
  Ritual->FallbackLootProfile=Profile(TestProfiles(),TEXT("Fallback"));
  Ritual->ChestTransitionDuration=.1f;
- Owner->DispatchBeginPlay();Room->InitRoom(true,{});Room->StartRoom();
+ Owner->DispatchBeginPlay();Room->InitRoom({});Room->StartRoom();
  AWHSacrificeChest* Chest=Ritual->Chest;
  if (!TestNotNull(TEXT("One persistent chest exists before ritual"),Chest)) return false;
  TestTrue(TEXT("Chest uses the split vintage base"),Chest->Mesh->GetStaticMesh()==Chest->ClosedBaseMesh);

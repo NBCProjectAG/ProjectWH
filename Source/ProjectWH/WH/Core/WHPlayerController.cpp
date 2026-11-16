@@ -1,4 +1,5 @@
 #include "WHPlayerController.h"
+#include "WHGameUserSettings.h"
 #include "WHGameMode.h"
 #include "Loading/WHLoadingSubsystem.h"
 #include "Session/WHSessionSubsystem.h"
@@ -58,6 +59,12 @@ void AWHPlayerController::BeginPlay()
 		FInputModeGameOnly InputMode;
 		SetInputMode(InputMode);
 
+		// 메인 화면을 거치지 않고 바로 들어온 경우(PIE)에도 저장된 음량이 걸리게
+		if (UWHGameUserSettings* UserSettings = UWHGameUserSettings::Get())
+		{
+			UserSettings->ApplyAudioVolumes(this);
+		}
+
 		if (UWHUIManagerSubsystem* UIManager = ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(GetLocalPlayer()))
 		{
 			UIManager->ShowBaseScreenAfterLoading(EWHUIBaseScreenType::InGame);
@@ -68,16 +75,6 @@ void AWHPlayerController::BeginPlay()
 			LoadingSubsystem->NotifyLocalPlayerControllerReady(this);
 		}
 	}
-}
-
-void AWHPlayerController::RequestSetMapVisibility(bool bVisible)
-{
-	if (!IsLocalController())
-	{
-		return;
-	}
-
-	OnMapVisibilityChanged.Broadcast(bVisible);
 }
 
 void AWHPlayerController::RequestUseQuickSlot()
@@ -246,11 +243,11 @@ void AWHPlayerController::Client_OpenPartyBoard_Implementation()
 	WHMessageTags::Broadcast(this, WHMessageTags::Party_BoardOpened, Message);
 }
 
-void AWHPlayerController::Client_ShowFloorLoading_Implementation(int32 Floor)
+void AWHPlayerController::Client_ShowFloorLoading_Implementation(int32 Floor, const FText& RegionName, const FText& Lore)
 {
 	if (UWHUIManagerSubsystem* UIManager = ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(GetLocalPlayer()))
 	{
-		UIManager->ShowFloorLoading(Floor);
+		UIManager->ShowFloorLoading(Floor, RegionName, Lore);
 	}
 }
 

@@ -1,49 +1,82 @@
 #include "WHDungeonConfigData.h"
+#include "WHDungeonSettings.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "WHFloorModeData.h"
 #include "Connectors/DungeonClosingWall.h"
 #include "Connectors/DungeonDoor.h"
 #include "Rooms/DungeonRoomBase.h"
 
-const FWHChapterConfig* UWHDungeonConfigData::GetChapterForFloor(int32 Floor, int32 FloorsPerChapter) const
+const FName UWHDungeonConfigData::FirstRegionNameTag(TEXT("FirstRegionName"));
+const FName UWHDungeonConfigData::FirstRegionLoreTag(TEXT("FirstRegionLore"));
+
+void UWHDungeonConfigData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
-	if (Floor < 1 || FloorsPerChapter < 1 || Chapters.IsEmpty())
+	Super::GetAssetRegistryTags(Context);
+
+	const FText Name = Regions.IsEmpty() ? FText::GetEmpty() : Regions[0].RegionName;
+	const FText Lore = GetFloorLore(1);
+	FString NameValue;
+	FString LoreValue;
+	FTextStringHelper::WriteToBuffer(NameValue, Name);
+	FTextStringHelper::WriteToBuffer(LoreValue, Lore);
+	Context.AddTag(FAssetRegistryTag(FirstRegionNameTag, NameValue, FAssetRegistryTag::TT_Hidden));
+	Context.AddTag(FAssetRegistryTag(FirstRegionLoreTag, LoreValue, FAssetRegistryTag::TT_Hidden));
+}
+
+namespace
+{
+	bool IsRegionFinalFloor(int32 Floor)
+	{
+		return Floor % UWHDungeonConfigData::FloorsPerRegion == 0;
+	}
+
+	/** 층이 속한 지역의 그 층 후보 목록 (지역 첫 층 / 마지막 층) */
+	const TArray<FWHFloorModeEntry>* GetFloorEntries(const FWHRegionConfig* Region, int32 Floor)
+	{
+		if (!Region)
+		{
+			return nullptr;
+		}
+		return IsRegionFinalFloor(Floor) ? &Region->RegionFinalFloor : &Region->RegionFirstFloor;
+	}
+}
+
+FText UWHDungeonConfigData::GetFloorLore(int32 Floor) const
+{
+	const FWHRegionConfig* Region = GetRegionForFloor(Floor);
+	if (!Region)
+	{
+		return FText::GetEmpty();
+	}
+	return IsRegionFinalFloor(Floor) ? Region->FinalFloorLore : Region->FirstFloorLore;
+}
+
+const FWHRegionConfig* UWHDungeonConfigData::GetRegionForFloor(int32 Floor) const
+{
+	if (Floor < 1)
 	{
 		return nullptr;
 	}
-	const int32 ChapterIndex = (Floor - 1) / FloorsPerChapter;
-	return Chapters.IsValidIndex(ChapterIndex) ? &Chapters[ChapterIndex] : nullptr;
+	const int32 RegionIndex = (Floor - 1) / FloorsPerRegion;
+	return Regions.IsValidIndex(RegionIndex) ? &Regions[RegionIndex] : nullptr;
 }
 
-const FWHFloorModeEntry* UWHDungeonConfigData::GetEntryForFloor(int32 Floor, int32 FloorsPerChapter, int32 EntryIndex) const
+const FWHFloorModeEntry* UWHDungeonConfigData::GetEntryForFloor(int32 Floor, int32 EntryIndex) const
 {
-	const FWHChapterConfig* Chapter = GetChapterForFloor(Floor, FloorsPerChapter);
-	if (!Chapter)
-	{
-		return nullptr;
-	}
-	const TArray<FWHFloorModeEntry>& Entries = Floor % FloorsPerChapter == 0
-		? Chapter->ChapterFinalFloorRooms : Chapter->NormalFloorRooms;
-	return Entries.IsValidIndex(EntryIndex) ? &Entries[EntryIndex] : nullptr;
+	const TArray<FWHFloorModeEntry>* Entries = GetFloorEntries(GetRegionForFloor(Floor), Floor);
+	return Entries && Entries->IsValidIndex(EntryIndex) ? &(*Entries)[EntryIndex] : nullptr;
 }
 
-TArray<TObjectPtr<UWHFloorModeData>> UWHDungeonConfigData::GetModeCandidatesForFloor(int32 Floor, int32 FloorsPerChapter) const
+TArray<TObjectPtr<UWHFloorModeData>> UWHDungeonConfigData::GetModeCandidatesForFloor(int32 Floor) const
 {
 	TArray<TObjectPtr<UWHFloorModeData>> Candidates;
-	if (Floor < 1 || FloorsPerChapter < 1)
+	const TArray<FWHFloorModeEntry>* EntryList = GetFloorEntries(GetRegionForFloor(Floor), Floor);
+	if (!EntryList)
 	{
 		return Candidates;
 	}
-	const bool bFinalFloor = Floor % FloorsPerChapter == 0;
-	if (Chapters.IsEmpty())
-	{
-		return bFinalFloor ? ChapterFinalFloorModes : NormalFloorModes;
-	}
-	const FWHChapterConfig* Chapter = GetChapterForFloor(Floor, FloorsPerChapter);
-	if (!Chapter)
-	{
-		return Candidates;
-	}
-	const TArray<FWHFloorModeEntry>& Entries = bFinalFloor ? Chapter->ChapterFinalFloorRooms : Chapter->NormalFloorRooms;
+	const TArray<FWHFloorModeEntry>& Entries = *EntryList;
 	Candidates.Reserve(Entries.Num());
 	for (const FWHFloorModeEntry& Entry : Entries)
 	{
@@ -52,14 +85,14 @@ TArray<TObjectPtr<UWHFloorModeData>> UWHDungeonConfigData::GetModeCandidatesForF
 	return Candidates;
 }
 
-FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mode, const FWHChapterConfig* Chapter,
+FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mode, const FWHRegionConfig* Region,
 	const FWHFloorModeEntry* Entry) const
 {
 	FDungeonLayoutStruct Layout;
 	Layout.StartRoomClass = StartRoomClass;
-	if (Chapter && Chapter->StartRoomClass)
+	if (Region && Region->StartRoomClass)
 	{
-		Layout.StartRoomClass = Chapter->StartRoomClass;
+		Layout.StartRoomClass = Region->StartRoomClass;
 	}
 	if (Mode && Mode->StartRoomClass)
 	{
@@ -70,9 +103,9 @@ FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mo
 		Layout.StartRoomClass = Entry->StartRoomClass;
 	}
 	Layout.ClosingWallClass = ClosingWallClass;
-	if (Chapter && Chapter->ClosingWallClass)
+	if (Region && Region->ClosingWallClass)
 	{
-		Layout.ClosingWallClass = Chapter->ClosingWallClass;
+		Layout.ClosingWallClass = Region->ClosingWallClass;
 	}
 	if (Entry && Entry->ClosingWallClass)
 	{
@@ -84,7 +117,6 @@ FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mo
 	}
 
 	Layout.RoomSet = Mode->RoomSet;
-	Layout.RoomCount = Mode->RoomCount;
 	Layout.bUsePortalGraph = true;
 	Layout.IntermediateRoomCount = Mode->IntermediateRoomCount;
 	Layout.MaxPortalsPerRoom = Mode->MaxPortalsPerRoom;
@@ -93,9 +125,9 @@ FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mo
 	Layout.PortalStyles = Mode->PortalStyles;
 	Layout.FinalRooms = Mode->PreBonfireRooms;
 	TSubclassOf<ADungeonRoomBase> SelectedBonfireRoom = BonfireRoomClass;
-	if (Chapter && Chapter->BonfireRoomClass)
+	if (Region && Region->BonfireRoomClass)
 	{
-		SelectedBonfireRoom = Chapter->BonfireRoomClass;
+		SelectedBonfireRoom = Region->BonfireRoomClass;
 	}
 	if (Mode->BonfireRoomClass)
 	{
@@ -106,24 +138,16 @@ FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mo
 		SelectedBonfireRoom = Entry->BonfireRoomClass;
 	}
 	Layout.FinalRooms.Add(SelectedBonfireRoom);
-	if (Mode->Progression == EWHRoomProgressionType::LockedRooms)
+	TSubclassOf<ADungeonDoor> SelectedDoor = DoorClass;
+	if (Region && Region->DoorClass)
 	{
-		TSubclassOf<ADungeonDoor> SelectedDoor = DoorClass;
-		if (Chapter && Chapter->DoorClass)
-		{
-			SelectedDoor = Chapter->DoorClass;
-		}
-		if (Entry && Entry->DoorClass)
-		{
-			SelectedDoor = Entry->DoorClass;
-		}
-		Layout.ConnectorClass = SelectedDoor;
+		SelectedDoor = Region->DoorClass;
 	}
-	else
+	if (Entry && Entry->DoorClass)
 	{
-		Layout.ConnectorClass = Entry && Entry->PassageClass ? Entry->PassageClass
-			: Chapter && Chapter->PassageClass ? Chapter->PassageClass : PassageClass;
+		SelectedDoor = Entry->DoorClass;
 	}
+	Layout.ConnectorClass = SelectedDoor;
 
 	Layout.MonsterSet = Mode->MonsterSet;
 	Layout.TreasureSet = Mode->TreasureSet;
@@ -136,4 +160,13 @@ FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mo
 	Layout.SecretMerchantSet = Mode->SecretMerchantSet;
 	Layout.SecretMerchantCount = Mode->SecretMerchantCount;
 	return Layout;
+}
+
+bool UWHDungeonSettings::GetFirstRegionText(FText& OutName, FText& OutLore) const
+{
+	const IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+	const FAssetData Asset = AssetRegistry.GetAssetByObjectPath(DungeonConfig.ToSoftObjectPath());
+	return Asset.IsValid()
+		&& Asset.GetTagValue(UWHDungeonConfigData::FirstRegionNameTag, OutName)
+		&& Asset.GetTagValue(UWHDungeonConfigData::FirstRegionLoreTag, OutLore);
 }

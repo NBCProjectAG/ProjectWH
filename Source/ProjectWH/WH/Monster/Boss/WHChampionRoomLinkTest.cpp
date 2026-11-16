@@ -27,7 +27,7 @@ bool FWHChampionRoomLinkTest::RunTest(const FString& Parameters)
     auto* Link = NewObject<UWHChampionRoomLinkComponent>(Owner);
     Owner->AddInstanceComponent(Link); Link->RegisterComponent();
     Link->ArenaOverride = Arena;
-    Room->InitRoom(true, {});
+    Room->InitRoom({});
     Room->ConfigureManualClearRule();
     Owner->DispatchBeginPlay();
     Room->StartRoom();

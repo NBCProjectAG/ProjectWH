@@ -38,7 +38,9 @@ public class ProjectWH : ModuleRules
 			"PCGDungeon",
             "Slate",
             "SlateCore",
-            "DeveloperSettings"
+            "DeveloperSettings",
+            "EngineSettings",
+            "MediaAssets"
 		});
         if (Target.bBuildEditor)
         {
