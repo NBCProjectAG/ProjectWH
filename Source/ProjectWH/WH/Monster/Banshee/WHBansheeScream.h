@@ -30,6 +30,9 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Banshee|Scream", meta=(ClampMin="5", ClampMax="70", Units="deg")) float HalfAngle = 30.f;
     // 잔잔한 공기 떨림 횟수. 밀기 횟수가 아니라 연출에만 사용한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Banshee|Scream", meta=(ClampMin="1", ClampMax="30")) float VibrationFrequency = 18.f;
+    // 비명 본동작은 유지하고 마지막 복귀 구간만 빠르게 재생한다. 쿨타임에는 영향을 주지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Banshee|Scream|Recovery", meta=(ClampMin="0", Units="s")) float RecoveryTailDuration = .9f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Banshee|Scream|Recovery", meta=(ClampMin="1", ClampMax="4")) float RecoveryPlayRateMultiplier = 2.5f;
     double NextScreamTime = 0.;
     bool CanScream(const AWHMonsterCharacterBase* Monster, const AActor* Target) const;
 };
@@ -80,6 +83,8 @@ private:
     UFUNCTION() void RainFinished();
     UFUNCTION() void RainCancelled();
     FTimerHandle ScreamTimer;
+    FTimerHandle ScreamRecoveryTimer;
+    UFUNCTION() void BeginScreamRecovery();
     TWeakObjectPtr<AWHBansheeScreamPulse> ActivePulse;
     UFUNCTION() void ReleaseScream();
     UFUNCTION() void ScreamFinished();
