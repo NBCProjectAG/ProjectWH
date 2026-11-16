@@ -175,6 +175,19 @@ void UWHBansheeCombatAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
     // 설정 실수로 파동이 모션 종료 후에 나오지 않도록 마지막 프레임 안으로 제한한다.
     const float At = FMath::Clamp(S->ReleaseTime, .01f, FMath::Max(.01f, S->Montage->GetPlayLength() - .05f)) / Rate;
     if (IsActive()) GetWorld()->GetTimerManager().SetTimer(ScreamTimer, this, &ThisClass::ReleaseScream, At, false);
+    // 밀기 판정이 끝난 뒤 남은 복귀 모션만 압축한다. 비명 준비·발동 시점은 그대로다.
+    const float RecoveryAt = FMath::Max(At + 1.9f, (S->Montage->GetPlayLength() - FMath::Max(0.f, S->RecoveryTailDuration)) / Rate);
+    if (IsActive() && RecoveryAt < S->Montage->GetPlayLength() / Rate)
+        GetWorld()->GetTimerManager().SetTimer(ScreamRecoveryTimer, this, &ThisClass::BeginScreamRecovery, RecoveryAt, false);
+}
+void UWHBansheeCombatAbility::BeginScreamRecovery()
+{
+    auto* M = Cast<AWHMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+    auto* S = M ? M->FindComponentByClass<UWHBansheeScreamComponent>() : nullptr;
+    auto* ASC = GetAbilitySystemComponentFromActorInfo();
+    if (!IsActive() || !M || M->IsDead() || !S || !ASC || ASC->GetCurrentMontage() != S->Montage) return;
+    // ASC로 변경해야 소유 클라이언트와 다른 클라이언트에도 같은 재생속도가 전달된다.
+    ASC->CurrentMontageSetPlayRate(FMath::Max(.1f,S->PlayRate) * FMath::Clamp(S->RecoveryPlayRateMultiplier,1.f,4.f));
 }
 void UWHBansheeCombatAbility::ReleaseScream()
 {
@@ -217,6 +230,7 @@ void UWHBansheeCombatAbility::EndAbility(const FGameplayAbilitySpecHandle H, con
     if (Cancel && SpawnedRain.IsValid()) SpawnedRain->Destroy();
     SpawnedRain.Reset(); RainTarget.Reset();
     if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(ScreamTimer);
+    if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(ScreamRecoveryTimer);
     if (Cancel && ActivePulse.IsValid()) ActivePulse->Destroy();
     ActivePulse.Reset();
     // 기존 구체의 타이머·중단 정리도 유지한다. 비명 중에는 해당 참조가 비어 있다.

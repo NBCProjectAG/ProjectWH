@@ -1,8 +1,9 @@
-
+﻿
 
 
 #include "WHBTTask_ApproachTarget.h"
 #include "WH/Monster/Ghoul/WHGhoulStalkComponent.h"
+#include "WH/Monster/Banshee/WHBansheeBlackOrb.h"
 
 #include "AIController.h"
 #include "AITypes.h"
@@ -55,6 +56,13 @@ EBTNodeResult::Type UWHBTTask_ApproachTarget::ExecuteTask(
     }
 
     if (auto* Stalk = Monster->FindComponentByClass<UWHGhoulStalkComponent>(); Stalk && Stalk->UpdateStalk(AI, Target))
+    {
+        ApproachTarget = Target;
+        LastProgressLocation = Monster->GetActorLocation();
+        return EBTNodeResult::InProgress;
+    }
+
+    if (auto* Spacing = Monster->FindComponentByClass<UWHBansheeBlackOrbComponent>(); Spacing && Spacing->UpdateCombatSpacing(AI, Target))
     {
         ApproachTarget = Target;
         LastProgressLocation = Monster->GetActorLocation();
@@ -118,6 +126,15 @@ void UWHBTTask_ApproachTarget::TickTask(
 
     if (auto* Stalk = Monster->FindComponentByClass<UWHGhoulStalkComponent>(); Stalk && Stalk->UpdateStalk(AI, Target))
     {
+        BlockedTime = 0.f;
+        LastProgressLocation = Monster->GetActorLocation();
+        NextRepathTime = 0.;
+        return;
+    }
+
+    if (auto* Spacing = Monster->FindComponentByClass<UWHBansheeBlackOrbComponent>(); Spacing && Spacing->UpdateCombatSpacing(AI, Target))
+    {
+        // 의도한 거리 대기를 접근 실패로 누적하지 않는다.
         BlockedTime = 0.f;
         LastProgressLocation = Monster->GetActorLocation();
         NextRepathTime = 0.;

@@ -5,6 +5,7 @@
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
 #include "WHBansheeBlackOrb.generated.h"
 
+class AAIController;
 class UDecalComponent;
 class UMaterialBillboardComponent;
 class UMaterialInstanceDynamic;
@@ -54,6 +55,18 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Banshee|Black Orb|Visual") TObjectPtr<UMaterialInterface> WaveMaterial;
     // 몬스터마다 따로 기록. BP 기본값이나 다른 밴시의 쿨타임을 바꾸지 않는다.
     double NextCastTime = 0.;
+    // 밴시만 사용하는 거리 유지. 비명을 쓸 수 있으면 먼저 밀고, 아니면 안전한 뒤쪽으로 물러난다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Banshee|Combat Spacing") bool bMaintainCombatDistance = true;
+    // 이 거리 안에서는 후퇴한다. 공격 사거리나 쿨타임을 바꾸는 값은 아니다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Banshee|Combat Spacing", meta=(ClampMin="100", Units="cm")) float RetreatStartDistance = 400.f;
+    // 후퇴를 시작하면 여기까지 벌린다. 시작 거리와 차이를 둬 앞뒤로 떨지 않게 한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Banshee|Combat Spacing", meta=(ClampMin="150", Units="cm")) float PreferredCombatDistance = 550.f;
+    // 마법이 쿨타임이어도 이 거리 안에서는 더 다가가지 않고 기다린다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Banshee|Combat Spacing", meta=(ClampMin="200", Units="cm")) float HoldCombatDistance = 700.f;
+    bool UpdateCombatSpacing(AAIController* AI, AActor* Target);
+private:
+    bool bRetreating = false;
+    double NextSpacingPathTime = 0.;
 };
 
 // 서버에서 흡입·피해를 판정하고, 클라이언트는 같은 시작 시각으로 압축·폭발을 표시한다.

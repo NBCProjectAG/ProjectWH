@@ -1,5 +1,8 @@
 ﻿#include "WHBansheeBlackOrb.h"
 #include "WHBansheePullComponent.h"
+#include "WHBansheeScream.h"
+#include "NavigationSystem.h"
+#include "NavigationPath.h"
 #include "Components/MaterialBillboardComponent.h"
 #include "Components/DecalComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -41,6 +44,64 @@ namespace
         return IsValid(A) && ASC && !ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")));
     }
 }
+// 공용 접근 태스크에서 밴시 컴포넌트가 있는 경우에만 호출한다.
+// 벽 뒤의 타깃은 기존 경로 탐색에 맡기고, 보이는 타깃과의 거리만 유지한다.
+bool UWHBansheeBlackOrbComponent::UpdateCombatSpacing(AAIController* AI, AActor* Target)
+{
+    auto* Monster = AI ? Cast<AWHMonsterCharacterBase>(AI->GetPawn()) : nullptr;
+    if (!bMaintainCombatDistance || !Monster || !Monster->HasAuthority() || Monster->IsDead() || !Alive(Target))
+    { bRetreating = false; return false; }
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(BansheeSpacing), false, Monster);
+    Query.AddIgnoredActor(Target);
+    if (GetWorld()->LineTraceTestByChannel(Monster->GetActorLocation(), Target->GetActorLocation(), ECC_Visibility, Query))
+    { bRetreating = false; return false; }
+    if (const auto* Scream = Monster->FindComponentByClass<UWHBansheeScreamComponent>(); Scream && Scream->CanScream(Monster, Target))
+    { bRetreating = false; return false; }
+    const float Distance = FVector::Dist2D(Monster->GetActorLocation(), Target->GetActorLocation());
+    const float Near = FMath::Max(100.f, RetreatStartDistance);
+    const float GoalDistance = FMath::Max(Near + 50.f, PreferredCombatDistance);
+    const float Far = FMath::Max(GoalDistance, HoldCombatDistance);
+    if (Distance < Near) bRetreating = true;
+    if (bRetreating && Distance >= GoalDistance - 30.f)
+    { bRetreating = false; AI->StopMovement(); }
+    if (bRetreating)
+    {
+        AI->SetFocus(Target);
+        const double Now = GetWorld()->GetTimeSeconds();
+        if (Now < NextSpacingPathTime) return true;
+        NextSpacingPathTime = Now + .3;
+        auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+        FVector Away = (Monster->GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
+        if (Away.IsNearlyZero()) Away = -Monster->GetActorForwardVector();
+        // 정면 후퇴가 벽에 막히면 좌우 대각선까지 검사한다. 순간이동이나 충돌 무시는 하지 않는다.
+        const float Angles[] = {0.f, 35.f, -35.f, 65.f, -65.f};
+        for (const float Angle : Angles)
+        {
+            const FVector Direction = Away.RotateAngleAxis(Angle, FVector::UpVector);
+            const FVector Desired = Monster->GetActorLocation() + Direction * FMath::Clamp(GoalDistance - Distance, 120.f, 500.f);
+            FNavLocation Projected;
+            if (!Nav || !Nav->ProjectPointToNavigation(Desired, Projected, FVector(70.f,70.f,200.f))) continue;
+            if (FVector::Dist2D(Projected.Location, Target->GetActorLocation()) <= Distance + 50.f) continue;
+            const auto* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), Monster->GetActorLocation(), Projected.Location, Monster);
+            if (!Path || !Path->IsValid() || Path->IsPartial()) continue;
+            // 멀리 돌아가는 경로는 상대 쪽으로 들어갈 수 있으므로 짧은 후퇴 경로만 사용한다.
+            if (Path->GetPathLength() > FVector::Dist2D(Monster->GetActorLocation(), Projected.Location) * 1.5f + 50.f) continue;
+            AI->MoveToLocation(Projected.Location, 25.f, false, true, false, false, nullptr, false);
+            return true;
+        }
+        // 후퇴할 공간이 없으면 계속 길만 찾지 않고 가능한 마법으로 대응한다.
+        bRetreating = false; AI->StopMovement();
+    }
+    const auto* Ability = Monster->GetMeleeAbilityClass().GetDefaultObject();
+    if (Ability && Ability->CanStartMeleeAttack(Monster, Target)) return false;
+    if (Distance <= Far)
+    {
+        AI->StopMovement(); Monster->GetCharacterMovement()->StopMovementImmediately(); AI->SetFocus(Target);
+        return true;
+    }
+    return false;
+}
+
 AWHBansheeBlackOrb::AWHBansheeBlackOrb()
 {
     bReplicates=true; PrimaryActorTick.bCanEverTick=true; SetReplicateMovement(false);
