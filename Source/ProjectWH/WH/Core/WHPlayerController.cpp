@@ -10,8 +10,13 @@
 #include "LevelSequencePlayer.h"
 #include "WH/UI/Core/WHUIManagerSubsystem.h"
 #include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "Engine/LocalPlayer.h"
 #include "GridInventoryUIComponent.h"
 #include "InputAction.h"
+#include "InputMappingContext.h"
+#include "WH/Tutorial/WHTutorialGameMode.h"
+#include "WH/UI/Core/WHUISettings.h"
 #include "UObject/ConstructorHelpers.h"
 #include "WH/Item/UI/RelicUI/WHRelicStorageWidget.h"
 #include "WH/Record/WHRecordSubsystem.h"
@@ -218,6 +223,51 @@ void AWHPlayerController::Client_ShowCombatText_Implementation(FVector_NetQuanti
 	Message.Amount = Amount;
 	Message.Type = Type;
 	WHMessageTags::Broadcast(this, WHMessageTags::Combat_TextShown, Message);
+}
+
+void AWHPlayerController::Client_UpdateTutorialProgress_Implementation(const FWHTutorialProgressStruct& Progress)
+{
+	TutorialProgress = Progress;
+	AddTutorialInput();
+	WHMessageTags::Broadcast(this, WHMessageTags::Tutorial_ProgressChanged, Progress);
+}
+
+void AWHPlayerController::AddTutorialInput()
+{
+	if (bTutorialInputAdded || !IsLocalController())
+	{
+		return;
+	}
+
+	const FWHTutorialSettingsStruct& Settings = GetDefault<UWHUISettings>()->Tutorial;
+	UInputMappingContext* Context = Settings.InputContext.LoadSynchronous();
+	UInputAction* ExitAction = Settings.ExitAction.LoadSynchronous();
+	UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(InputComponent);
+	UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer());
+	if (!Context || !ExitAction || !Input || !Subsystem)
+	{
+		return;
+	}
+
+	Subsystem->AddMappingContext(Context, Settings.InputPriority);
+	Input->BindAction(ExitAction, ETriggerEvent::Started, this, &ThisClass::RequestFinishTutorial);
+	bTutorialInputAdded = true;
+}
+
+void AWHPlayerController::RequestFinishTutorial()
+{
+	if (TutorialProgress.IsValid())
+	{
+		Server_RequestFinishTutorial();
+	}
+}
+
+void AWHPlayerController::Server_RequestFinishTutorial_Implementation()
+{
+	if (AWHTutorialGameMode* GameMode = GetWorld()->GetAuthGameMode<AWHTutorialGameMode>())
+	{
+		GameMode->FinishTutorialAndTravelToHub();
+	}
 }
 
 void AWHPlayerController::Client_ReceiveRunResult_Implementation(const FWHRunResultStruct& Result)

@@ -98,6 +98,9 @@ private:
 
 	void SetLockTarget(AActor* NewTarget);
 
+	/** 서버: Message.Combat.LockOnChanged (튜토리얼 목표 감지) */
+	void BroadcastLockOnChanged() const;
+
 	/** 화면 정면에서 고르기 (8) */
 	AActor* FindInitialTarget() const;
 

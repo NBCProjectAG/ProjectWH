@@ -1,5 +1,12 @@
 #include "WHTutorialGameMode.h"
+#include "Engine/DataTable.h"
+#include "EngineUtils.h"
+#include "WH/Monster/WHMonsterCharacterBase.h"
+#include "TimerManager.h"
+#include "WH/AbilitySystem/Component/WHAugmentComponent.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Characters/WHHeroData.h"
+#include "WH/Combat/WHCombatMessageTypes.h"
 #include "WH/Core/WHPlayerController.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/Flow/WHFrontendFlowSubsystem.h"
@@ -15,37 +22,272 @@ AWHTutorialGameMode::AWHTutorialGameMode()
 void AWHTutorialGameMode::BeginPlay()
 {
 	Super::BeginPlay();
-
-	const EWHTutorialStepType PreviousStep = CurrentStep;
-	CurrentStep = EWHTutorialStepType::Movement;
-	BroadcastStepChanged(CurrentStep, PreviousStep);
+	EnsureStarted();
 }
 
-bool AWHTutorialGameMode::AdvanceStep(EWHTutorialStepType ExpectedCurrentStep)
+void AWHTutorialGameMode::RecordPlacedEnemies()
 {
-	if (CurrentStep != ExpectedCurrentStep)
+	if (bEnemiesRecorded)
 	{
-		return false;
+		return;
+	}
+	bEnemiesRecorded = true;
+
+	TArray<AActor*> Placed;
+	for (TActorIterator<AWHMonsterCharacterBase> It(GetWorld()); It; ++It)
+	{
+		Placed.Add(*It);
+	}
+	for (AActor* Actor : Placed)
+	{
+		Enemies.Add({ nullptr, Actor->GetClass(), Actor->GetActorTransform(), Actor->Tags.IsEmpty() ? NAME_None : Actor->Tags[0] });
+		Actor->Destroy();
+	}
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		MonsterDiedListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			WHMessageTags::Combat_MonsterDied, this, &ThisClass::HandleMonsterDied);
+	}
+}
+
+void AWHTutorialGameMode::ApplyEnemyGroup(FName Group)
+{
+	ActiveEnemyGroup = Group;
+	for (FTutorialEnemy& Enemy : Enemies)
+	{
+		const bool bWanted = !Group.IsNone() && Enemy.Group == Group;
+		AActor* Actor = Enemy.Actor.Get();
+		if (!bWanted && Actor)
+		{
+			Actor->Destroy();
+			Enemy.Actor = nullptr;
+		}
+		else if (bWanted && !Actor)
+		{
+			SpawnEnemy(Enemy);
+		}
+	}
+}
+
+void AWHTutorialGameMode::SpawnEnemy(FTutorialEnemy& Enemy)
+{
+	FActorSpawnParameters SpawnInfo;
+	SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	Enemy.Actor = GetWorld()->SpawnActor<AActor>(Enemy.Class, Enemy.Transform, SpawnInfo);
+}
+
+void AWHTutorialGameMode::HandleMonsterDied(FGameplayTag Channel, const FWHMonsterDiedMessageStruct& Message)
+{
+	const int32 Index = Enemies.IndexOfByPredicate([&Message](const FTutorialEnemy& Enemy) { return Enemy.Actor.Get() == Message.Monster; });
+	if (Index == INDEX_NONE)
+	{
+		return;
+	}
+	FTimerHandle Handle;
+	GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateUObject(this, &ThisClass::RespawnEnemy, Index),
+		FMath::Max(EnemyRespawnSeconds, KINDA_SMALL_NUMBER), false);
+}
+
+void AWHTutorialGameMode::RespawnEnemy(int32 EnemyIndex)
+{
+	if (!Enemies.IsValidIndex(EnemyIndex))
+	{
+		return;
+	}
+	FTutorialEnemy& Enemy = Enemies[EnemyIndex];
+	if (AActor* Corpse = Enemy.Actor.Get())
+	{
+		Corpse->Destroy();
+	}
+	Enemy.Actor = nullptr;
+
+	// 그 사이 단계가 바뀌어 묶음이 들어갔으면 다시 살리지 않는다
+	if (!ActiveEnemyGroup.IsNone() && Enemy.Group == ActiveEnemyGroup)
+	{
+		SpawnEnemy(Enemy);
+	}
+}
+
+void AWHTutorialGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	MonsterDiedListener.Unregister();
+	HitListener.Unregister();
+	LockOnListener.Unregister();
+	CollapseListener.Unregister();
+	DashListener.Unregister();
+	DodgeListener.Unregister();
+	GetWorldTimerManager().ClearTimer(AdvanceTimer);
+	GetWorldTimerManager().ClearTimer(ComboResetTimer);
+	Super::EndPlay(EndPlayReason);
+}
+
+void AWHTutorialGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
+{
+	Super::HandleStartingNewPlayer_Implementation(NewPlayer);
+
+	// 플레이어가 BeginPlay보다 먼저 들어올 수 있다
+	EnsureStarted();
+	SendProgress(NewPlayer);
+}
+
+UClass* AWHTutorialGameMode::GetDefaultPawnClassForController_Implementation(AController* InController)
+{
+	if (HeroData)
+	{
+		if (UClass* PawnClass = HeroData->PawnClass.LoadSynchronous())
+		{
+			return PawnClass;
+		}
+	}
+	return Super::GetDefaultPawnClassForController_Implementation(InController);
+}
+
+APawn* AWHTutorialGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform)
+{
+	UClass* PawnClass = HeroData ? HeroData->PawnClass.LoadSynchronous() : nullptr;
+	if (!PawnClass)
+	{
+		UE_LOG(LogGameMode, Warning, TEXT("[WHTutorialGameMode] HeroData or its PawnClass not set; hero stats will stay 0"));
+		return Super::SpawnDefaultPawnAtTransform_Implementation(NewPlayer, SpawnTransform);
 	}
 
-	const uint8 NextStepInt = static_cast<uint8>(CurrentStep) + 1;
-	if (NextStepInt > static_cast<uint8>(EWHTutorialStepType::Complete))
+	// 영웅 정의는 PossessedBy(능력치 초기화) 전에 들어가 있어야 한다 (AWHGameMode와 같은 방식)
+	FActorSpawnParameters SpawnInfo;
+	SpawnInfo.Instigator = GetInstigator();
+	SpawnInfo.ObjectFlags |= RF_Transient;
+	SpawnInfo.bDeferConstruction = true;
+	AWHCharacter* Character = GetWorld()->SpawnActor<AWHCharacter>(PawnClass, SpawnTransform, SpawnInfo);
+	if (!Character)
 	{
-		return false;
+		return nullptr;
+	}
+	Character->SetHeroData(HeroData);
+	Character->FinishSpawning(SpawnTransform);
+	return Character;
+}
+
+void AWHTutorialGameMode::FinishRestartPlayer(AController* NewPlayer, const FRotator& StartRotation)
+{
+	Super::FinishRestartPlayer(NewPlayer, StartRotation);
+
+	// 증강 컴포넌트 BeginPlay 뒤에 고른다
+	TWeakObjectPtr<AController> WeakPlayer = NewPlayer;
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WeakPlayer]()
+	{
+		const AWHCharacter* Character = WeakPlayer.IsValid() ? Cast<AWHCharacter>(WeakPlayer->GetPawn()) : nullptr;
+		const AWHPlayerState* WHPS = WeakPlayer.IsValid() ? WeakPlayer->GetPlayerState<AWHPlayerState>() : nullptr;
+		if (Character && Character->GetAugmentComponent() && WHPS && WHPS->GetStartingElement().IsNone())
+		{
+			Character->GetAugmentComponent()->RequestSelectStartingElement(StartingElement);
+		}
+	}));
+}
+
+void AWHTutorialGameMode::EnsureStarted()
+{
+	if (CurrentIndex != INDEX_NONE)
+	{
+		return;
 	}
 
-	const EWHTutorialStepType PreviousStep = CurrentStep;
-	CurrentStep = static_cast<EWHTutorialStepType>(NextStepInt);
+	Steps.Reset();
+	if (StepTable)
+	{
+		for (const FName& RowName : StepTable->GetRowNames())
+		{
+			if (const FWHTutorialStepStruct* Row = StepTable->FindRow<FWHTutorialStepStruct>(RowName, TEXT("WHTutorial")))
+			{
+				Steps.Add(*Row);
+			}
+		}
+	}
+	if (Steps.IsEmpty())
+	{
+		UE_LOG(LogGameMode, Warning, TEXT("[WHTutorialGameMode] StepTable is empty or not set"));
+		return;
+	}
 
-	BroadcastStepChanged(CurrentStep, PreviousStep);
-	return true;
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(this);
+		HitListener = Messages.RegisterListener(WHMessageTags::Combat_HitDealt, this, &ThisClass::HandleHitDealt);
+		LockOnListener = Messages.RegisterListener(WHMessageTags::Combat_LockOnChanged, this, &ThisClass::HandleLockOnChanged);
+		CollapseListener = Messages.RegisterListener(WHMessageTags::Combat_Collapsed, this, &ThisClass::HandleCollapsed);
+		DashListener = Messages.RegisterListener(WHMessageTags::Combat_Dashed, this, &ThisClass::HandleDashed);
+		DodgeListener = Messages.RegisterListener(WHMessageTags::Combat_PerfectDodged, this, &ThisClass::HandlePerfectDodged);
+	}
+
+	RecordPlacedEnemies();
+	StartStep(0);
+}
+
+void AWHTutorialGameMode::StartStep(int32 Index)
+{
+	GetWorldTimerManager().ClearTimer(ComboResetTimer);
+	CurrentIndex = Index;
+	Count = 0;
+	bCompleted = false;
+	LastCountTime = -1.0;
+	ApplyEnemyGroup(Steps[Index].EnemyGroup);
+	SendProgress();
+}
+
+void AWHTutorialGameMode::AdvanceStep()
+{
+	if (Steps.IsValidIndex(CurrentIndex + 1))
+	{
+		StartStep(CurrentIndex + 1);
+	}
+}
+
+void AWHTutorialGameMode::ResetCombo()
+{
+	if (!bCompleted && Count > 0)
+	{
+		Count = 0;
+		SendProgress();
+	}
+}
+
+void AWHTutorialGameMode::ReportObjective(EWHTutorialObjectiveType Type)
+{
+	if (!Steps.IsValidIndex(CurrentIndex) || bCompleted || Type == EWHTutorialObjectiveType::None)
+	{
+		return;
+	}
+
+	const FWHTutorialStepStruct& Step = Steps[CurrentIndex];
+	if (Step.Objective != Type)
+	{
+		return;
+	}
+
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (LastCountTime >= 0.0 && Now - LastCountTime < HitMergeSeconds)
+	{
+		return;
+	}
+	LastCountTime = Now;
+
+	Count = FMath::Min(Count + 1, Step.RequiredCount);
+	if (Count >= Step.RequiredCount)
+	{
+		bCompleted = true;
+		GetWorldTimerManager().ClearTimer(ComboResetTimer);
+		GetWorldTimerManager().SetTimer(AdvanceTimer, this, &ThisClass::AdvanceStep, FMath::Max(CompletedHoldSeconds, KINDA_SMALL_NUMBER), false);
+	}
+	else if (Step.ComboResetSeconds > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(ComboResetTimer, this, &ThisClass::ResetCombo, Step.ComboResetSeconds, false);
+	}
+	SendProgress();
 }
 
 void AWHTutorialGameMode::FinishTutorialAndTravelToHub()
 {
-	if (CurrentStep != EWHTutorialStepType::Complete)
+	if (!IsFinalStep())
 	{
-		UE_LOG(LogGameMode, Warning, TEXT("[WHTutorialGameMode] FinishTutorialAndTravelToHub ignored: CurrentStep (%d) is not Complete"), static_cast<int32>(CurrentStep));
+		UE_LOG(LogGameMode, Warning, TEXT("[WHTutorialGameMode] FinishTutorialAndTravelToHub ignored: step %d is not the final step"), CurrentIndex);
 		return;
 	}
 
@@ -58,12 +300,84 @@ void AWHTutorialGameMode::FinishTutorialAndTravelToHub()
 	}
 }
 
-void AWHTutorialGameMode::BroadcastStepChanged(EWHTutorialStepType NewStep, EWHTutorialStepType PreviousStep)
+FWHTutorialProgressStruct AWHTutorialGameMode::MakeProgress() const
 {
-	OnTutorialStepChanged.Broadcast(NewStep, PreviousStep);
+	FWHTutorialProgressStruct Progress;
+	if (Steps.IsValidIndex(CurrentIndex))
+	{
+		const FWHTutorialStepStruct& Step = Steps[CurrentIndex];
+		Progress.StepIndex = CurrentIndex;
+		Progress.StageText = Step.StageText;
+		Progress.Description = Step.Description;
+		Progress.Count = Count;
+		Progress.RequiredCount = Step.RequiredCount;
+		Progress.bShowCount = Step.bShowCount && Step.Objective != EWHTutorialObjectiveType::None;
+		Progress.bCompleted = bCompleted;
+	}
+	return Progress;
+}
 
-	FWHTutorialStepChangedStruct Payload;
-	Payload.NewStep = NewStep;
-	Payload.PreviousStep = PreviousStep;
-	WHMessageTags::Broadcast(this, WHMessageTags::Tutorial_StepChanged, Payload);
+void AWHTutorialGameMode::SendProgress(APlayerController* OnlyTo) const
+{
+	const FWHTutorialProgressStruct Progress = MakeProgress();
+	if (!Progress.IsValid())
+	{
+		return;
+	}
+
+	if (AWHPlayerController* Target = Cast<AWHPlayerController>(OnlyTo))
+	{
+		Target->Client_UpdateTutorialProgress(Progress);
+		return;
+	}
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (AWHPlayerController* PC = Cast<AWHPlayerController>(It->Get()))
+		{
+			PC->Client_UpdateTutorialProgress(Progress);
+		}
+	}
+}
+
+void AWHTutorialGameMode::HandleHitDealt(FGameplayTag Channel, const FWHHitDealtMessageStruct& Message)
+{
+	static const FGameplayTag Skill1Tag = FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill1"));
+	static const FGameplayTag Skill2Tag = FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill2"));
+	static const FGameplayTag BasicAttackTag = FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"));
+
+	if (Message.SourceTags.HasTagExact(Skill1Tag))
+	{
+		ReportObjective(EWHTutorialObjectiveType::Skill1Hit);
+	}
+	else if (Message.SourceTags.HasTagExact(Skill2Tag))
+	{
+		ReportObjective(EWHTutorialObjectiveType::Skill2Hit);
+	}
+	else if (Message.SourceTags.HasTagExact(BasicAttackTag))
+	{
+		ReportObjective(Message.bDirect ? EWHTutorialObjectiveType::MeleeBasicAttackHit : EWHTutorialObjectiveType::RangedBasicAttackHit);
+	}
+}
+
+void AWHTutorialGameMode::HandleLockOnChanged(FGameplayTag Channel, const FWHLockOnChangedMessageStruct& Message)
+{
+	if (Message.Target)
+	{
+		ReportObjective(EWHTutorialObjectiveType::LockOn);
+	}
+}
+
+void AWHTutorialGameMode::HandleCollapsed(FGameplayTag Channel, const FWHCollapsedMessageStruct& Message)
+{
+	ReportObjective(EWHTutorialObjectiveType::Collapse);
+}
+
+void AWHTutorialGameMode::HandleDashed(FGameplayTag Channel, const FWHDashedMessageStruct& Message)
+{
+	ReportObjective(EWHTutorialObjectiveType::Dash);
+}
+
+void AWHTutorialGameMode::HandlePerfectDodged(FGameplayTag Channel, const FWHPerfectDodgedMessageStruct& Message)
+{
+	ReportObjective(EWHTutorialObjectiveType::PerfectDodge);
 }

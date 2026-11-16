@@ -4,6 +4,8 @@
 #include "Engine/DeveloperSettings.h"
 #include "Fonts/SlateFontInfo.h"
 #include "InputCoreTypes.h"
+#include "Layout/Margin.h"
+#include "Styling/SlateBrush.h"
 #include "WH/PCG/WHRoomTypes.h"
 #include "WHUISettings.generated.h"
 
@@ -680,6 +682,45 @@ struct FWHFloorMapSettingsStruct
 	const FWHFloorMapRoomDisplayStruct& GetRoomDisplay(const struct FWHFloorMapNodeStruct* Node) const;
 };
 
+/** 튜토리얼 목표 안내 (UWHTutorialObjectiveWidget) */
+USTRUCT()
+struct FWHTutorialSettingsStruct
+{
+	GENERATED_BODY()
+
+	/** 왼쪽 위 목표 안내 위젯 (WBP_WHTutorialObjective). 튜토리얼 진행을 받기 전엔 숨어 있다 */
+	UPROPERTY(EditAnywhere, Category = "Widget")
+	TSoftClassPtr<UUserWidget> ObjectiveWidgetClass;
+
+	/** 달성 체크 색 (complete) */
+	UPROPERTY(EditAnywhere, Category = "Color")
+	FLinearColor CompleteColor = FLinearColor(0.25f, 0.95f, 0.35f, 1.0f);
+
+	/** 안내문 <Key>ESC</> 키캡 바탕 (T_WHUI_KeyCap, 9-slice) */
+	UPROPERTY(EditAnywhere, Category = "Key Cap")
+	FSlateBrush KeyCapBrush;
+
+	UPROPERTY(EditAnywhere, Category = "Key Cap")
+	FSlateFontInfo KeyCapFont;
+
+	UPROPERTY(EditAnywhere, Category = "Key Cap")
+	FLinearColor KeyCapTextColor = FLinearColor(0.863f, 0.799f, 0.672f, 1.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Key Cap")
+	FMargin KeyCapPadding = FMargin(6.0f, 1.0f);
+
+	/** 튜토리얼에서만 붙는 입력 매핑 (ESC → ExitAction) */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TSoftObjectPtr<UInputMappingContext> InputContext;
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	int32 InputPriority = 1;
+
+	/** 마지막 단계(자유 연습)에서 튜토리얼을 마치는 입력 */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TSoftObjectPtr<UInputAction> ExitAction;
+};
+
 /**
  * 프로젝트 설정 → Game → WH UI. UI 매니저가 띄우는 위젯 클래스를 한 곳에서 지정한다.
  * C++에 에셋 경로를 하드코딩하지 않는다.
@@ -803,4 +844,7 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Floor Map")
 	FWHFloorMapSettingsStruct FloorMap;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Tutorial")
+	FWHTutorialSettingsStruct Tutorial;
 };

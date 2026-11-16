@@ -15,7 +15,7 @@ namespace WHMessageTags
 {
 	// Frontend / Tutorial (클라이언트 로컬)
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Frontend_PhaseChanged);
-	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Tutorial_StepChanged);
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Tutorial_ProgressChanged);	// 서버 Client RPC를 받은 로컬 플레이어 클라이언트
 
 	// Session / Lobby
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Session_StateChanged);
@@ -71,6 +71,13 @@ namespace WHMessageTags
 
 	// Combat (서버 Client RPC를 받은 로컬 플레이어 클라이언트)
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Combat_TextShown);
+	// Combat (서버 전용)
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Combat_HitDealt);
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Combat_LockOnChanged);
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Combat_Collapsed);
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Combat_MonsterDied);
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Combat_Dashed);
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Combat_PerfectDodged);
 
 	// Loot (서버 권위, 클라이언트는 OnRep에서 수신)
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Loot_AllLooted);

@@ -201,6 +201,9 @@ private:
 	/** 서버: 입힌 피해는 때린 플레이어에게, 받은 피해·회복은 맞은 플레이어에게 머리 위 숫자를 보낸다 */
 	void SendCombatText(const FGameplayEffectModCallbackData& Data, float HealthBefore, bool bCritical) const;
 
+	/** 서버: 플레이어가 몬스터에게 피해를 입혔으면 Message.Combat.HitDealt (튜토리얼 목표 감지) */
+	void BroadcastHitDealt(const FGameplayEffectModCallbackData& Data, float HealthBefore) const;
+
 	float HealthBeforeExecute = 0.f;
 
 	/** 피해 계산(Execution) → PostGameplayEffectExecute 사이에만 쓰는 치명타 표시 */

@@ -6,7 +6,9 @@
 #include "EngineUtils.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
+#include "WH/Combat/WHCombatMessageTypes.h"
 #include "WH/Combat/WHCombatStatics.h"
+#include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Combat/WHCombatSettings.h"
 
 AWHCosmicCollapse::AWHCosmicCollapse()
@@ -40,6 +42,11 @@ void AWHCosmicCollapse::BeginPlay()
 	{
 		return;
 	}
+
+	FWHCollapsedMessageStruct CollapsedMessage;
+	CollapsedMessage.Instigator = GetInstigator();
+	CollapsedMessage.Target = CollapsedTarget;
+	WHMessageTags::Broadcast(this, WHMessageTags::Combat_Collapsed, CollapsedMessage);
 
 	// The collapsing enemy itself takes one hit and never counts as "touched" (its stacks are already spent)
 	if (CollapsedTarget)

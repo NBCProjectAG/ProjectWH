@@ -2,6 +2,8 @@
 #include "Net/UnrealNetwork.h"
 #include "GameplayEffectExtension.h"
 #include "WH/Characters/WHCharacter.h"
+#include "WH/Combat/WHCombatMessageTypes.h"
+#include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Core/WHPlayerController.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
@@ -334,6 +336,32 @@ void UWHCharacterAttributeSet::SendCombatText(const FGameplayEffectModCallbackDa
 	}
 }
 
+void UWHCharacterAttributeSet::BroadcastHitDealt(const FGameplayEffectModCallbackData& Data, float HealthBefore) const
+{
+	AActor* Target = Data.Target.AbilityActorInfo.IsValid() ? Data.Target.AbilityActorInfo->AvatarActor.Get() : nullptr;
+	if (!Target || !Target->HasAuthority() || HealthBefore <= 0.f || Data.EvaluatedData.Magnitude >= 0.f
+		|| !Cast<AWHMonsterCharacterBase>(Target))
+	{
+		return;
+	}
+
+	const FGameplayEffectContextHandle& Context = Data.EffectSpec.GetContext();
+	const UAbilitySystemComponent* SourceASC = Context.GetOriginalInstigatorAbilitySystemComponent();
+	AWHCharacter* Attacker = SourceASC ? Cast<AWHCharacter>(SourceASC->GetAvatarActor()) : nullptr;
+	if (!Attacker)
+	{
+		return;
+	}
+
+	FWHHitDealtMessageStruct Message;
+	Message.Attacker = Attacker;
+	Message.Target = Target;
+	Message.SourceTags = *Data.EffectSpec.CapturedSourceTags.GetAggregatedTags();
+	// 근접은 능력이 캐릭터에서 바로 스펙을 만든다(원인 = 캐릭터). 투사체·장판은 그 액터가 원인
+	Message.bDirect = Context.GetEffectCauser() == Attacker;
+	WHMessageTags::Broadcast(Attacker, WHMessageTags::Combat_HitDealt, Message);
+}
+
 void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
 {
 	Super::PostGameplayEffectExecute(Data);
@@ -343,6 +371,7 @@ void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMo
 		SetHealth(FMath::Clamp(GetHealth(), 0.f, GetMaxHealth()));
 		RecordHealthChange(Data, HealthBeforeExecute);
 		SendCombatText(Data, HealthBeforeExecute, bPendingCriticalHit);
+		BroadcastHitDealt(Data, HealthBeforeExecute);
 		bPendingCriticalHit = false;
 
 		AActor* AvatarActor = Data.Target.AbilityActorInfo.IsValid() ? Data.Target.AbilityActorInfo->AvatarActor.Get() : nullptr;
