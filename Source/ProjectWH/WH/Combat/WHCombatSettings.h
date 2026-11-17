@@ -71,6 +71,21 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Dodge", meta = (Categories = "Event"))
 	FGameplayTag AttackDodgedEventTag;
 
+	/**
+	 * 회피 중 적 근접 공격 판정(UWHMonsterWeaponHitbox)이 열려 있고 그 상자에서 이 거리 안이면 맞지 않아도 퍼펙트 회피.
+	 * 피하면서 멀어져 무기가 아예 안 닿아도 인정된다. 0이면 실제로 막은 피해만 인정
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Dodge", meta = (ClampMin = "0.0", Units = "cm"))
+	float PerfectDodgeNearMissDistance = 100.f;
+
+	/** 회피가 끝난 뒤에도 이 시간 동안은 위 근접 판정을 인정한다 (조금 일찍 누른 경우) */
+	UPROPERTY(Config, EditAnywhere, Category = "Dodge", meta = (ClampMin = "0.0", Units = "s"))
+	float PerfectDodgeLateGraceSeconds = 0.15f;
+
+	/** 근접 판정 검사 간격 (회피 중에만 돈다) */
+	UPROPERTY(Config, EditAnywhere, Category = "Dodge", meta = (ClampMin = "0.01", Units = "s"))
+	float PerfectDodgeCheckInterval = 0.03f;
+
 	/** StaggerEffect를 처음 쓸 때 로드해 붙들어 둔다 (GC가 내리지 않게) */
 	UPROPERTY(Transient)
 	TSubclassOf<UGameplayEffect> LoadedStaggerEffect;

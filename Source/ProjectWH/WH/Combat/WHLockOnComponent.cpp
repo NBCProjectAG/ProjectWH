@@ -9,6 +9,8 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "WH/Boss/WHBossMonsterBase.h"
+#include "WH/Combat/WHCombatMessageTypes.h"
+#include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/UI/InGame/WHLockOnMarkerWidget.h"
 
@@ -135,11 +137,24 @@ void UWHLockOnComponent::SetLockTarget(AActor* NewTarget)
 	{
 		Server_SetLockTarget(NewTarget);
 	}
+	else
+	{
+		BroadcastLockOnChanged();
+	}
 }
 
 void UWHLockOnComponent::Server_SetLockTarget_Implementation(AActor* NewTarget)
 {
 	LockTarget = IsLockableActor(NewTarget) ? NewTarget : nullptr;
+	BroadcastLockOnChanged();
+}
+
+void UWHLockOnComponent::BroadcastLockOnChanged() const
+{
+	FWHLockOnChangedMessageStruct Message;
+	Message.Owner = GetOwner();
+	Message.Target = LockTarget.Get();
+	WHMessageTags::Broadcast(this, WHMessageTags::Combat_LockOnChanged, Message);
 }
 
 void UWHLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)

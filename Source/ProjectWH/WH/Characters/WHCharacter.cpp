@@ -48,6 +48,9 @@
 #include "ProjectWH.h"
 #include "../Input/WHInputUserSettings.h"
 #include "WH/UI/InGame/WHFloorMapWidget.h"
+#include "EngineUtils.h"
+#include "WH/Monster/WHMonsterCharacterBase.h"
+#include "WH/Monster/Hitbox/WHMonsterWeaponHitbox.h"
 
 AWHCharacter::AWHCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UWHCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -1951,6 +1954,53 @@ void AWHCharacter::OnDodgingTagChanged(const FGameplayTag Tag, int32 NewCount)
 	if (NewCount > 0)
 	{
 		bDodgeRewarded = false;
+	}
+
+	const UWHCombatSettings* Settings = GetDefault<UWHCombatSettings>();
+	if (!HasAuthority() || Settings->PerfectDodgeNearMissDistance <= 0.f)
+	{
+		return;
+	}
+	if (NewCount > 0)
+	{
+		NearMissDodgeEndTime = TNumericLimits<double>::Max();
+		GetWorldTimerManager().SetTimer(NearMissDodgeTimer, this, &AWHCharacter::CheckNearMissDodge, Settings->PerfectDodgeCheckInterval, true, 0.f);
+	}
+	else
+	{
+		NearMissDodgeEndTime = GetWorld()->GetTimeSeconds() + Settings->PerfectDodgeLateGraceSeconds;
+	}
+}
+
+void AWHCharacter::CheckNearMissDodge()
+{
+	if (bDodgeRewarded || GetWorld()->GetTimeSeconds() > NearMissDodgeEndTime)
+	{
+		GetWorldTimerManager().ClearTimer(NearMissDodgeTimer);
+		return;
+	}
+
+	const float Margin = GetDefault<UWHCombatSettings>()->PerfectDodgeNearMissDistance + GetCapsuleComponent()->GetScaledCapsuleRadius();
+	const FVector Location = GetActorLocation();
+	for (TActorIterator<AWHMonsterCharacterBase> It(GetWorld()); It; ++It)
+	{
+		TInlineComponentArray<UWHMonsterWeaponHitbox*> Hitboxes(*It);
+		for (const UWHMonsterWeaponHitbox* Hitbox : Hitboxes)
+		{
+			if (!Hitbox->IsHitWindowOpen())
+			{
+				continue;
+			}
+			// 상자 좌표계에서 각 축 거리가 (상자 반쪽 + 여유) 안이면 근접
+			const FVector Local = Hitbox->GetComponentTransform().InverseTransformPositionNoScale(Location).GetAbs();
+			const FVector Reach = Hitbox->GetScaledBoxExtent() + FVector(Margin, Margin, Margin + GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+			if (Local.X <= Reach.X && Local.Y <= Reach.Y && Local.Z <= Reach.Z)
+			{
+				OnDamageDodged();
+				GetWorldTimerManager().ClearTimer(NearMissDodgeTimer);
+				return;
+			}
+		}
 	}
 }
 

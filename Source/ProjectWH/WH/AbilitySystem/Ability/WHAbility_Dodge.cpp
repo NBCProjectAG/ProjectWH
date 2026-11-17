@@ -8,6 +8,8 @@
 #include "WH/Combat/WHCombatSettings.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
+#include "WH/Combat/WHCombatMessageTypes.h"
+#include "WH/Core/Message/WHMessageTags.h"
 
 UWHAbility_Dodge::UWHAbility_Dodge()
 {
@@ -210,6 +212,10 @@ void UWHAbility_Dodge::ApplyPerfectDodgeReward()
 		{
 			WHPS->AddStat(EWHStatType::PerfectDodges);
 		}
+
+		FWHPerfectDodgedMessageStruct Message;
+		Message.Character = GetAvatarActorFromActorInfo();
+		WHMessageTags::Broadcast(Message.Character, WHMessageTags::Combat_PerfectDodged, Message);
 	}
 
 	// Apply random stat boost buff if server

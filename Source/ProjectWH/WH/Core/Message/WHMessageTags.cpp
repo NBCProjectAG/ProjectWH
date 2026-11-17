@@ -3,7 +3,7 @@
 namespace WHMessageTags
 {
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Frontend_PhaseChanged, "Message.Frontend.PhaseChanged", "Client-local frontend phase changed (FWHFrontendPhaseChangedStruct)");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Tutorial_StepChanged, "Message.Tutorial.StepChanged", "Tutorial practice step advanced (FWHTutorialStepChangedStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Tutorial_ProgressChanged, "Message.Tutorial.ProgressChanged", "Local player's tutorial step/count changed (FWHTutorialProgressStruct)");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Session_StateChanged, "Message.Session.StateChanged", "Session matching FSM state changed (FWHSessionStateChangedMessageStruct)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Session_CreateCompleted, "Message.Session.CreateCompleted", "CreateSession finished (FWHSessionResultMessageStruct)");
@@ -44,6 +44,12 @@ namespace WHMessageTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Interaction_FocusChanged, "Message.Interaction.FocusChanged", "Local player's interaction target changed; show/hide the prompt (FWHInteractionFocusMessageStruct)");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Combat_TextShown, "Message.Combat.TextShown", "Local player should show a floating damage/heal number (FWHCombatTextMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Combat_HitDealt, "Message.Combat.HitDealt", "Server: a player damaged a monster (FWHHitDealtMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Combat_LockOnChanged, "Message.Combat.LockOnChanged", "Server: a player's lock-on target changed (FWHLockOnChangedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Combat_Collapsed, "Message.Combat.Collapsed", "Server: a Cosmic collapse started (FWHCollapsedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Combat_MonsterDied, "Message.Combat.MonsterDied", "Server: a monster died (FWHMonsterDiedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Combat_Dashed, "Message.Combat.Dashed", "Server: a player dashed, once per chained dash (FWHDashedMessageStruct)");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Combat_PerfectDodged, "Message.Combat.PerfectDodged", "Server: a player dodged an enemy attack (FWHPerfectDodgedMessageStruct)");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Loot_AllLooted, "Message.Loot.AllLooted", "Every connected player took their share of a corpse/chest; the owner decides removal (FWHLootAllLootedMessageStruct)");
 

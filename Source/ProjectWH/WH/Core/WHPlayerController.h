@@ -5,6 +5,7 @@
 #include "WH/Combat/WHDamageTypes.h"
 #include "WH/Interaction/WHBonfire.h"
 #include "WH/Record/WHRecordTypes.h"
+#include "WH/Tutorial/WHTutorialTypes.h"
 #include "WHPlayerController.generated.h"
 
 class ALevelSequenceActor;
@@ -101,6 +102,13 @@ public:
 	UFUNCTION(Client, Unreliable)
 	void Client_ShowCombatText(FVector_NetQuantize Location, int32 Amount, EWHCombatTextType Type);
 
+	/** 튜토리얼 진행 (AWHTutorialGameMode). 받으면 저장해 두고 Message.Tutorial.ProgressChanged로 UI에 넘긴다 */
+	UFUNCTION(Client, Reliable)
+	void Client_UpdateTutorialProgress(const FWHTutorialProgressStruct& Progress);
+
+	/** 마지막으로 받은 튜토리얼 진행 (위젯이 늦게 만들어졌을 때 처음 상태를 읽는다). 튜토리얼이 아니면 IsValid() false */
+	const FWHTutorialProgressStruct& GetTutorialProgress() const { return TutorialProgress; }
+
 	/**
 	 * 서버: 새 층의 시작 방을 이 클라에 알린다 (UWHRunState_Floor). 그 방 액터가 이 클라에 실제로 복제되면
 	 * OnRep이 Server_NotifyFloorReady를 보내고, 서버는 전원이 받은 뒤에 플레이어를 시작 방으로 옮긴다.
@@ -141,6 +149,9 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
 
+	/** 로딩화면(레벨 이동·층 이동)이 떠 있는 동안은 입력을 아무 데도 보내지 않는다 (캐릭터·컨트롤러 모두) */
+	virtual void BuildInputStack(TArray<UInputComponent*>& InputStack) override;
+
 	/** 유물 보관함 창 여닫기 (기본 IA_Inventory = I) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Input")
 	TObjectPtr<class UInputAction> RelicStorageAction;
@@ -148,6 +159,16 @@ protected:
 	void ToggleRelicStorage();
 
 private:
+	/** 튜토리얼 나가기 입력 (WH UI 설정 → Tutorial). 첫 진행을 받을 때 매핑을 붙인다 */
+	void AddTutorialInput();
+	void RequestFinishTutorial();
+
+	UFUNCTION(Server, Reliable)
+	void Server_RequestFinishTutorial();
+
+	FWHTutorialProgressStruct TutorialProgress;
+	bool bTutorialInputAdded = false;
+
 	void PlayCutscene(EWHBonfireCutsceneType Type, ULevelSequence* Sequence, const FTransform& Origin);
 
 	UFUNCTION()
