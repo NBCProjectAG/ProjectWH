@@ -12,6 +12,7 @@
 #include "WH/AbilitySystem/Component/WHStatusEffectComponent.h"
 #include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
 #include "WH/Monster/Ability/WHMonsterAbility_Stagger.h"
+#include "WH/Combat/WHCombatMessageTypes.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "WH/Combat/WHCombatSettings.h"
 #include "WH/Core/WHGameState.h"
@@ -337,6 +338,9 @@ void AWHMonsterCharacterBase::EnterDeadState(bool bReportNoise)
 	}
 
 	bIsDead = true;
+	FWHMonsterDiedMessageStruct DiedMessage;
+	DiedMessage.Monster = this;
+	WHMessageTags::Broadcast(this, WHMessageTags::Combat_MonsterDied, DiedMessage);
     UWHMonsterAudioComponent::Emit(this,TEXT("Death"),GetActorLocation());
 	StopBlocking();
 	

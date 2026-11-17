@@ -115,6 +115,9 @@ public:
 	/** 층 생성이 끝났다 — 등장 연출이 끝나는 대로 퇴장하고 화면을 치운다 */
 	void HideFloorLoading();
 
+	/** 층 이동 로딩화면이 떠 있는가 (퇴장 연출 중 포함) */
+	bool IsFloorLoadingShown() const { return FloorLoadingWidget != nullptr; }
+
 	/** 솔로 등반 확인창 (이어 하기/포기 또는 등반/취소). 솔로 출시용으로 파티 보드 대신 뜬다 (UWHUISettings::bSoloOnly) */
 	void ShowRunStartPrompt();
 

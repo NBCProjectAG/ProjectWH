@@ -299,6 +299,16 @@ void UWHUIManagerSubsystem::ShowInGameScreen(APlayerController* PC)
 			WorldWidgets.Add(Widget);
 		}
 	}
+
+	// 튜토리얼 목표 안내: 진행을 받기 전엔 스스로 숨어 있다 (튜토리얼 레벨에서만 보임)
+	if (TSubclassOf<UUserWidget> TutorialClass = GetDefault<UWHUISettings>()->Tutorial.ObjectiveWidgetClass.LoadSynchronous())
+	{
+		if (UUserWidget* Widget = CreateWidget<UUserWidget>(PC, TutorialClass))
+		{
+			Widget->AddToPlayerScreen(GetLayerZOrder(EWHUILayerType::Game) - 1);
+			WorldWidgets.Add(Widget);
+		}
+	}
 }
 
 UUserWidget* UWHUIManagerSubsystem::PushWidget(EWHUILayerType Layer, TSubclassOf<UUserWidget> WidgetClass, bool bBlockGameInput)

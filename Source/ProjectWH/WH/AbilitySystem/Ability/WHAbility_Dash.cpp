@@ -8,6 +8,8 @@
 #include "WH/Characters/WHMotionData.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Animation/AnimInstance.h"
+#include "WH/Combat/WHCombatMessageTypes.h"
+#include "WH/Core/Message/WHMessageTags.h"
 
 UWHAbility_Dash::UWHAbility_Dash()
 {
@@ -124,6 +126,13 @@ void UWHAbility_Dash::StartDash(float DashYaw)
 		Character->SetActorRotation(FRotator(0.0f, DashYaw, 0.0f));
 		// 속도감: 본인 화면만 시야각을 살짝 넓힌다
 		Character->PlayDashCameraKick(Motion->DashDuration);
+
+		if (HasAuthority(&CurrentActivationInfo))
+		{
+			FWHDashedMessageStruct Message;
+			Message.Character = Character;
+			WHMessageTags::Broadcast(Character, WHMessageTags::Combat_Dashed, Message);
+		}
 	}
 
 	// 2번째 대쉬는 처음부터 다른 입력으로 끊을 수 있다

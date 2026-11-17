@@ -667,6 +667,12 @@ private:
 	void OnDodgingTagChanged(const FGameplayTag Tag, int32 NewCount);
 	bool bDodgeRewarded = false;
 
+	/** 서버: 회피 중(+여유 시간) 근처 적 공격 판정이 열려 있으면 맞지 않아도 퍼펙트 회피 (UWHCombatSettings::PerfectDodgeNearMissDistance) */
+	void CheckNearMissDodge();
+	FTimerHandle NearMissDodgeTimer;
+	/** 근접 판정을 그만두는 시각. 회피 중엔 무한대, 회피가 끝나면 여유 시간 뒤 */
+	double NearMissDodgeEndTime = 0.0;
+
 	/** 회피로 씹은 순간의 잔상(서버 제외 모든 머신)과 본인 화면 줌인. Element = 회피한 플레이어의 속성 */
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastDamageDodged(FName Element);
