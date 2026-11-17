@@ -1,6 +1,7 @@
 #include "WHTutorialGameMode.h"
 #include "Engine/DataTable.h"
 #include "EngineUtils.h"
+#include "Engine/AssetManager.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "TimerManager.h"
 #include "WH/AbilitySystem/Component/WHAugmentComponent.h"
@@ -149,6 +150,12 @@ APawn* AWHTutorialGameMode::SpawnDefaultPawnAtTransform_Implementation(AControll
 	{
 		UE_LOG(LogGameMode, Warning, TEXT("[WHTutorialGameMode] HeroData or its PawnClass not set; hero stats will stay 0"));
 		return Super::SpawnDefaultPawnAtTransform_Implementation(NewPlayer, SpawnTransform);
+	}
+
+	// 대쉬·회피 몽타주(MotionData) 등 Game 번들. 맵을 바로 열면(PIE) 로딩 화면의 프리로드를 거치지 않으므로 여기서 마저 올린다
+	if (const TSharedPtr<FStreamableHandle> Handle = UAssetManager::Get().LoadPrimaryAsset(HeroData->GetPrimaryAssetId(), { UWHHeroData::GameBundle }))
+	{
+		Handle->WaitUntilComplete();
 	}
 
 	// 영웅 정의는 PossessedBy(능력치 초기화) 전에 들어가 있어야 한다 (AWHGameMode와 같은 방식)

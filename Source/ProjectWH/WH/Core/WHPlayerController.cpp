@@ -33,6 +33,18 @@ AWHPlayerController::AWHPlayerController()
 	RelicStorageAction = InventoryAction.Object;
 }
 
+void AWHPlayerController::BuildInputStack(TArray<UInputComponent*>& InputStack)
+{
+	const UWHLoadingSubsystem* Loading = GetGameInstance() ? GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>() : nullptr;
+	const UWHUIManagerSubsystem* UIManager = GetLocalPlayer() ? GetLocalPlayer()->GetSubsystem<UWHUIManagerSubsystem>() : nullptr;
+	if ((Loading && Loading->IsLoadingScreenActive()) || (UIManager && UIManager->IsFloorLoadingShown()))
+	{
+		return;
+	}
+
+	Super::BuildInputStack(InputStack);
+}
+
 void AWHPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();

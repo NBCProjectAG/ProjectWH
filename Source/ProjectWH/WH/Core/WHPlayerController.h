@@ -149,6 +149,9 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
 
+	/** 로딩화면(레벨 이동·층 이동)이 떠 있는 동안은 입력을 아무 데도 보내지 않는다 (캐릭터·컨트롤러 모두) */
+	virtual void BuildInputStack(TArray<UInputComponent*>& InputStack) override;
+
 	/** 유물 보관함 창 여닫기 (기본 IA_Inventory = I) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Input")
 	TObjectPtr<class UInputAction> RelicStorageAction;
