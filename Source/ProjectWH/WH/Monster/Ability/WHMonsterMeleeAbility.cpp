@@ -2,6 +2,7 @@
 
 
 #include "WHMonsterMeleeAbility.h"
+#include "WH/Monster/Spitter/WHSpitterAnimationComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Monster/Hitbox/WHMonsterWeaponHitbox.h"
 
@@ -640,8 +641,11 @@ bool UWHMonsterMeleeAbility::CanStartMeleeAttackWithDistance(
         return false;
     }
 
-    const double MaxDistance =
-        FMath::Max(0.f, InStartDistance);
+    // Spitter's BP exposes one range for both selecting an attack and aiming its stream.
+    const auto* Spitter = Monster->FindComponentByClass<UWHSpitterAnimationComponent>();
+    const double MaxDistance = Spitter
+        ? FMath::Clamp(Spitter->Acid.MaxRange, 100.f, 3000.f)
+        : FMath::Max(0.f, InStartDistance);
 
     const double DistanceSquared = FVector::DistSquared2D(MonsterLocation, TargetLocation);
     if (DistanceSquared < FMath::Square(InMinDistance) || DistanceSquared
