@@ -152,6 +152,9 @@ protected:
 	/** 로딩화면(레벨 이동·층 이동)이 떠 있는 동안은 입력을 아무 데도 보내지 않는다 (캐릭터·컨트롤러 모두) */
 	virtual void BuildInputStack(TArray<UInputComponent*>& InputStack) override;
 
+	/** 폰을 새로 잡으면 캐릭터가 입력 매핑을 전부 지운다 (AWHCharacter::PawnClientRestart) → 튜토리얼 매핑을 다시 붙인다 */
+	virtual void ClientRestart_Implementation(APawn* NewPawn) override;
+
 	/** 유물 보관함 창 여닫기 (기본 IA_Inventory = I) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Input")
 	TObjectPtr<class UInputAction> RelicStorageAction;
@@ -159,7 +162,7 @@ protected:
 	void ToggleRelicStorage();
 
 private:
-	/** 튜토리얼 나가기 입력 (WH UI 설정 → Tutorial). 첫 진행을 받을 때 매핑을 붙인다 */
+	/** 튜토리얼 나가기 입력 (WH UI 설정 → Tutorial). 진행을 받을 때·폰을 새로 잡을 때 매핑이 없으면 붙인다. 액션 연결은 한 번만 */
 	void AddTutorialInput();
 	void RequestFinishTutorial();
 
@@ -167,7 +170,7 @@ private:
 	void Server_RequestFinishTutorial();
 
 	FWHTutorialProgressStruct TutorialProgress;
-	bool bTutorialInputAdded = false;
+	bool bTutorialExitBound = false;
 
 	void PlayCutscene(EWHBonfireCutsceneType Type, ULevelSequence* Sequence, const FTransform& Origin);
 
