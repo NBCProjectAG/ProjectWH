@@ -52,10 +52,13 @@ void UWHAbility_BasicAttack::ActivateAbility(
 	// 서버는 근접 주장을 사거리+여유 안에 적이 있을 때만 받아들인다.
 	AWHCharacter* Character = GetWHCharacterFromActorInfo();
 	FHitResult MeleeHit;
+	int32 ClaimedResumeStep = 0;
 	if (TriggerEventData && TriggerEventData->TargetData.Num() > 0 && Character)
 	{
 		Character->SetAttackFacingYaw(GetYawFromTargetData(TriggerEventData->TargetData, Character->GetAttackFacingYaw()));
-		const bool bClaimedMelee = TriggerEventData->EventMagnitude > 0.5f;
+		const int32 Magnitude = FMath::RoundToInt(TriggerEventData->EventMagnitude);
+		const bool bClaimedMelee = (Magnitude % 2) == 1;
+		ClaimedResumeStep = Magnitude / 2;
 		const bool bValidate = HasAuthority(&ActivationInfo) && !IsLocallyControlled();
 		bIsMeleeAttack = bClaimedMelee && (!bValidate || FindMeleeTarget(Character, MeleeHit, MeleeValidationTolerance));
 	}
@@ -64,9 +67,17 @@ void UWHAbility_BasicAttack::ActivateAbility(
 		bIsMeleeAttack = CheckMeleeTarget(MeleeHit);
 	}
 	bAttackPerformed = false;
-	ComboIndex = 0;
 
-	UE_LOG(LogProjectWHGAS, Log, TEXT("BasicAttack::ActivateAbility: bIsMelee=%d"), bIsMeleeAttack);
+	// 후딜에서 끊긴 콤보 이어가기: 누른 클라이언트가 정한 타를 서버도 쓰되, 서버가 기억한 이어갈 타와 같을 때만 받는다
+	// (마감 시각은 지연이 있으니 서버는 보지 않는다)
+	const bool bRemoteServer = HasAuthority(&ActivationInfo) && !IsLocallyControlled();
+	const int32 ResumeStep = bRemoteServer
+		? ((ClaimedResumeStep > 0 && ClaimedResumeStep == ResumeComboIndex && bResumeMelee == bIsMeleeAttack && ResumeDeadline >= 0.f) ? ClaimedResumeStep : 0)
+		: GetResumeComboStep(bIsMeleeAttack);
+	ResumeDeadline = -1.f;
+	ComboIndex = GetComboMontages().IsValidIndex(ResumeStep) && GetComboMontages()[ResumeStep] ? ResumeStep : 0;
+
+	UE_LOG(LogProjectWHGAS, Log, TEXT("BasicAttack::ActivateAbility: bIsMelee=%d step=%d"), bIsMeleeAttack, ComboIndex);
 
 	if (GetComboMontages().IsEmpty() || !GetComboMontages()[0])
 	{
@@ -106,7 +117,30 @@ void UWHAbility_BasicAttack::ActivateAbility(
 	WaitSkillCancelTask->EventReceived.AddDynamic(this, &UWHAbility_BasicAttack::OnSkillCancelWindowEvent);
 	WaitSkillCancelTask->ReadyForActivation();
 
+	// 이어가는 원거리 타도 콤보 안에서처럼 이전 발 시작부터 최소 간격을 지킨다
+	const float ResumeRemaining = (ComboIndex > 0 && !bIsMeleeAttack)
+		? RangedComboInterval - (GetWorld()->GetTimeSeconds() - ResumeStepStartTime) : 0.f;
+	if (ResumeRemaining > 0.f)
+	{
+		UAbilityTask_WaitDelay* ResumeTask = UAbilityTask_WaitDelay::WaitDelay(this, ResumeRemaining);
+		ResumeTask->OnFinish.AddDynamic(this, &UWHAbility_BasicAttack::OnResumeIntervalFinished);
+		ResumeTask->ReadyForActivation();
+		return;
+	}
+
 	PlayComboStep();
+}
+
+void UWHAbility_BasicAttack::OnResumeIntervalFinished()
+{
+	PlayComboStep();
+}
+
+int32 UWHAbility_BasicAttack::GetResumeComboStep(bool bMelee) const
+{
+	const UWorld* World = GetWorld();
+	return (World && ResumeDeadline >= 0.f && World->GetTimeSeconds() <= ResumeDeadline && bResumeMelee == bMelee)
+		? ResumeComboIndex : 0;
 }
 
 void UWHAbility_BasicAttack::PlayComboStep()
@@ -142,11 +176,11 @@ void UWHAbility_BasicAttack::PlayComboStep()
 	bChainingCombo = false;
 }
 
-FGameplayEventData UWHAbility_BasicAttack::MakeActivationPayload(float FacingYaw, bool bMelee)
+FGameplayEventData UWHAbility_BasicAttack::MakeActivationPayload(float FacingYaw, bool bMelee, int32 ResumeStep)
 {
 	FGameplayEventData Payload;
 	Payload.EventTag = FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"), false);
-	Payload.EventMagnitude = bMelee ? 1.0f : 0.0f;
+	Payload.EventMagnitude = (bMelee ? 1.0f : 0.0f) + 2.0f * FMath::Max(ResumeStep, 0);
 	Payload.TargetData = MakeYawTargetData(FacingYaw);
 	return Payload;
 }
@@ -249,11 +283,24 @@ void UWHAbility_BasicAttack::OnSkillCancelWindowEvent(FGameplayEventData Payload
 
 void UWHAbility_BasicAttack::SetWindowTag(const TCHAR* TagName, bool bAdd)
 {
-	// 서버와 본인 클라이언트가 각자 어빌리티를 돌리므로 복제하지 않는 루즈 태그로 충분하다
-	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (!ASC)
 	{
-		ASC->SetLooseGameplayTagCount(FGameplayTag::RequestGameplayTag(TagName, false), bAdd ? 1 : 0);
+		return;
 	}
+
+	// 후딜(이동으로 끊기)은 서버가 붙여 본인 클라이언트로 복제한다. 클라이언트가 먼저 끊으면 서버가 공격하기 전에 같이 끊겨
+	// 공격이 씹히고, 이어갈 타도 서버와 어긋난다. 나머지 구간 태그는 서버와 본인 클라이언트가 각자 붙인다
+	const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TagName, false);
+	if (Tag == FGameplayTag::RequestGameplayTag(TEXT("State.AttackRecovery"), false))
+	{
+		if (HasAuthority(&CurrentActivationInfo))
+		{
+			ASC->SetLooseGameplayTagCount(Tag, bAdd ? 1 : 0, EGameplayTagReplicationState::TagOnly);
+		}
+		return;
+	}
+	ASC->SetLooseGameplayTagCount(Tag, bAdd ? 1 : 0);
 }
 
 void UWHAbility_BasicAttack::ClearWindowTags()
@@ -292,6 +339,20 @@ void UWHAbility_BasicAttack::EndAbility(
 			ASC->AbilityTargetDataSetDelegate(Handle, ActivationInfo.GetActivationPredictionKey()).Remove(ComboTargetDataHandle);
 		}
 		ComboTargetDataHandle.Reset();
+	}
+
+	// 후딜에서 끊겼으면 다음 타를 기억해 두고, 곧 다시 누르면 거기서 이어간다 (마지막 타 뒤엔 처음부터)
+	const int32 NextStep = ComboIndex + 1;
+	if (bWasCancelled && bAttackPerformed && GetComboMontages().IsValidIndex(NextStep) && GetComboMontages()[NextStep])
+	{
+		ResumeComboIndex = NextStep;
+		bResumeMelee = bIsMeleeAttack;
+		ResumeStepStartTime = ComboStepStartTime;
+		ResumeDeadline = GetWorld()->GetTimeSeconds() + ComboResumeSeconds;
+	}
+	else
+	{
+		ResumeDeadline = -1.f;
 	}
 
 	ClearWindowTags();
