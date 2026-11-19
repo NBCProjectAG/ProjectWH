@@ -69,6 +69,7 @@ void UWHRoomProgression::Start(ADungeonGenerator* Generator, const UWHFloorModeD
 			}
 		}
 		Room->OnRoomStateChanged.AddUObject(this, &UWHRoomProgression::HandleRoomStateChanged);
+		Room->OnRoomCombatStarted.AddUObject(this, &UWHRoomProgression::HandleRoomCombatStarted);
 		Rooms.Add(Room);
 	}
 
@@ -89,6 +90,7 @@ void UWHRoomProgression::Stop()
 		if (Room.IsValid())
 		{
 			Room->OnRoomStateChanged.RemoveAll(this);
+			Room->OnRoomCombatStarted.RemoveAll(this);
 		}
 	}
 	Rooms.Reset();
@@ -194,6 +196,14 @@ void UWHRoomProgression::HandleRoomStateChanged(UWHRoomComponent* Room)
 		}
 	}
 
+	if (Room->GetRoomState() == EWHRoomStateType::Cleared)
+	{
+		if (AWHGameState* GS = GetWorld()->GetGameState<AWHGameState>())
+		{
+			GS->SetMusicState(EWHMusicStateType::Explore);
+		}
+	}
+
 	if (Room->GetRoomState() == EWHRoomStateType::Active && Room->GetRoomType() == EWHRoomType::Bonfire)
 	{
 		// 이 호출로 층이 끝나(Bonfire 전이) Stop()이 불릴 수 있다 — 이후엔 이 방에 대해 더 할 일이 없다
@@ -207,6 +217,15 @@ void UWHRoomProgression::HandleRoomStateChanged(UWHRoomComponent* Room)
 	}
 
 	RefreshDoors();
+}
+
+void UWHRoomProgression::HandleRoomCombatStarted(UWHRoomComponent* Room)
+{
+	// 일반 전투방은 방 시작 때, 기믹방은 상호작용으로 몬스터가 나올 때 온다
+	if (AWHGameState* GS = GetWorld()->GetGameState<AWHGameState>())
+	{
+		GS->SetMusicState(Room->GetRoomType() == EWHRoomType::Boss ? EWHMusicStateType::Boss : EWHMusicStateType::Combat);
+	}
 }
 
 void UWHRoomProgression::NotifyBonfireRoomReached(const UWHRoomComponent* Room) const

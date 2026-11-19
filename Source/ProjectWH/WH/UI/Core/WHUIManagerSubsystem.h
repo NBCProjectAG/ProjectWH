@@ -137,6 +137,9 @@ private:
 
 	UFUNCTION()
 	void HandleFloorLoadingOutroFinished();
+
+	/** 층 로딩화면이 떴다/걷히기 시작했다 → BGM 줄이기/되돌리기 */
+	void SetMusicFloorLoadingShown(bool bShown) const;
 	void HandleAugmentSelectVisibilityChanged(bool bVisible);
 	void HandleScreenVisibilityChanged(bool bVisible, UWHScreenViewModelBase* ViewModel);
 

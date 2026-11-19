@@ -202,6 +202,7 @@ void UWHRunState_Floor::GenerateFloor()
 	const FWHRegionConfig* Region = Config->GetRegionForFloor(GS->GetCurrentFloor());
 	const FWHFloorModeEntry* Entry = Config->GetEntryForFloor(GS->GetCurrentFloor(), SelectedEntryIndex);
 	ApplyRegionLighting(GS->GetWorld(), *Config, Region);
+	GS->SetMusicSet(Region ? Region->Music.Get() : nullptr);
 	Gen->GenerateWithLayout(Config->MakeLayout(GS->GetCurrentFloorMode(), Region, Entry), DungeonSeed);
 }
 

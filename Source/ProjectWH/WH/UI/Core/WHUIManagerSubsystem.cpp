@@ -33,6 +33,7 @@
 #include "WH/UI/Widgets/WHConfirmPromptWidget.h"
 #include "WH/UI/Widgets/WHRunStartPromptWidget.h"
 #include "WH/Core/Flow/WHFrontendFlowSubsystem.h"
+#include "WH/Audio/WHMusicSubsystem.h"
 
 namespace
 {
@@ -421,6 +422,16 @@ void UWHUIManagerSubsystem::ShowFloorLoading(int32 Floor, const FText& RegionNam
 	UE_LOG(LogTemp, Log, TEXT("[WHUIManager] ShowFloorLoading(%d): region '%s'"), Floor, *RegionName.ToString());
 	FloorLoadingWidget->OnOutroFinished.AddDynamic(this, &ThisClass::HandleFloorLoadingOutroFinished);
 	FloorLoadingWidget->PlayIntro(Floor, RegionName, Lore);
+	SetMusicFloorLoadingShown(true);
+}
+
+void UWHUIManagerSubsystem::SetMusicFloorLoadingShown(bool bShown) const
+{
+	// 층 로딩화면 동안 BGM을 줄인다 (데디 서버에는 음악 서브시스템이 없다)
+	if (UWHMusicSubsystem* Music = GetLocalPlayer()->GetGameInstance()->GetSubsystem<UWHMusicSubsystem>())
+	{
+		Music->SetFloorLoadingShown(bShown);
+	}
 }
 
 void UWHUIManagerSubsystem::ShowRunStartPrompt()
@@ -440,6 +451,7 @@ void UWHUIManagerSubsystem::HideFloorLoading()
 		return;
 	}
 	FloorLoadingWidget->RequestOutro();
+	SetMusicFloorLoadingShown(false);
 }
 
 void UWHUIManagerSubsystem::HandleFloorLoadingOutroFinished()
@@ -459,6 +471,10 @@ void UWHUIManagerSubsystem::ClearAll()
 	}
 	WidgetStack.Reset();
 	AugmentSelectWidget = nullptr;
+	if (FloorLoadingWidget)
+	{
+		SetMusicFloorLoadingShown(false);
+	}
 	FloorLoadingWidget = nullptr;
 	LobbyWidget = nullptr;
 	MainMenuWidget = nullptr;

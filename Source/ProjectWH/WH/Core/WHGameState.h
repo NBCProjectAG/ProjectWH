@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameState.h"
 #include "Flow/WHRunPhaseTypes.h"
+#include "WH/Audio/WHMusicTypes.h"
 #include "WHGameState.generated.h"
 
 class UWHRunStateManagerComponent;
@@ -37,6 +38,18 @@ public:
 	/** 지금 층 모드 (결투/생존/섬멸 ...). 던전 설정이 없는 테스트 맵에선 null */
 	UFUNCTION(BlueprintPure, Category = "RunPhase|Floor")
 	UWHFloorModeData* GetCurrentFloorMode() const { return CurrentFloorMode; }
+
+	/** 이번 층 지역의 곡 묶음. 런 밖이거나 지역 곡이 없으면 null (맵 곡을 튼다) */
+	UWHMusicSetData* GetMusicSet() const { return MusicSet; }
+
+	/** 지역 곡 중 지금 틀 곡 (방 전투 상태) */
+	EWHMusicStateType GetMusicState() const { return MusicState; }
+
+	/** 서버: 층 시작 때 지역 곡 묶음 (전투 상태는 평상시로) */
+	void SetMusicSet(UWHMusicSetData* InMusicSet);
+
+	/** 서버: 방 전투 시작(전투/보스)·클리어(평상시) */
+	void SetMusicState(EWHMusicStateType InMusicState);
 
 	/** 서버: 다음 층으로. 모드는 후보 중 시드로 고른다. 반환값은 선택된 후보 인덱스(없으면 INDEX_NONE). */
 	int32 AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& ModeCandidates);
@@ -96,6 +109,16 @@ private:
 
 	UPROPERTY(Replicated)
 	bool bCustomSeed = false;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Music)
+	TObjectPtr<UWHMusicSetData> MusicSet;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Music)
+	EWHMusicStateType MusicState = EWHMusicStateType::Explore;
+
+	/** 이 머신의 BGM에 알린다 (서버는 값을 바꿀 때, 클라는 복제받을 때) */
+	UFUNCTION()
+	void OnRep_Music();
 
 	TMap<FName, int32> ContentIndices;
 
