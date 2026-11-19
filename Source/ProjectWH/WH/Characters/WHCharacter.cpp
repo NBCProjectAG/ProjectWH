@@ -1261,8 +1261,9 @@ bool AWHCharacter::CancelAttackInWindow(const TCHAR* WindowTag)
 		return false;
 	}
 
-	// 스킬2는 확정 뒤 내려찍기 동작 전체가 후딜 구간이다
+	// 스킬2는 확정 뒤 내려찍기 동작 전체가, 스킬1은 쏜 뒤 남은 시전 동작이 후딜 구간이다
 	FGameplayTagContainer AttackTags(FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Basic"), false));
+	AttackTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill1"), false));
 	AttackTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Skill2"), false));
 	AbilitySystemComponent->CancelAbilities(&AttackTags);
 	return !IsAttacking();
