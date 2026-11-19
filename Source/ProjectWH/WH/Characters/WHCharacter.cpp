@@ -317,6 +317,75 @@ void AWHCharacter::RefreshElementVisuals()
 	}
 }
 
+void AWHCharacter::SetFaceExpressionActive(FName Expression, bool bActive)
+{
+	if (!HasAuthority() || !FaceExpressions.Contains(Expression) || bActive == ActiveFaceExpressions.Contains(Expression))
+	{
+		return;
+	}
+	if (bActive)
+	{
+		ActiveFaceExpressions.Add(Expression);
+	}
+	else
+	{
+		ActiveFaceExpressions.Remove(Expression);
+	}
+	// 리슨/스탠드얼론 호스트는 OnRep이 안 불린다
+	ApplyFaceExpressions();
+}
+
+void AWHCharacter::ClearFaceExpressions()
+{
+	if (!HasAuthority() || ActiveFaceExpressions.IsEmpty())
+	{
+		return;
+	}
+	ActiveFaceExpressions.Reset();
+	ApplyFaceExpressions();
+}
+
+TArray<FName> AWHCharacter::GetFaceExpressionNames() const
+{
+	TArray<FName> Names;
+	FaceExpressions.GetKeys(Names);
+	return Names;
+}
+
+void AWHCharacter::OnRep_ActiveFaceExpressions()
+{
+	ApplyFaceExpressions();
+}
+
+void AWHCharacter::ApplyFaceExpressions()
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// 표정들이 쓰는 셰이프키를 모두 0으로 두고, 켜진 표정마다 큰 값으로 올린다 (끈 표정 값이 남지 않게)
+	TMap<FName, float> Weights;
+	for (const TPair<FName, FWHFaceExpressionStruct>& Expression : FaceExpressions)
+	{
+		const bool bActive = ActiveFaceExpressions.Contains(Expression.Key);
+		for (const TPair<FName, float>& Morph : Expression.Value.MorphTargetWeights)
+		{
+			float& Weight = Weights.FindOrAdd(Morph.Key, 0.f);
+			if (bActive)
+			{
+				Weight = FMath::Max(Weight, Morph.Value);
+			}
+		}
+	}
+
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	for (const TPair<FName, float>& Morph : Weights)
+	{
+		MeshComp->SetMorphTarget(Morph.Key, Morph.Value);
+	}
+}
+
 void AWHCharacter::PawnClientRestart()
 {
 	Super::PawnClientRestart();
@@ -347,6 +416,7 @@ void AWHCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 
 	// 스폰 때 한 번 정해지고 안 바뀐다
 	DOREPLIFETIME_CONDITION(AWHCharacter, HeroData, COND_InitialOnly);
+	DOREPLIFETIME(AWHCharacter, ActiveFaceExpressions);
 }
 
 void AWHCharacter::InitializeHeroStats()

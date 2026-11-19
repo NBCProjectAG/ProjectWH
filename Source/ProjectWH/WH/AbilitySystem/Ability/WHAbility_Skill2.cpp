@@ -81,6 +81,8 @@ void UWHAbility_Skill2::ActivateAbility(
 	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::ActivateAbility: spawned %s, NumFields=%d, starting WaitTargetData task"),
 		*TargetActor->GetName(), NumFields);
 
+	SetSkillFace(true, false);
+
 	if (TargetingMontage)
 	{
 		// No end callbacks: ConfirmMontage replaces it on confirm, and cancelling the targeting ends the ability anyway
@@ -123,9 +125,12 @@ void UWHAbility_Skill2::OnFieldTargetDataReady(const FGameplayAbilityTargetDataH
 			ASC->SetLooseGameplayTagCount(FGameplayTag::RequestGameplayTag(TEXT("State.AttackRecovery"), false), 1);
 		}
 
+		SetSkillFace(false, true);
+
 		// Fields are already spawned; their ActivationDelay lines the burst up with the montage's impact frame
 		UAbilityTask_PlayMontageAndWait* ConfirmMontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
 			this, TEXT("Skill2ConfirmMontage"), ConfirmMontage);
+		ConfirmMontageTask->OnBlendOut.AddDynamic(this, &UWHAbility_Skill2::OnConfirmMontageBlendOut);
 		ConfirmMontageTask->OnCompleted.AddDynamic(this, &UWHAbility_Skill2::OnMontageCompleted);
 		ConfirmMontageTask->OnInterrupted.AddDynamic(this, &UWHAbility_Skill2::OnMontageInterrupted);
 		ConfirmMontageTask->OnCancelled.AddDynamic(this, &UWHAbility_Skill2::OnMontageInterrupted);
@@ -147,6 +152,9 @@ void UWHAbility_Skill2::EndAbility(
 		ASC->SetLooseGameplayTagCount(FGameplayTag::RequestGameplayTag(TEXT("State.AttackRecovery"), false), 0);
 	}
 
+	// 조준 취소·끊김 등 어떤 끝이든 표정을 되돌린다
+	SetSkillFace(false, false);
+
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
@@ -158,6 +166,38 @@ void UWHAbility_Skill2::OnTargetingMontageBlendOut()
 		UAbilityTask_PlayMontageAndWait* LoopTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
 			this, TEXT("Skill2TargetingLoopMontage"), TargetingLoopMontage);
 		LoopTask->ReadyForActivation();
+	}
+}
+
+void UWHAbility_Skill2::OnConfirmMontageBlendOut()
+{
+	// 내려찍은 뒤 회수(전투 대기로 돌아감)가 시작되는 순간
+	SetSkillFace(false, false);
+}
+
+void UWHAbility_Skill2::SetSkillFace(bool bAim, bool bSlam)
+{
+	AWHCharacter* Character = GetWHCharacterFromActorInfo();
+	if (!Character || !Character->HasAuthority())
+	{
+		return;
+	}
+	// 끄는 쪽을 먼저: 같은 셰이프키를 쓰면 큰 값이 이기므로 두 표정이 겹치지 않게
+	if (!AimFaceExpression.IsNone() && !bAim)
+	{
+		Character->SetFaceExpressionActive(AimFaceExpression, false);
+	}
+	if (!SlamFaceExpression.IsNone() && !bSlam)
+	{
+		Character->SetFaceExpressionActive(SlamFaceExpression, false);
+	}
+	if (!AimFaceExpression.IsNone() && bAim)
+	{
+		Character->SetFaceExpressionActive(AimFaceExpression, true);
+	}
+	if (!SlamFaceExpression.IsNone() && bSlam)
+	{
+		Character->SetFaceExpressionActive(SlamFaceExpression, true);
 	}
 }
 
