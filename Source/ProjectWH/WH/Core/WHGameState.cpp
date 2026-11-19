@@ -5,6 +5,8 @@
 #include "WH/PCG/WHFloorModeData.h"
 #include "SaveGame/WHRunSaveGame.h"
 #include "Net/UnrealNetwork.h"
+#include "Engine/GameInstance.h"
+#include "WH/Audio/WHMusicSubsystem.h"
 
 AWHGameState::AWHGameState()
 {
@@ -21,6 +23,8 @@ void AWHGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AWHGameState, CurrentFloorMode);
 	DOREPLIFETIME(AWHGameState, RunSeed);
 	DOREPLIFETIME(AWHGameState, bCustomSeed);
+	DOREPLIFETIME(AWHGameState, MusicSet);
+	DOREPLIFETIME(AWHGameState, MusicState);
 }
 
 void AWHGameState::PostInitializeComponents()
@@ -114,4 +118,34 @@ int32 AWHGameState::AdvanceFloor(const TArray<TObjectPtr<UWHFloorModeData>>& Mod
 
 	RunRecordComponent->HandleFloorAdvanced();
 	return SelectedIndex;
+}
+
+void AWHGameState::SetMusicSet(UWHMusicSetData* InMusicSet)
+{
+	if (!HasAuthority() || (MusicSet == InMusicSet && MusicState == EWHMusicStateType::Explore))
+	{
+		return;
+	}
+	MusicSet = InMusicSet;
+	MusicState = EWHMusicStateType::Explore;
+	OnRep_Music();
+}
+
+void AWHGameState::SetMusicState(EWHMusicStateType InMusicState)
+{
+	if (!HasAuthority() || MusicState == InMusicState)
+	{
+		return;
+	}
+	MusicState = InMusicState;
+	OnRep_Music();
+}
+
+void AWHGameState::OnRep_Music()
+{
+	// 데디 서버에는 이 서브시스템이 없다
+	if (UWHMusicSubsystem* Music = GetGameInstance() ? GetGameInstance()->GetSubsystem<UWHMusicSubsystem>() : nullptr)
+	{
+		Music->Refresh();
+	}
 }

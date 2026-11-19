@@ -50,6 +50,9 @@ private:
 
 	void HandleRoomStateChanged(UWHRoomComponent* Room);
 
+	/** 방 전투 시작 → 전투(보스방이면 보스) 곡. 클리어는 HandleRoomStateChanged에서 평상시로 */
+	void HandleRoomCombatStarted(UWHRoomComponent* Room);
+
 	/** 화톳불 방이 시작됨 = 층 클리어 (AWHGameMode::NotifyBonfireRoomEntered) */
 	void NotifyBonfireRoomReached(const UWHRoomComponent* Room) const;
 	void RefreshDoors();

@@ -77,6 +77,9 @@ public:
 	/** 지금 이동이 런 시작인가 (이어 하기 제외) — 레벨 로딩화면에 1층 카드를 보여줄지 */
 	bool IsRunStartTransition() const;
 
+	/** 지금(마지막) 이동 목적지 (레벨 이름 또는 접속 주소) — 레벨 로딩화면 카드 글씨를 고를 때 */
+	const FString& GetCurrentDestination() const { return CurrentDestination; }
+
 	/** 층 카드 위젯이 레벨 로딩화면으로 띄워졌을 때 자기를 알린다. 걷을 때 카드 퇴장 연출을 먼저 보여준다 */
 	void SetLevelLoadingCard(UWHFloorLoadingWidget* Card);
 

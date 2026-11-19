@@ -1,0 +1,50 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "WHMusicTypes.generated.h"
+
+class USoundBase;
+
+/** 런 중 지역 곡 중 무엇을 틀지. 서버가 방 전투 상태로 정해 AWHGameState로 복제한다 */
+UENUM(BlueprintType)
+enum class EWHMusicStateType : uint8
+{
+	Explore,
+	Combat,
+	Boss
+};
+
+/** 지역 하나의 곡 묶음 (DA_WHMusic_<지역>). 비어 있는 칸은 한 단계 위 곡을 쓴다 (보스 → 전투 → 평상시) */
+UCLASS(BlueprintType)
+class PROJECTWH_API UWHMusicSetData : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	/** 상태에 맞는 곡. 비어 있으면 한 단계 위 곡, 그것도 없으면 빈 값 */
+	TSoftObjectPtr<USoundBase> GetTrack(EWHMusicStateType State) const
+	{
+		if (State == EWHMusicStateType::Boss && !Boss.IsNull())
+		{
+			return Boss;
+		}
+		if (State != EWHMusicStateType::Explore && !Combat.IsNull())
+		{
+			return Combat;
+		}
+		return Explore;
+	}
+
+	/** 전투가 아닐 때 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Music")
+	TSoftObjectPtr<USoundBase> Explore;
+
+	/** 방 전투 중 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Music")
+	TSoftObjectPtr<USoundBase> Combat;
+
+	/** 보스방 전투 중 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Music")
+	TSoftObjectPtr<USoundBase> Boss;
+};
