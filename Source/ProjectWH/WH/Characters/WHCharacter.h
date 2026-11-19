@@ -60,6 +60,17 @@ struct FWHElementVisualStruct
 	TObjectPtr<UMaterialInterface> OrbMaterial;
 };
 
+/** 얼굴 표정 하나. 겉모습 전용이라 서버 제외 모든 머신에서 각자 적용한다 */
+USTRUCT(BlueprintType)
+struct FWHFaceExpressionStruct
+{
+	GENERATED_BODY()
+
+	/** 셰이프키(모프 타깃) 이름 → 세기 (0~1) */
+	UPROPERTY(EditAnywhere, Category = "WH|Face")
+	TMap<FName, float> MorphTargetWeights;
+};
+
 UCLASS()
 class PROJECTWH_API AWHCharacter : public ACharacter, public IAbilitySystemInterface
 {
@@ -155,6 +166,24 @@ public:
 	/** 든 무기의 겉모습을 바꾼다 (메시·손 위치·소환 연출·대가리 오라). 겉모습 전용이라 각 머신에서 부른다 */
 	UFUNCTION(BlueprintCallable, Category = "WH|Weapon")
 	void SetWeaponVisual(UWHWeaponVisualDataAsset* NewVisual);
+
+	/** 서버: FaceExpressions의 표정 하나를 켜거나 끈다. 여러 개 켜면 같은 셰이프키는 큰 값을 쓴다 */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Face")
+	void SetFaceExpressionActive(FName Expression, bool bActive);
+
+	/** 서버: 켜진 표정을 모두 끈다 */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Face")
+	void ClearFaceExpressions();
+
+	UFUNCTION(BlueprintPure, Category = "WH|Face")
+	bool IsFaceExpressionActive(FName Expression) const { return ActiveFaceExpressions.Contains(Expression); }
+
+	UFUNCTION(BlueprintPure, Category = "WH|Face")
+	const TArray<FName>& GetActiveFaceExpressions() const { return ActiveFaceExpressions; }
+
+	/** 이 캐릭터가 가진 표정 이름들 (BP에 넣은 순서) */
+	UFUNCTION(BlueprintPure, Category = "WH|Face")
+	TArray<FName> GetFaceExpressionNames() const;
 
 	/** 높은 착지 중(이동 불가). 애니메이션이 착지 모션을 끝까지 유지하는 데 사용 */
 	bool IsHeavyLanding() const { return GetWorldTimerManager().IsTimerActive(HeavyLandTimerHandle); }
@@ -328,6 +357,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Element")
 	TObjectPtr<UNiagaraComponent> AuraComponent;
+
+	/** 표정 이름 → 셰이프키 값. 셰이프키는 몸 메시(GetMesh)에 있어야 한다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Face")
+	TMap<FName, FWHFaceExpressionStruct> FaceExpressions;
 
 	/** 캐릭터 보조광. 캐릭터 위에서 캐릭터(조명 채널 2)만 비춰 어두운 곳에서도 형태가 보이게 한다. 세기·거리·색·위치는 BP에서 정한다 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Lighting")
@@ -692,6 +725,15 @@ private:
 
 	/** 지금 겉모습에 적용된 원소 (같은 원소로 다시 불리면 건너뛴다) */
 	FName AppliedVisualElement;
+
+	UPROPERTY(ReplicatedUsing = OnRep_ActiveFaceExpressions)
+	TArray<FName> ActiveFaceExpressions;
+
+	UFUNCTION()
+	void OnRep_ActiveFaceExpressions();
+
+	/** 켜진 표정대로 셰이프키를 맞춘다 (서버 제외) */
+	void ApplyFaceExpressions();
 
 	/**
 	 * 본인 화면 대쉬·회피 연출(시야각·속도선). Tick은 근접 회전이 켜고 끄므로 따로 돈다.

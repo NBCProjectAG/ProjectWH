@@ -1,4 +1,5 @@
 #include "WHAbility_ProjectileSkill.h"
+#include "AbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
@@ -81,6 +82,32 @@ void UWHAbility_ProjectileSkill::ActivateAbility(
 void UWHAbility_ProjectileSkill::OnLaunchProjectileEvent(FGameplayEventData Payload)
 {
 	SpawnSkillProjectiles();
+
+	// 쏜 뒤 남은 시전 동작은 후딜: 이동·대쉬·회피·점프 입력이 어빌리티를 끊는다 (AWHCharacter::CancelAttackInWindow).
+	// 쏜 것이 시전자에 붙어 이어지는 기술(HoldAfterLaunchSeconds)은 끊기면 안 되니 제외한다.
+	// 서버와 본인 클라이언트가 각자 여기를 지나므로 복제하지 않는 루즈 태그로 충분하다
+	if (HoldAfterLaunchSeconds <= 0.0f)
+	{
+		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+		{
+			ASC->SetLooseGameplayTagCount(FGameplayTag::RequestGameplayTag(TEXT("State.AttackRecovery"), false), 1);
+		}
+	}
+}
+
+void UWHAbility_ProjectileSkill::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->SetLooseGameplayTagCount(FGameplayTag::RequestGameplayTag(TEXT("State.AttackRecovery"), false), 0);
+	}
+
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
 void UWHAbility_ProjectileSkill::OnNoMontageWindupFinished()

@@ -29,6 +29,14 @@ public:
 		const FGameplayAbilityActivationInfo ActivationInfo,
 		const FGameplayEventData* TriggerEventData) override;
 
+	/** 쏜 뒤 붙인 후딜 태그(State.AttackRecovery)를 뗀다 */
+	virtual void EndAbility(
+		const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo,
+		bool bReplicateEndAbility,
+		bool bWasCancelled) override;
+
 protected:
 	/**
 	 * Spawns this skill's projectile(s) (fan spread + augment actor override applied). Called
