@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "WH/AbilitySystem/Component/WHAugmentTypes.h"
 #include "WHHeroData.generated.h"
 
 class AWHCharacter;
@@ -54,6 +55,14 @@ public:
 	/** 끄면 아직 출시 안 된 직업: 직업 선택 화면에 "출시 예정" 카드로만 보이고 고를 수 없다 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero")
 	bool bReleased = true;
+
+	/** 원소 스킬을 쓰는 직업. 원소 선택은 봉인돼 있어 스폰할 때 서버가 FixedElement로 바로 정한다 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero|Element")
+	bool bUsesElement = false;
+
+	/** 이 직업의 고정 원소 (마법사 = 별마법) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero|Element", meta = (EditCondition = "bUsesElement"))
+	EWHElementType FixedElement = EWHElementType::Cosmic;
 
 	/** 직업 선택 카드에 3D로 보일 미리보기 액터 (화면 밖에 스폰해 렌더 타깃으로 찍는다). 출시 안 된 직업은 비움 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hero", meta = (AssetBundles = "UI"))
