@@ -1,4 +1,5 @@
 ﻿#include "WHBansheeRainLegWrap.h"
+#include "WHBansheePullComponent.h"
 #include "WHBansheeCursedRain.h"
 #include "Components/SplineMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -85,7 +86,10 @@ void AWHBansheeRainLegWrap::AddArm(int32 Region)
     FHitResult Hit;
     if(GetWorld()->LineTraceSingleByObjectType(Hit,Anchor+FVector(0,0,100),Anchor-FVector(0,0,500),FCollisionObjectQueryParams(ECC_WorldStatic),Params)) Anchor=Hit.ImpactPoint;
     else Anchor.Z=Center.Z;
-    Anchor.Z-=2.f;GroundAnchors.Add(Anchor);ArmAges.Add(0.f);
+    Anchor.Z-=2.f;
+    if (Index == 0 && Source->FirstHandPullSpeed > 0.f)
+        if (const auto* Hand = UWHBansheePullComponent::FindHand(Target.Get(), Source.Get())) Anchor = Hand->Anchor;
+    GroundAnchors.Add(Anchor);ArmAges.Add(0.f);
     auto* MID=UMaterialInstanceDynamic::Create(WrapMaterial,this);MID->SetScalarParameterValue(TEXT("WrapOpacity"),0.f);ArmMaterials.Add(MID);
     for(int32 I=0;I<Segments;++I)
     {
