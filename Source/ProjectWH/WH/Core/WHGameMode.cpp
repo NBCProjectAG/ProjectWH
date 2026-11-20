@@ -265,6 +265,22 @@ void AWHGameMode::Logout(AController* Exiting)
 		UE_LOG(LogGameMode, Log, TEXT("[WHGameMode] Last player left. Restarting map for the next party."));
 		GetWorldTimerManager().SetTimerForNextTick(this, &AGameMode::RestartGame);
 	}
+	else if (NumPlayers > 0 && !GetWorld()->bIsTearingDown)
+	{
+		// 남은 사람이 있을 때만 (솔로·맵 정리 중엔 할 일 없음). Logout 시점엔 나간 사람의 컨트롤러·캐릭터가 아직 목록에 남아 있어 다음 틱에 다시 판정한다
+		GetWorldTimerManager().SetTimerForNextTick(this, &AWHGameMode::HandlePlayerLeft);
+	}
+}
+
+void AWHGameMode::HandlePlayerLeft()
+{
+	// 나간 사람 캐릭터를 보던 관전자는 다른 생존자로
+	UpdateSpectatorViewTargets();
+
+	if (UWHRunStateBase* State = GetCurrentRunState())
+	{
+		State->OnPlayerLeft();
+	}
 }
 
 FString AWHGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal)

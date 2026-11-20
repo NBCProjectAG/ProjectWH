@@ -151,15 +151,16 @@ void AWHCharacter::PossessedBy(AController* NewController)
 		StatusEffectComponent->SetRelicSource(PS->FindComponentByClass<UWHRelicComponent>());
 	}
 
-	// 임시(스킬 작업 전까지): 원소 선택 없이 스킬을 쓰도록 화염으로 시작한다. 증강 컴포넌트 BeginPlay 뒤에 고른다
-	if (bAutoSelectFireElement && HasAuthority())
+	// 원소 선택은 봉인: 원소를 쓰는 직업은 영웅 정의의 고정 원소로 시작한다. 증강 컴포넌트 BeginPlay 뒤에 고른다.
+	// 이어 하기로 저장된 원소가 먼저 들어왔으면(FinishRestartPlayer) 그대로 둔다.
+	if (HasAuthority() && HeroData && HeroData->bUsesElement && AugmentComponent)
 	{
 		GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
 		{
 			const AWHPlayerState* WHPS = GetPlayerState<AWHPlayerState>();
-			if (WHPS && WHPS->GetStartingElement().IsNone())
+			if (WHPS && WHPS->GetStartingElement().IsNone() && HeroData)
 			{
-				Debug_SelectElement(TEXT("Fire"));
+				AugmentComponent->RequestSelectStartingElement(HeroData->FixedElement);
 			}
 		}));
 	}

@@ -219,10 +219,6 @@ public:
 	UFUNCTION(Exec, BlueprintCallable, Category = "WH|Debug")
 	void Debug_SelectElement(const FString& ElementName);
 
-	/** 임시(스킬 작업 전까지): 빙의할 때 원소가 없으면 화염을 자동 선택한다. 원소 선택 흐름을 다시 쓸 때 끈다 */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Debug")
-	bool bAutoSelectFireElement = false;
-
 	/**
 	 * PIE test helper: applies an arbitrary DataTable RowName directly.
 	 * Callable from the console (Debug_ApplyAugmentNode Skill1_FireAmplify_T2) or a Blueprint debug button.

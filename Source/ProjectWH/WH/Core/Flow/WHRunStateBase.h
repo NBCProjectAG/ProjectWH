@@ -42,6 +42,8 @@ public:
 	// 기본은 무시 — 해당 이벤트에 반응해야 하는 상태만 오버라이드해서 전이 여부를 판단한다.
 	virtual void OnAllPlayersLoaded() {}
 	virtual void OnPlayerDied(APlayerState* Player, APawn* DeadPawn) {}
+	/** 누가 나갔음. 나간 사람의 컨트롤러·캐릭터는 이미 정리돼 PlayerArray/컨트롤러 목록에 없다 */
+	virtual void OnPlayerLeft() {}
 	virtual void OnBossDefeated(AActor* Boss) {}
 	virtual void OnStageCleared() {}
 	virtual void OnBonfireRoomEntered(APlayerState* Player, AWHBonfire* Bonfire) {}

@@ -344,13 +344,10 @@ void UWHRunState_Floor::SpawnStartFeature(ADungeonRoomBase* StartRoom) const
 	const AWHGameState* GS = GetGameState();
 	const int32 Floor = GS->GetCurrentFloor();
 
-	// 1층 = 원소 선택 화톳불, 2층부터 = 확률(시드)로 비밀상인. RoomSet과 무관하게 시작 방에만.
+	// 2층부터 = 확률(시드)로 비밀상인. RoomSet과 무관하게 시작 방에만.
+	// 원소 선택 봉인: 1층 원소 선택 화톳불(Config->ElementSelectBonfireClass)은 두지 않는다. 원소는 영웅 정의의 고정 원소로 정해진다.
 	TSubclassOf<AActor> FeatureClass;
-	if (Floor == 1)
-	{
-		FeatureClass = Config->ElementSelectBonfireClass;
-	}
-	else if (Config->StartRoomMerchantClass && GS->MakeRunStream(TEXT("StartMerchant"), Floor).FRand() < Config->StartRoomMerchantChance)
+	if (Floor > 1 && Config->StartRoomMerchantClass && GS->MakeRunStream(TEXT("StartMerchant"), Floor).FRand() < Config->StartRoomMerchantChance)
 	{
 		FeatureClass = Config->StartRoomMerchantClass;
 	}
@@ -612,4 +609,16 @@ void UWHRunState_Floor::OnBonfireRoomEntered(APlayerState* Player, AWHBonfire* B
 void UWHRunState_Floor::OnPlayerDied(APlayerState* Player, APawn* DeadPawn)
 {
 	TryEndRunOnWipe();
+}
+
+void UWHRunState_Floor::OnPlayerLeft()
+{
+	// 마지막 생존자가 나가면 남은 사망자는 부활할 길이 없다
+	if (TryEndRunOnWipe())
+	{
+		return;
+	}
+
+	// 시작 방 응답을 기다리던 중이면 나간 사람 없이 다시 판정
+	TryFinishFloorTransition();
 }
