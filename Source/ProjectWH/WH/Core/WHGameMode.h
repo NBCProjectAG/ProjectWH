@@ -176,6 +176,9 @@ private:
 	/** 사망자는 살아있는 팀원을, 생존자는 자기 캐릭터를 보도록 카메라 대상을 맞춘다 */
 	void UpdateSpectatorViewTargets();
 
+	/** 누가 나간 다음 틱: 관전 대상과 현재 런 상태의 판정(전멸, 층 이동 대기 등)을 다시 한다 */
+	void HandlePlayerLeft();
+
 	/** 살아있는 플레이어 캐릭터 (접속 순서) */
 	TArray<AWHCharacter*> GetAliveCharacters() const;
 

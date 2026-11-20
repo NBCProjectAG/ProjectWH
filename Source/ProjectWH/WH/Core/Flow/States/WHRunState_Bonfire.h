@@ -30,6 +30,7 @@ public:
 	virtual void OnBonfireInteracted(APlayerState* Player) override;
 	virtual void OnPortalVoteRequested(APlayerState* Player) override;
 	virtual void OnPortalVote(APlayerState* Player, bool bAgree) override;
+	virtual void OnPlayerLeft() override;
 
 	/** 진입 직후 UWHRunState_Floor가 호출: 사망자를 방에 처음 들어온 사람 근처에서 부활. 부활한 사람이 있으면 부활 컷신. */
 	void BeginRoom(const AActor* FirstEntrant, AWHBonfire* InBonfire);

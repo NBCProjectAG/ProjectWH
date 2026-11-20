@@ -186,6 +186,15 @@ void UWHRunState_Bonfire::OnPortalVote(APlayerState* Player, bool bAgree)
 	}
 }
 
+void UWHRunState_Bonfire::OnPlayerLeft()
+{
+	// 나간 사람의 찬성 표시를 투표 UI에서 지운다 (출발 판정은 OnUpdateState가 접속 중인 사람만 센다)
+	if (bVoteInProgress)
+	{
+		GetStateManager()->RefreshCurrentPhasePayload();
+	}
+}
+
 void UWHRunState_Bonfire::EndVote(bool bStartCooldown)
 {
 	bVoteInProgress = false;

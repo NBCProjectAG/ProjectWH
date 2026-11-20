@@ -613,3 +613,15 @@ void UWHRunState_Floor::OnPlayerDied(APlayerState* Player, APawn* DeadPawn)
 {
 	TryEndRunOnWipe();
 }
+
+void UWHRunState_Floor::OnPlayerLeft()
+{
+	// 마지막 생존자가 나가면 남은 사망자는 부활할 길이 없다
+	if (TryEndRunOnWipe())
+	{
+		return;
+	}
+
+	// 시작 방 응답을 기다리던 중이면 나간 사람 없이 다시 판정
+	TryFinishFloorTransition();
+}
