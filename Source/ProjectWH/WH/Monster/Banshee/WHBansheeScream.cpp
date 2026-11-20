@@ -206,19 +206,7 @@ void UWHBansheeCombatAbility::ReleaseRain()
     auto* M=Cast<AWHMonsterCharacterBase>(GetAvatarActorFromActorInfo());
     auto* S=M?M->FindComponentByClass<UWHBansheeCursedRainComponent>():nullptr;
     auto* T=RainTarget.Get();
-    auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(T);
-    if (!IsActive() || !S || !IsValid(T) || M->IsDead() || !M->HasAuthority() || !ASC
-        || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) return;
-    // 발동 순간의 발밑을 정하고 이후 고정한다. 캐릭터 위를 바닥으로 잘못 잡지 않도록 제외한다.
-    FCollisionQueryParams Q(SCENE_QUERY_STAT(BansheeRainFloor),false,M);
-    for (TActorIterator<ACharacter> It(GetWorld());It;++It) Q.AddIgnoredActor(*It);
-    FHitResult Hit; const FVector L=T->GetActorLocation();
-    if (!GetWorld()->LineTraceSingleByChannel(Hit,L,L-FVector(0,0,2500),ECC_Visibility,Q) || Hit.ImpactNormal.Z<.5f) return;
-    const FTransform X(FRotator::ZeroRotator,Hit.ImpactPoint);
-    auto* Rain=GetWorld()->SpawnActorDeferred<AWHBansheeCursedRain>(S->RainClass,X,M,M,ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-    if (!Rain) return;
-    Rain->Initialize(S); UGameplayStatics::FinishSpawningActor(Rain,X);
-    SpawnedRain=Rain; S->ActiveRain=Rain;
+    if (IsActive() && S) SpawnedRain = S->SpawnAtTarget(M, T);
 }
 void UWHBansheeCombatAbility::RainFinished() { EndAbility(CurrentSpecHandle,CurrentActorInfo,CurrentActivationInfo,true,false); }
 void UWHBansheeCombatAbility::RainCancelled() { EndAbility(CurrentSpecHandle,CurrentActorInfo,CurrentActivationInfo,true,true); }

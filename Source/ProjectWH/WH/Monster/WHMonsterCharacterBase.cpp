@@ -1,7 +1,8 @@
-﻿
+
 
 
 #include "WHMonsterCharacterBase.h"
+#include "Boss/WHLichOrb.h"
 #include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WH/Monster/Shield/WHGoblinShieldRushComponent.h"
 #include "WHMonsterEquipmentDissolveComponent.h"
@@ -46,6 +47,15 @@ namespace WHMonsterTags
 {
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Species, "Monster.Species", "Parent of monster species tags (bestiary, kill count, death cause)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Species_Boss, "Monster.Species.Boss", "Parent of boss species tags");
+}
+
+namespace
+{
+bool IsLichSpecies(const FGameplayTag& SpeciesTag)
+{
+    static const FGameplayTag LichTag = FGameplayTag::RequestGameplayTag(TEXT("Monster.Species.Boss.Lich"), false);
+    return LichTag.IsValid() && SpeciesTag.MatchesTag(LichTag);
+}
 }
 
 AWHMonsterCharacterBase::AWHMonsterCharacterBase()
@@ -547,7 +557,11 @@ void AWHMonsterCharacterBase::InitializePhysicalHitReaction()
 		return;
 	}
 
-	PhysicalAnimationComponent->SetSkeletalMeshComponent(MonsterMesh);
+	// 리치 대경직은 전용 모션을 사용한다. 평상시 뼈 물리 갱신을 시작하지 않는다.
+	if (!IsLichSpecies(SpeciesTag))
+	{
+		PhysicalAnimationComponent->SetSkeletalMeshComponent(MonsterMesh);
+	}
 
 	// 부분 물리를 위한 충돌 설정
 	MonsterMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
@@ -571,6 +585,11 @@ void AWHMonsterCharacterBase::PlayPhysicalHitReaction(
 	float ImpulseStrength,
 	float ReactionDuration)
 {
+    if (IsLichSpecies(SpeciesTag))
+    {
+        return;
+    }
+
     UWorld* World = GetWorld();
 
     // 에디터 편집 상태와 사망 상태에서는 실행하지 않음
@@ -967,6 +986,12 @@ void AWHMonsterCharacterBase::Multicast_InterruptAttackMontages_Implementation()
 
 void AWHMonsterCharacterBase::SetStaggerVisual(bool bActive, float Duration, float ImpulseStrength)
 {
+    if (auto* Lich = FindComponentByClass<UWHLichOrbCast>(); Lich && Lich->HeavyStaggerAnimation)
+    {
+        Lich->SetHeavyStagger(bActive, Duration);
+        return;
+    }
+
 	if (!bActive)
 	{
 		Multicast_SetHealthStaggerVisual(
@@ -985,6 +1010,11 @@ void AWHMonsterCharacterBase::SetStaggerVisual(bool bActive, float Duration, flo
 
 bool AWHMonsterCharacterBase::CanPlaySmallHitReaction() const
 {
+    if (IsLichSpecies(SpeciesTag))
+    {
+        return false;
+    }
+
 	// 대경직 중에는 소경직 생략
 	if (bIsDead
 		|| bStaggerVisualActive || !AbilitySystemComponent)

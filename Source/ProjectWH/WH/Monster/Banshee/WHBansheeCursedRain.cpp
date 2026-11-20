@@ -1,5 +1,6 @@
 ﻿#include "WHBansheeCursedRain.h"
 #include "WHBansheeRainDebuff.h"
+#include "WHBansheePullComponent.h"
 #include "WHBansheeRainLegWrap.h"
 #include "GameFramework/Character.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
@@ -12,6 +13,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Kismet/GameplayStatics.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
@@ -22,13 +24,36 @@ UWHBansheeCursedRainComponent::UWHBansheeCursedRainComponent()
 }
 bool UWHBansheeCursedRainComponent::CanCast(const AWHMonsterCharacterBase* M, const AActor* T) const
 {
-    if (!bEnabled || !M || M->IsDead() || !IsValid(T) || !CastMontage || !RainClass
+    return CastMontage && CanTargetForCast(M,T);
+}
+
+bool UWHBansheeCursedRainComponent::CanTargetForCast(const AWHMonsterCharacterBase* M, const AActor* T) const
+{
+    if (!bEnabled || !M || M->IsDead() || !IsValid(T) || !RainClass
         || ActiveRain.IsValid() || M->GetWorld()->GetTimeSeconds() < NextCastTime) return false;
     const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(T);
     if (!ASC || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) return false;
     if (FVector::Dist2D(M->GetActorLocation(), T->GetActorLocation()) > CastRange) return false;
     FCollisionQueryParams Q(SCENE_QUERY_STAT(BansheeRainCast), false, M); Q.AddIgnoredActor(T);
     return !M->GetWorld()->LineTraceTestByChannel(M->GetActorLocation(), T->GetActorLocation(), ECC_Visibility, Q);
+}
+
+AWHBansheeCursedRain* UWHBansheeCursedRainComponent::SpawnAtTarget(AWHMonsterCharacterBase* M, AActor* T, float HandPullSpeed)
+{
+    auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(T);
+    if (!IsValid(M) || !RainClass || ActiveRain.IsValid() || !IsValid(T) || M->IsDead() || !M->HasAuthority() || !ASC
+        || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) return nullptr;
+    // 발동 순간의 발밑을 정하고 이후 고정한다. 캐릭터 위를 바닥으로 잘못 잡지 않도록 제외한다.
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(BansheeRainFloor),false,M);
+    for (TActorIterator<ACharacter> It(GetWorld());It;++It) Q.AddIgnoredActor(*It);
+    FHitResult Hit; const FVector L=T->GetActorLocation();
+    if (!GetWorld()->LineTraceSingleByChannel(Hit,L,L-FVector(0,0,2500),ECC_Visibility,Q) || Hit.ImpactNormal.Z<.5f) return nullptr;
+    const FTransform X(FRotator::ZeroRotator,Hit.ImpactPoint);
+    auto* Rain=GetWorld()->SpawnActorDeferred<AWHBansheeCursedRain>(RainClass,X,M,M,ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+    if (!Rain) return nullptr;
+    Rain->Initialize(this, HandPullSpeed); UGameplayStatics::FinishSpawningActor(Rain,X);
+    ActiveRain=Rain;
+    return Rain;
 }
 
 AWHBansheeCursedRain::AWHBansheeCursedRain()
@@ -69,8 +94,9 @@ AWHBansheeCursedRain::AWHBansheeCursedRain()
         Add(FString::Printf(TEXT("Rain_%02d"),I),Mat.Object,FVector(0,Y,215),FRotator(0,VisualRandom.FRandRange(-24.f,24.f),90),FVector(Width/100,4.2f,1));
     }
 }
-void AWHBansheeCursedRain::Initialize(const UWHBansheeCursedRainComponent* S)
+void AWHBansheeCursedRain::Initialize(const UWHBansheeCursedRainComponent* S, float HandPullSpeed)
 {
+    FirstHandPullSpeed = FMath::Max(0.f, HandPullSpeed);
     Radius=FMath::Max(50.f,S->Radius); Duration=FMath::Max(1.f,S->Duration);
     MaxGraspArms=FMath::Clamp(S->MaxGraspArms,2,16); GraspArmInterval=FMath::Max(.2f,S->GraspArmInterval);
     ExtraBodyGraspArms=FMath::Clamp(S->ExtraBodyGraspArms,0,4);
@@ -131,11 +157,18 @@ void AWHBansheeCursedRain::UpdateTargets()
 {
     TSet<TWeakObjectPtr<ACharacter>> Current;
     for (TActorIterator<ACharacter> It(GetWorld());It;++It) if (IsTargetInRange(*It)) Current.Add(*It);
-    for (const auto& T : Targets) if (!Current.Contains(T) && T.IsValid()) { UWHBansheeRainDebuffComponent::Leave(T.Get(),this); OnTargetExited.Broadcast(T.Get()); }
+    for (const auto& T : Targets) if (!Current.Contains(T) && T.IsValid()) { if (FirstHandPullSpeed > 0.f) UWHBansheePullComponent::ReleaseHand(T.Get(), this); UWHBansheeRainDebuffComponent::Leave(T.Get(),this); OnTargetExited.Broadcast(T.Get()); }
     for(auto It=TargetEnteredAt.CreateIterator();It;++It) if(!Current.Contains(It.Key())) It.RemoveCurrent();
     for (const auto& T : Current)
     {
-        if (!Targets.Contains(T)) { TargetEnteredAt.Add(T,GetWorld()->GetTimeSeconds()); OnTargetEntered.Broadcast(T.Get()); }
+        if (!Targets.Contains(T))
+        {
+            const double Entered = GetWorld()->GetTimeSeconds();
+            TargetEnteredAt.Add(T, Entered);
+            if (FirstHandPullSpeed > 0.f && T->IsPlayerControlled())
+                UWHBansheePullComponent::RegisterHand(T.Get(), this, Entered + GraspArmInterval);
+            OnTargetEntered.Broadcast(T.Get());
+        }
         const float Slow=UWHBansheeCursedRainComponent::CalculateArmSlow(GetWorld()->GetTimeSeconds()-TargetEnteredAt.FindChecked(T),GraspArmInterval,MaxGraspArms,ExtraBodyGraspArms,MoveSlowPercent,SlowPerAdditionalArm,MaxMoveSlowPercent);
         // 감속이 강해지는 팔 추가 주기와 손자국 단계를 함께 올린다. BP 주기를 바꿔도 같은 시점에 적용된다.
         const int32 Stage=FMath::Clamp(1+FMath::FloorToInt((GetWorld()->GetTimeSeconds()-TargetEnteredAt.FindChecked(T))/FMath::Max(.2f,GraspArmInterval)),1,3);
@@ -147,12 +180,13 @@ void AWHBansheeCursedRain::UpdateTargets()
 void AWHBansheeCursedRain::EndPlay(const EEndPlayReason::Type Reason)
 {
     // 시간 종료·시전자 사망·시전 취소 때 남은 효과를 회수할 수 있도록 이탈 알림을 보낸다.
-    if (HasAuthority()) for (const auto& T : Targets) if (T.IsValid()) { UWHBansheeRainDebuffComponent::Leave(T.Get(),this); OnTargetExited.Broadcast(T.Get()); }
+    if (HasAuthority()) for (const auto& T : Targets) if (T.IsValid()) { if (FirstHandPullSpeed > 0.f) UWHBansheePullComponent::ReleaseHand(T.Get(), this); UWHBansheeRainDebuffComponent::Leave(T.Get(),this); OnTargetExited.Broadcast(T.Get()); }
     Targets.Empty();TargetEnteredAt.Empty(); Super::EndPlay(Reason);
 }
 void AWHBansheeCursedRain::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AWHBansheeCursedRain,FirstHandPullSpeed);
     DOREPLIFETIME(AWHBansheeCursedRain,Radius); DOREPLIFETIME(AWHBansheeCursedRain,Duration); DOREPLIFETIME(AWHBansheeCursedRain,StartedAt);
     DOREPLIFETIME(AWHBansheeCursedRain,MaxGraspArms); DOREPLIFETIME(AWHBansheeCursedRain,GraspArmInterval); DOREPLIFETIME(AWHBansheeCursedRain,ExtraBodyGraspArms);
 }
@@ -176,6 +210,7 @@ void AWHBansheeCursedRain::UpdateLegWraps()
     {
         ACharacter* Character=*It;
         if (!IsLegWrapActiveFor(Character)||LegWraps.Contains(Character)) continue;
+        if (FirstHandPullSpeed > 0.f && !UWHBansheePullComponent::FindHand(Character, this)) continue;
         FActorSpawnParameters P;P.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
         P.ObjectFlags|=RF_Transient;
         auto* Wrap=GetWorld()->SpawnActor<AWHBansheeRainLegWrap>(P);
