@@ -100,9 +100,9 @@ void UWHAugmentComponent::OnAugmentSelectedMessage(FGameplayTag Channel, const F
 
 void UWHAugmentComponent::Server_TryApplyAugmentNode_Implementation(FName NodeID)
 {
-	// Reject anything the server didn't actually offer (see ServerRollAugmentChoices) — this
-	// also blocks a client from picking an arbitrary un-offered NodeID outright.
-	if (PendingOfferNodeIDs.Num() > 0 && !PendingOfferNodeIDs.Contains(NodeID))
+	// Reject anything the server didn't actually offer (see ServerRollAugmentChoices) — including
+	// when no offer is open at all, otherwise a client could apply any NodeID outside the bonfire.
+	if (!PendingOfferNodeIDs.Contains(NodeID))
 	{
 		return;
 	}
