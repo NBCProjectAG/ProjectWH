@@ -31,6 +31,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	void PlayIntro(int32 FloorIndex, const FText& RegionName, const FText& Lore);
 
+	/** PlayIntro와 같은 연출에 제목을 직접 넣는다 (맵 이동 카드: 튜토리얼, 허브 ...) */
+	void PlayCardIntro(const FText& Title, const FText& Subtitle, const FText& Lore);
+
 	/** 로딩 완료 신호. 등장이 끝나기 전이면 예약만 하고 끝나는 즉시 퇴장을 시작한다 */
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	void RequestOutro();

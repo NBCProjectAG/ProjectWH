@@ -397,6 +397,25 @@ struct FWHFloorMapLineStyleStruct
 	float DashCycleSeconds = 0.8f;
 };
 
+/** 맵 이동 로딩화면 카드의 글씨 (런 시작 1층 카드와 같은 자리). 비운 칸은 안 보인다 */
+USTRUCT()
+struct FWHLevelLoadingCardStruct
+{
+	GENERATED_BODY()
+
+	/** 큰 제목 (층 카드의 "1층" 자리) */
+	UPROPERTY(EditAnywhere, Category = "Loading")
+	FText Title;
+
+	/** 제목 아래 (층 카드의 지역 이름 자리) */
+	UPROPERTY(EditAnywhere, Category = "Loading")
+	FText Subtitle;
+
+	/** 하단 문구 */
+	UPROPERTY(EditAnywhere, Category = "Loading", meta = (MultiLine = true))
+	FText Lore;
+};
+
 /**
  * Tab 층 지도 (UWHFloorMapWidget). 명세: ProjectWH-Docs/ui/MINIMAP.md. 1920×1080 기준 UMG 단위.
  * 색 기본값은 명세 값 그대로다.
@@ -821,6 +840,10 @@ public:
 	/** 층 이동 로딩화면 위젯 (WHFloorLoadingWidget 상속) */
 	UPROPERTY(Config, EditAnywhere, Category = "Loading")
 	TSoftClassPtr<UWHFloorLoadingWidget> FloorLoadingWidgetClass;
+
+	/** 맵 이동 로딩화면에 띄울 카드 글씨 (튜토리얼, 허브 ...). 목록에 없는 맵은 로딩 표시만. 런 시작은 1층 카드 */
+	UPROPERTY(Config, EditAnywhere, Category = "Loading")
+	TMap<TSoftObjectPtr<UWorld>, FWHLevelLoadingCardStruct> LevelLoadingCards;
 
 	/** 스킬 슬롯 아이콘 (TODO: 원소별 아이콘이 생기면 원소에 따라 바꾸기) */
 	UPROPERTY(Config, EditAnywhere, Category = "Icons")

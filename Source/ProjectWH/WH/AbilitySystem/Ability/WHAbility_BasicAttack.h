@@ -47,10 +47,13 @@ public:
 	bool FindMeleeTarget(const AWHCharacter* Character, FHitResult& OutHitResult, float ExtraRange = 0.0f) const;
 
 	/**
-	 * 발동 이벤트 데이터: 누른 순간의 조준 방향(타겟 데이터)과 근접 여부(EventMagnitude 1/0).
+	 * 발동 이벤트 데이터: 누른 순간의 조준 방향(타겟 데이터)과 근접 여부·이어갈 타(EventMagnitude = 근접 1/0 + 2 × 타).
 	 * 로컬 예측 발동 시 서버 발동 RPC에 함께 실려 가므로 서버가 같은 값으로 콤보를 시작한다.
 	 */
-	static FGameplayEventData MakeActivationPayload(float FacingYaw, bool bMelee);
+	static FGameplayEventData MakeActivationPayload(float FacingYaw, bool bMelee, int32 ResumeStep = 0);
+
+	/** 후딜에서 끊긴 콤보를 이어갈 타. 끊고 ComboResumeSeconds 안이고 근접/원거리가 같으면 다음 타, 아니면 0 */
+	int32 GetResumeComboStep(bool bMelee) const;
 
 protected:
 	/** 서버: 클라이언트가 근접이라고 보낸 1타를 받아들이는 사거리 여유(cm). 지연으로 적 위치가 조금 달라도 통과시킨다 */
@@ -76,6 +79,10 @@ protected:
 	/** 원거리 콤보: 이전 발이 시작되고 이 시간(초)이 지나야 다음 발로 넘어간다 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Attack", meta = (ClampMin = "0.0"))
 	float RangedComboInterval = 0.5f;
+
+	/** 후딜에서 이동 등으로 끊은 뒤 이 시간(초) 안에 다시 누르면 1타가 아니라 다음 타부터 이어진다 (끊고 연타가 콤보보다 빨라지지 않게) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Attack", meta = (ClampMin = "0.0", Units = "s"))
+	float ComboResumeSeconds = 1.0f;
 
 	/** Projectile class spawned during ranged attack */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Attack")
@@ -146,6 +153,10 @@ protected:
 
 	void AdvanceCombo();
 
+	/** 이어가는 원거리 타: 끊긴 타가 시작되고 RangedComboInterval이 지난 뒤 재생한다 */
+	UFUNCTION()
+	void OnResumeIntervalFinished();
+
 	/** Executes melee physical strike and evaluates parry */
 	virtual void PerformMeleeAttack(const FHitResult& HitResult);
 
@@ -167,6 +178,12 @@ private:
 	float ComboStepStartTime = 0.f;
 	bool bComboWindowOpen = false;
 	bool bComboInputBuffered = false;
+
+	/** 후딜에서 끊긴 콤보: 이어갈 타, 근접 여부, 끊긴 타의 시작 시각, 이어갈 수 있는 마감 시각(-1 = 없음) */
+	int32 ResumeComboIndex = 0;
+	bool bResumeMelee = false;
+	float ResumeStepStartTime = 0.f;
+	float ResumeDeadline = -1.f;
 
 	/** 다음 타 몽타주가 이전 몽타주를 끊을 때 생기는 중단 알림은 어빌리티 종료가 아니다 */
 	bool bChainingCombo = false;

@@ -2,6 +2,7 @@
 #include "Engine/DataTable.h"
 #include "EngineUtils.h"
 #include "Engine/AssetManager.h"
+#include "Kismet/GameplayStatics.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "TimerManager.h"
 #include "WH/AbilitySystem/Component/WHAugmentComponent.h"
@@ -131,9 +132,34 @@ void AWHTutorialGameMode::HandleStartingNewPlayer_Implementation(APlayerControll
 	SendProgress(NewPlayer);
 }
 
+FString AWHTutorialGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal)
+{
+	if (AWHPlayerState* WHPS = NewPlayerController->GetPlayerState<AWHPlayerState>())
+	{
+		WHPS->SetHeroId(UWHHeroData::MakeValidHeroId(UGameplayStatics::ParseOption(Options, TEXT("Hero"))));
+	}
+	return Super::InitNewPlayer(NewPlayerController, UniqueId, Options, Portal);
+}
+
+const UWHHeroData* AWHTutorialGameMode::LoadHeroData(const AController* Controller) const
+{
+	const AWHPlayerState* WHPS = Controller ? Controller->GetPlayerState<AWHPlayerState>() : nullptr;
+	if (!WHPS || !WHPS->GetHeroId().IsValid())
+	{
+		return nullptr;
+	}
+
+	// 대쉬·회피 몽타주(MotionData) 등 Game 번들. 맵을 바로 열면(PIE) 로딩 화면의 프리로드를 거치지 않으므로 여기서 마저 올린다
+	if (const TSharedPtr<FStreamableHandle> Handle = UAssetManager::Get().LoadPrimaryAsset(WHPS->GetHeroId(), { UWHHeroData::GameBundle }))
+	{
+		Handle->WaitUntilComplete();
+	}
+	return UAssetManager::Get().GetPrimaryAssetObject<UWHHeroData>(WHPS->GetHeroId());
+}
+
 UClass* AWHTutorialGameMode::GetDefaultPawnClassForController_Implementation(AController* InController)
 {
-	if (HeroData)
+	if (const UWHHeroData* HeroData = LoadHeroData(InController))
 	{
 		if (UClass* PawnClass = HeroData->PawnClass.LoadSynchronous())
 		{
@@ -145,17 +171,12 @@ UClass* AWHTutorialGameMode::GetDefaultPawnClassForController_Implementation(ACo
 
 APawn* AWHTutorialGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform)
 {
+	const UWHHeroData* HeroData = LoadHeroData(NewPlayer);
 	UClass* PawnClass = HeroData ? HeroData->PawnClass.LoadSynchronous() : nullptr;
 	if (!PawnClass)
 	{
-		UE_LOG(LogGameMode, Warning, TEXT("[WHTutorialGameMode] HeroData or its PawnClass not set; hero stats will stay 0"));
+		UE_LOG(LogGameMode, Warning, TEXT("[WHTutorialGameMode] Hero data or its PawnClass failed to load; hero stats will stay 0"));
 		return Super::SpawnDefaultPawnAtTransform_Implementation(NewPlayer, SpawnTransform);
-	}
-
-	// 대쉬·회피 몽타주(MotionData) 등 Game 번들. 맵을 바로 열면(PIE) 로딩 화면의 프리로드를 거치지 않으므로 여기서 마저 올린다
-	if (const TSharedPtr<FStreamableHandle> Handle = UAssetManager::Get().LoadPrimaryAsset(HeroData->GetPrimaryAssetId(), { UWHHeroData::GameBundle }))
-	{
-		Handle->WaitUntilComplete();
 	}
 
 	// 영웅 정의는 PossessedBy(능력치 초기화) 전에 들어가 있어야 한다 (AWHGameMode와 같은 방식)

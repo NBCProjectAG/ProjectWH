@@ -36,7 +36,7 @@ struct FWHTutorialStepStruct : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tutorial")
 	FText StageText;
 
-	/** 안내문. 리치 텍스트: <Hl>강조</>, <Key>ESC</> */
+	/** 안내문. 리치 텍스트: <Hl>강조</>, <Key>Enter</> */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tutorial", meta = (MultiLine = true))
 	FText Description;
 

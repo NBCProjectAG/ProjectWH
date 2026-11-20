@@ -70,6 +70,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")
 	TObjectPtr<UAnimMontage> ConfirmMontage;
 
+	/** 조준 중 표정 (캐릭터 FaceExpressions 이름). 비우면 안 바꾼다 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")
+	FName AimFaceExpression;
+
+	/** 확정 후 내려찍는 동안 표정. ConfirmMontage가 빠지기 시작하면(회수) 끈다 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill")
+	FName SlamFaceExpression;
+
+	UFUNCTION()
+	void OnConfirmMontageBlendOut();
+
+	/** 서버: 이 스킬이 켠 표정을 맞춘다 (복제됨) */
+	void SetSkillFace(bool bAim, bool bSlam);
+
 	UFUNCTION()
 	void OnFieldTargetDataReady(const FGameplayAbilityTargetDataHandle& Data);
 

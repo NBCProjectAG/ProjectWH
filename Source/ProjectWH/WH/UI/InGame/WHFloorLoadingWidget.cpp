@@ -4,6 +4,30 @@
 #include "Slate/WidgetTransform.h"
 #include "WH/Core/Loading/WHLoadingSubsystem.h"
 #include "WH/PCG/WHDungeonSettings.h"
+#include "WH/UI/Core/WHUISettings.h"
+#include "Misc/PackageName.h"
+
+namespace
+{
+	/** 이동 목적지(레벨 이름·경로·접속 주소, ?옵션 포함 가능)의 맵 카드. 맵 단축 이름으로 찾는다 */
+	const FWHLevelLoadingCardStruct* FindLevelLoadingCard(const FString& Destination)
+	{
+		FString MapPath;
+		if (!Destination.Split(TEXT("?"), &MapPath, nullptr))
+		{
+			MapPath = Destination;
+		}
+		const FString MapName = FPackageName::GetShortName(MapPath);
+		for (const TPair<TSoftObjectPtr<UWorld>, FWHLevelLoadingCardStruct>& Entry : GetDefault<UWHUISettings>()->LevelLoadingCards)
+		{
+			if (FPackageName::GetShortName(Entry.Key.ToSoftObjectPath().GetLongPackageName()) == MapName)
+			{
+				return &Entry.Value;
+			}
+		}
+		return nullptr;
+	}
+}
 
 DEFINE_LOG_CATEGORY_STATIC(LogWHFloorLoading, Log, All);
 
@@ -131,14 +155,18 @@ void UWHFloorLoadingWidget::NativeConstruct()
 void UWHFloorLoadingWidget::PlayIntro(int32 FloorIndex, const FText& RegionName, const FText& Lore)
 {
 	UE_LOG(LogWHFloorLoading, Log, TEXT("[%s] PlayIntro: floor %d, region '%s'"), *GetName(), FloorIndex, *RegionName.ToString());
+	PlayCardIntro(FText::Format(NSLOCTEXT("WHFloorLoading", "Floor", "{0}층"), FloorIndex), RegionName, Lore);
+}
 
+void UWHFloorLoadingWidget::PlayCardIntro(const FText& Title, const FText& Subtitle, const FText& Lore)
+{
 	if (TitleText)
 	{
-		TitleText->SetText(FText::Format(NSLOCTEXT("WHFloorLoading", "Floor", "{0}층"), FloorIndex));
+		TitleText->SetText(Title);
 	}
 	if (RegionText)
 	{
-		RegionText->SetText(RegionName);
+		RegionText->SetText(Subtitle);
 	}
 	bHasLore = !Lore.IsEmpty();
 	if (LoreText)
@@ -212,6 +240,11 @@ void UWHFloorLoadingWidget::SetLoadingText_Implementation(const FText& LoadingTe
 		}
 		UE_LOG(LogWHFloorLoading, Log, TEXT("[%s] Shown as the level loading screen for a run start -> floor 1 card"), *GetName());
 		PlayIntro(1, RegionName, Lore);
+	}
+	else if (const FWHLevelLoadingCardStruct* Card = Loading ? FindLevelLoadingCard(Loading->GetCurrentDestination()) : nullptr)
+	{
+		UE_LOG(LogWHFloorLoading, Log, TEXT("[%s] Shown as the level loading screen for '%s' -> map card"), *GetName(), *Loading->GetCurrentDestination());
+		PlayCardIntro(Card->Title, Card->Subtitle, Card->Lore);
 	}
 	else
 	{

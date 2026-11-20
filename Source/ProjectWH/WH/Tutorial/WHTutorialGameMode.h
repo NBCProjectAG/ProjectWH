@@ -42,14 +42,12 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	/** 클라가 보낸 영웅(?Hero=, 캐릭터 선택 화면에서 고른 것)을 PlayerState에. 없거나 출시 전이면 기본 영웅 */
+	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal) override;
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
 	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* InController) override;
 	virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
 	virtual void FinishRestartPlayer(AController* NewPlayer, const FRotator& StartRotation) override;
-
-	/** 튜토리얼에서 쓰는 영웅 (능력치·스킬). 캐릭터 선택 없이 이 영웅으로 스폰한다 */
-	UPROPERTY(EditDefaultsOnly, Category = "Tutorial")
-	TObjectPtr<UWHHeroData> HeroData;
 
 	/** 스폰 직후 고르는 원소 (스킬 1·2가 이 원소로 열린다) */
 	UPROPERTY(EditDefaultsOnly, Category = "Tutorial")
@@ -93,6 +91,9 @@ private:
 	bool bEnemiesRecorded = false;
 	FName ActiveEnemyGroup;
 	FGameplayMessageListenerHandle MonsterDiedListener;
+
+	/** 이 플레이어가 고른 영웅을 Game 번들까지 올려서 돌려준다 (혼자 하는 레벨이라 기다려도 된다) */
+	const UWHHeroData* LoadHeroData(const AController* Controller) const;
 
 	void EnsureStarted();
 	void StartStep(int32 Index);

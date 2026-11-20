@@ -1,4 +1,5 @@
 #include "WHAbility_ProjectileSkill.h"
+#include "AbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
@@ -81,6 +82,36 @@ void UWHAbility_ProjectileSkill::ActivateAbility(
 void UWHAbility_ProjectileSkill::OnLaunchProjectileEvent(FGameplayEventData Payload)
 {
 	SpawnSkillProjectiles();
+
+	// 쏜 뒤 남은 시전 동작은 후딜: 이동·대쉬·회피·점프 입력이 어빌리티를 끊는다 (AWHCharacter::CancelAttackInWindow).
+	// 쏜 것이 시전자에 붙어 이어지는 기술(HoldAfterLaunchSeconds)은 끊기면 안 되니 제외한다.
+	// 투사체는 서버만 만들므로 후딜 태그도 서버가 쏜 뒤에 붙여 본인 클라이언트로 복제한다.
+	// 클라이언트가 먼저 후딜에 들어가 끊으면 서버가 쏘기 전에 같이 끊겨 투사체가 안 나간다
+	if (HoldAfterLaunchSeconds <= 0.0f && HasAuthority(&CurrentActivationInfo))
+	{
+		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+		{
+			ASC->SetLooseGameplayTagCount(FGameplayTag::RequestGameplayTag(TEXT("State.AttackRecovery"), false), 1, EGameplayTagReplicationState::TagOnly);
+		}
+	}
+}
+
+void UWHAbility_ProjectileSkill::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	if (HasAuthority(&ActivationInfo))
+	{
+		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+		{
+			ASC->SetLooseGameplayTagCount(FGameplayTag::RequestGameplayTag(TEXT("State.AttackRecovery"), false), 0, EGameplayTagReplicationState::TagOnly);
+		}
+	}
+
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
 void UWHAbility_ProjectileSkill::OnNoMontageWindupFinished()

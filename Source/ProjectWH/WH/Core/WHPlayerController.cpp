@@ -244,9 +244,19 @@ void AWHPlayerController::Client_UpdateTutorialProgress_Implementation(const FWH
 	WHMessageTags::Broadcast(this, WHMessageTags::Tutorial_ProgressChanged, Progress);
 }
 
+void AWHPlayerController::ClientRestart_Implementation(APawn* NewPawn)
+{
+	Super::ClientRestart_Implementation(NewPawn);
+
+	if (TutorialProgress.IsValid())
+	{
+		AddTutorialInput();
+	}
+}
+
 void AWHPlayerController::AddTutorialInput()
 {
-	if (bTutorialInputAdded || !IsLocalController())
+	if (!IsLocalController())
 	{
 		return;
 	}
@@ -261,9 +271,15 @@ void AWHPlayerController::AddTutorialInput()
 		return;
 	}
 
-	Subsystem->AddMappingContext(Context, Settings.InputPriority);
-	Input->BindAction(ExitAction, ETriggerEvent::Started, this, &ThisClass::RequestFinishTutorial);
-	bTutorialInputAdded = true;
+	if (!Subsystem->HasMappingContext(Context))
+	{
+		Subsystem->AddMappingContext(Context, Settings.InputPriority);
+	}
+	if (!bTutorialExitBound)
+	{
+		Input->BindAction(ExitAction, ETriggerEvent::Started, this, &ThisClass::RequestFinishTutorial);
+		bTutorialExitBound = true;
+	}
 }
 
 void AWHPlayerController::RequestFinishTutorial()

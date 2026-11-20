@@ -12,6 +12,7 @@ class ADungeonDoor;
 class ADungeonClosingWall;
 class ULevelSequence;
 class UWHFloorModeData;
+class UWHMusicSetData;
 
 /** One selectable floor mode. Room/connector classes here override the mode and region defaults. */
 USTRUCT(BlueprintType)
@@ -69,6 +70,10 @@ struct PROJECTWH_API FWHRegionConfig
 	/** 이 지역의 조명 환경 (스카이라이트·노출 BP). 층을 만들 때 서버가 스폰하고, 지역이 바뀌면 교체한다 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Lighting")
 	TSubclassOf<AActor> LightingEnvironmentClass;
+
+	/** 이 지역의 BGM (평상시·전투·보스). 층을 만들 때 서버가 GameState로 복제한다. 비우면 맵 곡 (WH Audio) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Music")
+	TObjectPtr<UWHMusicSetData> Music;
 
 	/** 지역 첫 층의 층 모드 후보 (시드로 하나) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes")
