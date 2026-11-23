@@ -4,7 +4,6 @@
 #include "DungeonLayoutStruct.generated.h"
 
 class ADungeonRoomBase;
-class ADungeonClosingWall;
 class UDungeonRoomSet;
 class UDungeonContentSet;
 class ADungeonPortal;
@@ -37,25 +36,12 @@ struct FDungeonLayoutStruct
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rooms")
 	TObjectPtr<UDungeonRoomSet> RoomSet;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rooms", meta = (ClampMin = "0"))
-	int32 RoomCount = 10;
-
-	// Placed in order after the middle rooms, each attached to the previous one; the last one is the end
-	// of the dungeon. Attached to the deepest open exit the layout allows. If the whole chain can't be
-	// placed, the generation is retried (see ADungeonGenerator::MaxGenerationAttempts).
+	// Placed in order after the middle rooms; the last one is the end of the dungeon.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rooms")
 	TArray<TSubclassOf<ADungeonRoomBase>> FinalRooms;
 
-	// Spawned at every connection between two rooms (a door, an archway...). None = bare opening.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rooms")
-	TSubclassOf<AActor> ConnectorClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rooms")
-	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
-
-	/** Generate a layered one-way portal graph instead of physically joined rooms. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal")
-	bool bUsePortalGraph = false;
+	// C++ room test generator only: generate its selected start room without an end room.
+	bool bStartRoomOnly = false;
 
 	/** Number of middle rooms on every start-to-end route. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal", meta=(ClampMin="0"))
@@ -67,8 +53,20 @@ struct FDungeonLayoutStruct
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal", meta=(ClampMin="1"))
 	int32 MaxNodesPerDepth = 4;
 
+	/** Always split the first intermediate layer into two rooms when graph limits allow it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal")
+	bool bForceFirstBranch = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float BranchChance = 0.5f;
+
+	/** Chance for a later intermediate layer to have one fewer node (minimum one). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float ConvergeChance = 0.f;
+
+	/** Chance for a four-node intermediate layer to shrink to three; otherwise it stays at four. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float FourNodeConvergeChance = 0.f;
 
 	/** Each destination room type may use a different portal BP. None uses the base portal. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dungeon|Portal")

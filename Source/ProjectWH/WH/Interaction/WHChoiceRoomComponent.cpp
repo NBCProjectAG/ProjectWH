@@ -8,6 +8,7 @@
 #include "EngineUtils.h"
 #include "Generation/DungeonGenerator.h"
 #include "Rooms/DungeonRoomBase.h"
+#include "UObject/ConstructorHelpers.h"
 #include "WH/PCG/WHRoomComponent.h"
 #include "WH/PCG/WHRoomMonsterSpawnerComponent.h"
 #include "WH/PCG/WHRoomSpotMonsterSpawnerComponent.h"
@@ -16,6 +17,11 @@ UWHChoiceRoomComponent::UWHChoiceRoomComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	ClearButtonClass = AWHChoiceRoomButton::StaticClass();
+	static ConstructorHelpers::FClassFinder<AWHTreasureChest> Chest(TEXT("/Game/WH/Interaction/BP_WHTreasureChest"));
+	if (Chest.Succeeded())
+	{
+		TreasureChestClass = Chest.Class;
+	}
 }
 
 UActorComponent* UWHChoiceRoomComponent::ResolveNamedComponent(FName ComponentName) const
@@ -203,11 +209,37 @@ void UWHChoiceRoomComponent::OpenRoom(int32 SlotIndex)
 		}
 	}
 
-	if (Type == EWHChoiceRoomType::Treasure && TreasureChestClass)
+	if (Type == EWHChoiceRoomType::Treasure)
 	{
-		if (USceneComponent* Point = ResolvePoint(Slot.ChestSpawnPointName))
+		TSubclassOf<AWHTreasureChest> ChestClass = TreasureChestClass;
+		if (!ChestClass)
 		{
-			TrackSpawnedActor(GetWorld()->SpawnActor<AWHTreasureChest>(TreasureChestClass, Point->GetComponentTransform()));
+			ChestClass = LoadClass<AWHTreasureChest>(nullptr,
+				TEXT("/Game/WH/Interaction/BP_WHTreasureChest.BP_WHTreasureChest_C"));
+		}
+		if (!ChestClass)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[WHChoiceRoom] Slot %d cannot spawn treasure: TreasureChestClass is unset and the default chest BP could not be loaded"), SlotIndex + 1);
+		}
+		else if (USceneComponent* Point = ResolvePoint(Slot.ChestSpawnPointName))
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AWHTreasureChest* Chest = GetWorld()->SpawnActor<AWHTreasureChest>(ChestClass, Point->GetComponentTransform(), Params);
+			if (Chest)
+			{
+				TrackSpawnedActor(Chest);
+			}
+			else
+			{
+				UE_LOG(LogTemp, Error, TEXT("[WHChoiceRoom] Slot %d failed to spawn chest %s at %s"),
+					SlotIndex + 1, *GetNameSafe(ChestClass.Get()), *Point->GetComponentLocation().ToString());
+			}
+		}
+		else
+		{
+			UE_LOG(LogTemp, Error, TEXT("[WHChoiceRoom] Slot %d cannot spawn treasure: ChestSpawnPointName '%s' was not found"),
+				SlotIndex + 1, *Slot.ChestSpawnPointName.ToString());
 		}
 	}
 	else if (Type == EWHChoiceRoomType::Clear && ClearButtonClass)
@@ -274,7 +306,7 @@ bool UWHChoiceRoomComponent::PlaceExistingPortals(const FTransform& PortalTransf
 	for (TActorIterator<ADungeonGenerator> It(GetWorld()); It; ++It)
 	{
 		ADungeonGenerator* Generator = *It;
-		if (!Generator || !Generator->Layout.bUsePortalGraph || !Generator->GetRooms().Contains(OwnerRoom))
+		if (!Generator || !Generator->GetRooms().Contains(OwnerRoom))
 		{
 			continue;
 		}

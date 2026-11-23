@@ -8,13 +8,11 @@
 
 class AWHMonsterCharacterBase;
 class ADungeonRoomBase;
-class ADungeonDoor;
-class ADungeonClosingWall;
 class ULevelSequence;
 class UWHFloorModeData;
 class UWHMusicSetData;
 
-/** One selectable floor mode. Room/connector classes here override the mode and region defaults. */
+/** One selectable floor mode for a region floor. Room classes are configured on the mode asset. */
 USTRUCT(BlueprintType)
 struct PROJECTWH_API FWHFloorModeEntry
 {
@@ -23,17 +21,6 @@ struct PROJECTWH_API FWHFloorModeEntry
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mode")
 	TObjectPtr<UWHFloorModeData> FloorMode = nullptr;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rooms")
-	TSubclassOf<ADungeonRoomBase> StartRoomClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rooms")
-	TSubclassOf<ADungeonRoomBase> BonfireRoomClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
-	TSubclassOf<ADungeonDoor> DoorClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
-	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
 };
 
 /** 지역 하나 (고블린 동굴, 언데드 마을 ...). 지역은 2층: 첫 층과 마지막 층. DA_WHDungeonConfig에 순서대로 둔다 */
@@ -53,19 +40,6 @@ struct PROJECTWH_API FWHRegionConfig
 	/** 지역 마지막 층(보스층)의 층 로딩화면 하단 문구. 비워 두면 안 보인다 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Region")
 	FText FinalFloorLore;
-
-	/** Optional defaults for every floor-mode entry in this region. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rooms")
-	TSubclassOf<ADungeonRoomBase> StartRoomClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rooms")
-	TSubclassOf<ADungeonRoomBase> BonfireRoomClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
-	TSubclassOf<ADungeonDoor> DoorClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Connectors")
-	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
 
 	/** 이 지역의 조명 환경 (스카이라이트·노출 BP). 층을 만들 때 서버가 스폰하고, 지역이 바뀌면 교체한다 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Lighting")
@@ -111,28 +85,11 @@ public:
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
 	/** 이 층 모드로 생성기에 넘길 구성: 시작 방 → 모드 방들 → 모드 앞 방들 → 화톳불 방 */
-	FDungeonLayoutStruct MakeLayout(const UWHFloorModeData* Mode, const FWHRegionConfig* Region,
-		const FWHFloorModeEntry* Entry) const;
+	FDungeonLayoutStruct MakeLayout(const UWHFloorModeData* Mode) const;
 
 	/** 위에서부터 순서대로. 지역 하나가 FloorsPerRegion 층 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Regions")
 	TArray<FWHRegionConfig> Regions;
-
-	// ── 공통 방 (기존 설정 에셋과의 호환용 기본값) ──
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
-	TSubclassOf<ADungeonRoomBase> StartRoomClass;
-
-	/** 모든 층의 마지막 방 기본값. 모드/지역에 값이 있으면 그 값을 사용한다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
-	TSubclassOf<ADungeonRoomBase> BonfireRoomClass;
-
-	/** 방 연결부 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
-	TSubclassOf<ADungeonDoor> DoorClass;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
-	TSubclassOf<ADungeonClosingWall> ClosingWallClass;
 
 	// ── 시작 방 ──
 

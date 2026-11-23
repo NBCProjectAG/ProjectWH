@@ -99,7 +99,7 @@ void UWHRunState_Floor::OnEnterState(AWHGameState* InGameState)
 	const int32 NextFloor = InGameState->GetCurrentFloor() + 1;
 	const FWHRegionConfig* Region = Config ? Config->GetRegionForFloor(NextFloor) : nullptr;
 	static const TArray<TObjectPtr<UWHFloorModeData>> NoFloorModes;
-	SelectedEntryIndex = InGameState->AdvanceFloor(Config ? Config->GetModeCandidatesForFloor(NextFloor) : NoFloorModes);
+	InGameState->AdvanceFloor(Config ? Config->GetModeCandidatesForFloor(NextFloor) : NoFloorModes);
 
 	TActorIterator<ADungeonGenerator> It(InGameState->GetWorld());
 	Generator = It ? *It : nullptr;
@@ -117,6 +117,7 @@ void UWHRunState_Floor::OnEnterState(AWHGameState* InGameState)
 
 void UWHRunState_Floor::OnExitState()
 {
+	PendingStartRoomPlayers.Reset();
 	if (const AWHGameState* GS = GetGameState())
 	{
 		GS->GetWorldTimerManager().ClearTimer(TransitionTimerHandle);
@@ -200,10 +201,9 @@ void UWHRunState_Floor::GenerateFloor()
 
 	Gen->OnDungeonGenerated.AddUniqueDynamic(this, &UWHRunState_Floor::HandleDungeonGenerated);
 	const FWHRegionConfig* Region = Config->GetRegionForFloor(GS->GetCurrentFloor());
-	const FWHFloorModeEntry* Entry = Config->GetEntryForFloor(GS->GetCurrentFloor(), SelectedEntryIndex);
 	ApplyRegionLighting(GS->GetWorld(), *Config, Region);
 	GS->SetMusicSet(Region ? Region->Music.Get() : nullptr);
-	Gen->GenerateWithLayout(Config->MakeLayout(GS->GetCurrentFloorMode(), Region, Entry), DungeonSeed);
+	Gen->GenerateWithLayout(Config->MakeLayout(GS->GetCurrentFloorMode()), DungeonSeed);
 }
 
 void UWHRunState_Floor::HandleDungeonGenerated(bool bSuccess)
@@ -424,43 +424,57 @@ void UWHRunState_Floor::SpawnStarterCorpse(ADungeonRoomBase* StartRoom) const
 	UE_LOG(LogTemp, Log, TEXT("[WHRunState_Floor] Starter corpse: %s"), *GetNameSafe(Corpse));
 }
 
-void UWHRunState_Floor::MovePlayersToStartRoom(const ADungeonRoomBase* StartRoom) const
+bool UWHRunState_Floor::PlacePlayerAtSpot(ACharacter* Character, const ADungeonRoomBase* StartRoom, int32 Index) const
 {
-	// 시작 방 PlayerSpot 자리 순서대로. 모자라면 방 가운데에서 좌우로 벌려 세운다 (0, +1, -1, +2 ... 칸)
+	if (!Character || !StartRoom)
+	{
+		return false;
+	}
 	const TArray<UWHRoomSpotComponent*> Spots = UWHRoomSpotComponent::FindSpots(StartRoom, EWHRoomSpotType::PlayerSpot);
 	const FTransform Center = GetRoomCenter(StartRoom);
+	const FTransform Spot = Spots.IsValidIndex(Index) ? Spots[Index]->GetComponentTransform()
+		: FTransform(Center.GetRotation(), Center.TransformPosition(FVector(0.f, UWHRoomProgression::GetSideOffset(Index), 0.f)));
+	const FRotator Facing(0.f, Spot.Rotator().Yaw, 0.f);
+	const FVector Location = Spot.GetLocation() + FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const bool bPlaced = Character->TeleportTo(Location, Facing, false, true);
+	if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+	{
+		PC->ClientSetRotation(Facing);
+	}
+	return bPlaced;
+}
 
+void UWHRunState_Floor::MovePlayersToStartRoom(const ADungeonRoomBase* StartRoom)
+{
+	PendingStartRoomPlayers.Reset();
 	int32 Index = 0;
 	for (APlayerState* PS : GetGameState()->PlayerArray)
 	{
 		ACharacter* Character = PS ? Cast<ACharacter>(PS->GetPawn()) : nullptr;
-		if (!Character)
+		if (Character)
 		{
-			continue;
+			PlacePlayerAtSpot(Character, StartRoom, Index);
 		}
-
-		FTransform Spot;
-		if (Spots.IsValidIndex(Index))
+		else if (PS)
 		{
-			Spot = Spots[Index]->GetComponentTransform();
-		}
-		else
-		{
-			Spot = FTransform(Center.GetRotation(), Center.TransformPosition(FVector(0.f, UWHRoomProgression::GetSideOffset(Index), 0.f)));
+			PendingStartRoomPlayers.Add(PS, Index);
 		}
 		++Index;
-
-		// 전환 중이라 충돌이 꺼져 있어 빈자리 찾기(FindTeleportSpot)를 못 한다 — 시작 방 자리는 비워 두는 규칙
-		const FRotator Facing(0.f, Spot.Rotator().Yaw, 0.f);
-		const FVector Location = Spot.GetLocation() + FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-		Character->TeleportTo(Location, Facing, false, true);
-		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
-		{
-			PC->ClientSetRotation(Facing);
-		}
 	}
 
 	UE_LOG(LogTemp, Log, TEXT("[WHRunState_Floor] Moved %d player(s) to start room %s"), Index, *GetNameSafe(StartRoom));
+}
+
+void UWHRunState_Floor::PlaceLatePlayer(AController* Player)
+{
+	APlayerState* PS = Player ? Player->PlayerState : nullptr;
+	ACharacter* Character = Player ? Cast<ACharacter>(Player->GetPawn()) : nullptr;
+	const int32* Index = PS ? PendingStartRoomPlayers.Find(PS) : nullptr;
+	const ADungeonRoomBase* StartRoom = Generator.IsValid() ? Generator->GetStartRoom() : nullptr;
+	if (Index && PlacePlayerAtSpot(Character, StartRoom, *Index))
+	{
+		PendingStartRoomPlayers.Remove(PS);
+	}
 }
 
 void UWHRunState_Floor::SetPlayersInTransit(bool bInTransit)

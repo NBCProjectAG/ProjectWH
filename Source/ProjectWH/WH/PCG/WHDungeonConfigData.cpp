@@ -3,8 +3,6 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "WHFloorModeData.h"
-#include "Connectors/DungeonClosingWall.h"
-#include "Connectors/DungeonDoor.h"
 #include "Rooms/DungeonRoomBase.h"
 
 const FName UWHDungeonConfigData::FirstRegionNameTag(TEXT("FirstRegionName"));
@@ -85,70 +83,26 @@ TArray<TObjectPtr<UWHFloorModeData>> UWHDungeonConfigData::GetModeCandidatesForF
 	return Candidates;
 }
 
-FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mode, const FWHRegionConfig* Region,
-	const FWHFloorModeEntry* Entry) const
+FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mode) const
 {
 	FDungeonLayoutStruct Layout;
-	Layout.StartRoomClass = StartRoomClass;
-	if (Region && Region->StartRoomClass)
-	{
-		Layout.StartRoomClass = Region->StartRoomClass;
-	}
-	if (Mode && Mode->StartRoomClass)
-	{
-		Layout.StartRoomClass = Mode->StartRoomClass;
-	}
-	if (Entry && Entry->StartRoomClass)
-	{
-		Layout.StartRoomClass = Entry->StartRoomClass;
-	}
-	Layout.ClosingWallClass = ClosingWallClass;
-	if (Region && Region->ClosingWallClass)
-	{
-		Layout.ClosingWallClass = Region->ClosingWallClass;
-	}
-	if (Entry && Entry->ClosingWallClass)
-	{
-		Layout.ClosingWallClass = Entry->ClosingWallClass;
-	}
 	if (!Mode)
 	{
 		return Layout;
 	}
 
+	Layout.StartRoomClass = Mode->StartRoomClass;
 	Layout.RoomSet = Mode->RoomSet;
-	Layout.bUsePortalGraph = true;
 	Layout.IntermediateRoomCount = Mode->IntermediateRoomCount;
 	Layout.MaxPortalsPerRoom = Mode->MaxPortalsPerRoom;
 	Layout.MaxNodesPerDepth = Mode->MaxNodesPerDepth;
+	Layout.bForceFirstBranch = Mode->bForceFirstBranch;
 	Layout.BranchChance = Mode->BranchChance;
+	Layout.ConvergeChance = Mode->ConvergeChance;
+	Layout.FourNodeConvergeChance = Mode->FourNodeConvergeChance;
 	Layout.PortalStyles = Mode->PortalStyles;
 	Layout.FinalRooms = Mode->PreBonfireRooms;
-	TSubclassOf<ADungeonRoomBase> SelectedBonfireRoom = BonfireRoomClass;
-	if (Region && Region->BonfireRoomClass)
-	{
-		SelectedBonfireRoom = Region->BonfireRoomClass;
-	}
-	if (Mode->BonfireRoomClass)
-	{
-		SelectedBonfireRoom = Mode->BonfireRoomClass;
-	}
-	if (Entry && Entry->BonfireRoomClass)
-	{
-		SelectedBonfireRoom = Entry->BonfireRoomClass;
-	}
-	Layout.FinalRooms.Add(SelectedBonfireRoom);
-	TSubclassOf<ADungeonDoor> SelectedDoor = DoorClass;
-	if (Region && Region->DoorClass)
-	{
-		SelectedDoor = Region->DoorClass;
-	}
-	if (Entry && Entry->DoorClass)
-	{
-		SelectedDoor = Entry->DoorClass;
-	}
-	Layout.ConnectorClass = SelectedDoor;
-
+	Layout.FinalRooms.Add(Mode->BonfireRoomClass);
 	Layout.MonsterSet = Mode->MonsterSet;
 	Layout.TreasureSet = Mode->TreasureSet;
 	Layout.TrapSet = Mode->TrapSet;

@@ -14,6 +14,8 @@
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "NiagaraComponent.h"
 
 namespace
@@ -48,12 +50,14 @@ void UWHRoomComponent::BeginPlay()
 	{
 		// 모든 방이 생성될 때 자동 활성화된 이펙트를 즉시 정리한다. 늦게 복제된 방도 현재 방이면 다시 켠다.
 		bool bCurrentRoom = false;
+		bool bCandelabraStarted = false;
 		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 		{
 			const AWHPlayerController* PC = Cast<AWHPlayerController>(It->Get());
 			bCurrentRoom |= PC && PC->IsLocalController() && PC->GetActiveTorchRoom() == Room;
+			bCandelabraStarted |= PC && PC->IsLocalController() && PC->GetStartedCandelabraRoom() == Room;
 		}
-		SetCaveTorchEffectsActive(Room, bCurrentRoom);
+		SetCaveTorchEffectsActive(Room, bCurrentRoom, bCandelabraStarted);
 	}
 	if (!Room || !Room->HasAuthority() || !Room->OverlapVolume)
 	{
@@ -65,7 +69,7 @@ void UWHRoomComponent::BeginPlay()
 	Room->OverlapVolume->OnComponentBeginOverlap.AddDynamic(this, &UWHRoomComponent::OnRoomBeginOverlap);
 }
 
-void UWHRoomComponent::SetCaveTorchEffectsActive(AActor* RoomActor, bool bActive)
+void UWHRoomComponent::SetCaveTorchEffectsActive(AActor* RoomActor, bool bActive, bool bCandelabraStarted)
 {
 	if (!IsValid(RoomActor))
 	{
@@ -85,7 +89,9 @@ void UWHRoomComponent::SetCaveTorchEffectsActive(AActor* RoomActor, bool bActive
 			TEXT("/Game/WH/Maps/Environment/Cave/CaveStandTorch/BP_WHCaveStandTorch.BP_WHCaveStandTorch_C");
 		const bool bVillageStreetLight = ChildClassPath ==
 			TEXT("/Game/WH/Maps/Environment/Villige/BP_WHVillageStreetLight.BP_WHVillageStreetLight_C");
-		if (!bCaveTorch && !bVillageStreetLight)
+		const bool bVillageCandelabra = ChildClassPath ==
+			TEXT("/Game/WH/Maps/Environment/Villige/BP_Candelabra.BP_Candelabra_C");
+		if (!bCaveTorch && !bVillageStreetLight && !bVillageCandelabra)
 		{
 			continue;
 		}
@@ -106,9 +112,44 @@ void UWHRoomComponent::SetCaveTorchEffectsActive(AActor* RoomActor, bool bActive
 				}
 			}
 		}
+		if (bVillageCandelabra)
+		{
+			const bool bCandleActive = bActive && bCandelabraStarted;
+			TArray<UStaticMeshComponent*> CandleMeshes;
+			ChildActor->GetComponents<UStaticMeshComponent>(CandleMeshes);
+			for (UStaticMeshComponent* CandleMesh : CandleMeshes)
+			{
+				UStaticMesh* CurrentMesh = CandleMesh ? CandleMesh->GetStaticMesh() : nullptr;
+				if (!CurrentMesh || !CurrentMesh->GetPathName().StartsWith(
+					TEXT("/Game/Fab/GameReadyCandles/Meshes/SM_Candle_")))
+				{
+					continue;
+				}
+
+				const FString CurrentName = CurrentMesh->GetName();
+				const bool bHasFlame = !CurrentName.EndsWith(TEXT("_NoFlame"));
+				if (bHasFlame == bCandleActive)
+				{
+					continue;
+				}
+
+				const FString LitName = bHasFlame ? CurrentName : CurrentName.LeftChop(8);
+				const FString DesiredName = bCandleActive ? LitName : LitName + TEXT("_NoFlame");
+				const FString DesiredPath = FString::Printf(
+					TEXT("/Game/Fab/GameReadyCandles/Meshes/%s.%s"), *DesiredName, *DesiredName);
+				if (UStaticMesh* DesiredMesh = LoadObject<UStaticMesh>(nullptr, *DesiredPath))
+				{
+					CandleMesh->SetStaticMesh(DesiredMesh);
+				}
+				else
+				{
+					UE_LOG(LogTemp, Warning, TEXT("[WHRoom] Missing candelabra candle mesh: %s"), *DesiredPath);
+				}
+			}
+		}
 		if (UPointLightComponent* FlameLight = ChildActor->FindComponentByClass<UPointLightComponent>())
 		{
-			FlameLight->SetVisibility(bActive);
+			FlameLight->SetVisibility(bVillageCandelabra ? bActive && bCandelabraStarted : bActive);
 		}
 	}
 }
@@ -188,6 +229,13 @@ void UWHRoomComponent::StartRoom()
 
 	bRoomStartRequested = false;
 	RoomState = EWHRoomStateType::Active;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (AWHPlayerController* PC = Cast<AWHPlayerController>(It->Get()))
+		{
+			PC->MarkCandelabraRoomStarted(Owner);
+		}
+	}
 
 	UE_LOG(
 		LogTemp,

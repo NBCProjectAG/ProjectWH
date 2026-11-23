@@ -220,6 +220,8 @@ private:
     bool ResolveLeaderSummons(FString& Reason);
     void BeginCombat();
     void UpdateLeaderSummons();
+    void SyncLeaderSummonMembers();
+    void DefeatGroupMembers(int32 Group);
     void StopLeaderSummons();
     void FailStart(const FString& Reason);
     void EnsureCurseGranter();

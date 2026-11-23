@@ -36,8 +36,10 @@ void UWHInteractionComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	{
 		UpdateFocus();
 
-		// F를 누르고 있어도 죽었거나 대상에서 멀어지면 꾹 누르기를 끝낸다 (입력이 막힌 채 남지 않게)
-		if (HeldInteractable.IsValid() && !CanReach(HeldInteractable.Get()))
+		// 길게 누르기 종료 거리는 대상별로 정한다. 시작 거리의 서버 허용 오차는 기본값에만 적용한다.
+		if (HeldInteractable.IsValid() && (!IsOwnerAlive() || !IsValid(HeldInteractable->GetOwner())
+			|| DistanceToSurface(OwnerPawn->GetActorLocation(), HeldInteractable->GetOwner())
+				> HeldInteractable->GetHoldReleaseDistance(InteractionRange + ServerRangeTolerance)))
 		{
 			EndHold();
 		}
@@ -121,6 +123,11 @@ void UWHInteractionComponent::ReleaseInteract()
 	{
 		EndHold();
 	}
+}
+
+void UWHInteractionComponent::ReleaseHoldIfTarget(const UWHInteractableComponent* Target)
+{
+	if (Target && HeldInteractable.Get() == Target) EndHold();
 }
 
 void UWHInteractionComponent::EndHold()

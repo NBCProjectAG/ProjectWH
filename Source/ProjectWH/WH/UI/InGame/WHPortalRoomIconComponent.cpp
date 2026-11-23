@@ -27,6 +27,9 @@ void UWHPortalRoomIconWidget::SetIcon(UTexture2D* Icon, const FLinearColor& Colo
 		return;
 	}
 	IconImage->SetBrushFromTexture(Icon);
+	FSlateBrush Brush = IconImage->GetBrush();
+	Brush.ImageSize = Size;
+	IconImage->SetBrush(Brush);
 	IconImage->SetDesiredSizeOverride(Size);
 	IconImage->SetColorAndOpacity(Color);
 	IconImage->SetVisibility(Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);

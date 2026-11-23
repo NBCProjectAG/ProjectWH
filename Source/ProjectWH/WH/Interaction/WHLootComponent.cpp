@@ -183,7 +183,12 @@ bool UWHLootComponent::ActivateLootFromProfile(const FDataTableRowHandle& InProf
 
 void UWHLootComponent::Interact(APawn* Instigator)
 {
+	const bool bCanOpen = CanInteract(Instigator);
 	Loot(Instigator, false);
+	if (bCanOpen)
+	{
+		if (AWHTreasureChest* Chest = Cast<AWHTreasureChest>(GetOwner())) Chest->NotifyLootInteracted();
+	}
 }
 
 bool UWHLootComponent::TryResolveLootProfile(

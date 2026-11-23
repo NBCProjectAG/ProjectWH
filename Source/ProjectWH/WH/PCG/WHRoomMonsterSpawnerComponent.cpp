@@ -10,10 +10,25 @@
 #include "TimerManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
+#include "Misc/Crc.h"
 
 UWHRoomMonsterSpawnerComponent::UWHRoomMonsterSpawnerComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+}
+
+void UWHRoomMonsterSpawnerComponent::OnDungeonRoomPlaced_Implementation(int32 DungeonSeed, int32 RoomId)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+
+	// Each room and spawner gets its own stream without consuming the layout stream.
+	uint32 SpawnerSeed = HashCombine(GetTypeHash(DungeonSeed), FCrc::StrCrc32(TEXT("MonsterSpawner")));
+	SpawnerSeed = HashCombine(SpawnerSeed, GetTypeHash(RoomId));
+	SpawnerSeed = HashCombine(SpawnerSeed, FCrc::StrCrc32(*GetName()));
+	RandomStream.Initialize(static_cast<int32>(SpawnerSeed));
 }
 
 void UWHRoomMonsterSpawnerComponent::BeginPlay()
@@ -32,7 +47,6 @@ void UWHRoomMonsterSpawnerComponent::BeginPlay()
 	}
 
 	RoomComponent = Room;
-	RandomStream.Initialize(FMath::Rand());
 	Room->OnRoomStateChanged.AddUObject(this, &UWHRoomMonsterSpawnerComponent::HandleRoomStateChanged);
 	HandleRoomStateChanged(Room);
 }

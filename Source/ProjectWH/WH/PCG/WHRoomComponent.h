@@ -157,8 +157,8 @@ public:
 	/** 서버: 방 안의 살아 있는 플레이어 */
 	TArray<APlayerState*> GetPlayersInRoom() const;
 
-	/** 방에 배치된 횃대의 불꽃·조명과 마을 가로등의 조명을 전환한다. 메시는 유지한다. */
-	static void SetCaveTorchEffectsActive(AActor* RoomActor, bool bActive);
+	/** 현재 방의 횃대·가로등·촛대 불꽃과 조명을 전환한다. 촛대는 실제 방 시작 후에만 켠다. */
+	static void SetCaveTorchEffectsActive(AActor* RoomActor, bool bActive, bool bCandelabraStarted = false);
 
 	/** 서버: 방 상태가 바뀔 때 (방 진행이 문을 연다) */
 	FWHOnRoomStateChanged OnRoomStateChanged;
