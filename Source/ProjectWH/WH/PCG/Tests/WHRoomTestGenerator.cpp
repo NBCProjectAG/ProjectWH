@@ -11,8 +11,8 @@
 
 AWHRoomTestGenerator::AWHRoomTestGenerator()
 {
-    Layout.RoomCount = 0;
     Layout.FinalRooms.Reset();
+    Layout.IntermediateRoomCount = 0;
     Layout.PuzzleCount = 0;
     Layout.SecretMerchantCount = 0;
 }
@@ -55,15 +55,16 @@ void AWHRoomTestGenerator::GenerateTestRoom()
 
     FDungeonLayoutStruct TestLayout = Layout;
 
-    // 무작위 중간 방은 생성하지 않는다.
-    TestLayout.RoomCount = 0;
+    // 지정된 방만 연결하고 무작위 중간 방은 생성하지 않는다.
+    TestLayout.IntermediateRoomCount = bEnableRoomConnections
+        ? FMath::Max(0, TestLayout.FinalRooms.Num() - 1) : 0;
     TestLayout.PuzzleCount = 0;
     TestLayout.SecretMerchantCount = 0;
 
     if (!bEnableRoomConnections)
     {
         TestLayout.FinalRooms.Reset();
-        TestLayout.ConnectorClass = nullptr;
+        TestLayout.bStartRoomOnly = true;
     }
 
     GenerateWithLayout(TestLayout, Seed);

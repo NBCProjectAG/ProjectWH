@@ -8,6 +8,7 @@
 #include "Flow/WHRunStateManagerComponent.h"
 #include "Flow/WHRunStateBase.h"
 #include "Flow/States/WHRunState_Staging.h"
+#include "Flow/States/WHRunState_Floor.h"
 #include "SaveGame/WHRunSaveGame.h"
 #include "SaveGame/WHRunSaveSubsystem.h"
 #include "WH/PCG/WHDungeonConfigData.h"
@@ -386,6 +387,7 @@ APawn* AWHGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* NewP
 	SpawnInfo.Instigator = GetInstigator();
 	SpawnInfo.ObjectFlags |= RF_Transient;
 	SpawnInfo.bDeferConstruction = true;
+	SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	AWHCharacter* Character = GetWorld()->SpawnActor<AWHCharacter>(HeroData->PawnClass.Get(), SpawnTransform, SpawnInfo);
 	if (!Character)
 	{
@@ -406,6 +408,10 @@ void AWHGameMode::FinishRestartPlayer(AController* NewPlayer, const FRotator& St
 	if (GetWorld()->HasBegunPlay())
 	{
 		RestoreResumedPlayer(NewPlayer);
+		if (UWHRunState_Floor* Floor = Cast<UWHRunState_Floor>(GetCurrentRunState()))
+		{
+			Floor->PlaceLatePlayer(NewPlayer);
+		}
 	}
 }
 

@@ -145,6 +145,29 @@ void AWHPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(AWHPlayerController, FloorStartRoom, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AWHPlayerController, ActiveTorchRoom, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AWHPlayerController, StartedCandelabraRoom, COND_OwnerOnly);
+}
+
+void AWHPlayerController::MarkCandelabraRoomStarted(AActor* Room)
+{
+	if (!HasAuthority() || StartedCandelabraRoom == Room)
+	{
+		return;
+	}
+	StartedCandelabraRoom = Room;
+	if (IsLocalController())
+	{
+		OnRep_StartedCandelabraRoom();
+	}
+	ForceNetUpdate();
+}
+
+void AWHPlayerController::OnRep_StartedCandelabraRoom()
+{
+	if (IsValid(ActiveTorchRoom) && ActiveTorchRoom == StartedCandelabraRoom)
+	{
+		UWHRoomComponent::SetCaveTorchEffectsActive(ActiveTorchRoom, true, true);
+	}
 }
 
 void AWHPlayerController::SetActiveTorchRoom(AActor* Room)
@@ -173,7 +196,8 @@ void AWHPlayerController::OnRep_ActiveTorchRoom()
 	}
 	if (IsValid(ActiveTorchRoom))
 	{
-		UWHRoomComponent::SetCaveTorchEffectsActive(ActiveTorchRoom, true);
+		UWHRoomComponent::SetCaveTorchEffectsActive(ActiveTorchRoom, true,
+			ActiveTorchRoom == StartedCandelabraRoom);
 	}
 	LocallyActiveTorchRoom = ActiveTorchRoom;
 }

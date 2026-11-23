@@ -31,6 +31,8 @@ public:
 	virtual const FText& GetInteractionText() const { return InteractionText; }
 
 	bool IsHoldInteraction() const { return bHoldInteraction; }
+	/** Maximum distance while holding F, measured from the pawn to the target's collision surface. */
+	virtual float GetHoldReleaseDistance(float DefaultDistance) const { return DefaultDistance; }
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Interaction")

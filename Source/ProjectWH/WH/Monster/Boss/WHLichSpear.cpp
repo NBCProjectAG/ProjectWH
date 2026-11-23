@@ -1,5 +1,5 @@
-#include "WHLichRoyalSeal.h"
 #include "WHLichSpear.h"
+#include "WHLichRoyalSeal.h"
 #include "WHLichOrb.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Combat/WHCombatStatics.h"

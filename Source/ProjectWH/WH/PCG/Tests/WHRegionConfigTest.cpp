@@ -4,7 +4,6 @@
 
 #include "WH/PCG/WHDungeonConfigData.h"
 #include "WH/PCG/WHFloorModeData.h"
-#include "Connectors/DungeonDoor.h"
 #include "Rooms/DungeonRoomBase.h"
 #include "Rooms/DungeonBossRoom.h"
 
@@ -53,35 +52,17 @@ bool FWHRegionConfigTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Floor 4 uses final-floor lore"), Config->GetFloorLore(4).ToString(), FString(TEXT("Final")));
 	TestTrue(TEXT("Out-of-range floor has no lore"), Config->GetFloorLore(5).IsEmpty());
 
-	Config->StartRoomClass = ADungeonRoomBase::StaticClass();
-	Config->BonfireRoomClass = ADungeonRoomBase::StaticClass();
-	Config->DoorClass = ADungeonDoor::StaticClass();
-	FirstRegion.StartRoomClass = ADungeonBossRoom::StaticClass();
-	FirstRegion.BonfireRoomClass = ADungeonBossRoom::StaticClass();
-	FDungeonLayoutStruct Layout = Config->MakeLayout(Cave, &FirstRegion, &FirstRegion.RegionFirstFloor[0]);
-	TestEqual(TEXT("Region start room is used"), Layout.StartRoomClass.Get(), ADungeonBossRoom::StaticClass());
-	TestEqual(TEXT("Region bonfire room is used"), Layout.FinalRooms.Last().Get(), ADungeonBossRoom::StaticClass());
-	TestEqual(TEXT("Global door is used"), Layout.ConnectorClass.Get(), ADungeonDoor::StaticClass());
-
 	Cave->StartRoomClass = ADungeonRoomBase::StaticClass();
-	Cave->BonfireRoomClass = ADungeonRoomBase::StaticClass();
-	Layout = Config->MakeLayout(Cave, &FirstRegion, &FirstRegion.RegionFirstFloor[0]);
-	TestEqual(TEXT("Mode start room overrides region"), Layout.StartRoomClass.Get(), ADungeonRoomBase::StaticClass());
-	TestEqual(TEXT("Mode bonfire room overrides region"), Layout.FinalRooms.Last().Get(), ADungeonRoomBase::StaticClass());
+	Cave->BonfireRoomClass = ADungeonBossRoom::StaticClass();
+	FDungeonLayoutStruct Layout = Config->MakeLayout(Cave);
+	TestEqual(TEXT("Mode supplies start room"), Layout.StartRoomClass.Get(), ADungeonRoomBase::StaticClass());
+	TestEqual(TEXT("Mode supplies bonfire room"), Layout.FinalRooms.Last().Get(), ADungeonBossRoom::StaticClass());
 
-	FirstRegion.RegionFirstFloor[0].StartRoomClass = ADungeonBossRoom::StaticClass();
-	FirstRegion.RegionFirstFloor[0].BonfireRoomClass = ADungeonBossRoom::StaticClass();
-	FirstRegion.RegionFirstFloor[0].DoorClass = ADungeonDoor::StaticClass();
-	Layout = Config->MakeLayout(Cave, &FirstRegion, &FirstRegion.RegionFirstFloor[0]);
-	TestEqual(TEXT("Entry start room overrides mode"), Layout.StartRoomClass.Get(), ADungeonBossRoom::StaticClass());
-	TestEqual(TEXT("Entry bonfire room overrides mode"), Layout.FinalRooms.Last().Get(), ADungeonBossRoom::StaticClass());
-	TestEqual(TEXT("Entry door class is selected"), Layout.ConnectorClass.Get(), ADungeonDoor::StaticClass());
-
-	// The same mode asset in another entry can have a different start room.
+	// Reusing a mode in another entry keeps the room classes owned by that mode.
 	FirstRegion.RegionFirstFloor[1].FloorMode = Cave;
-	FirstRegion.RegionFirstFloor[1].StartRoomClass = ADungeonRoomBase::StaticClass();
-	Layout = Config->MakeLayout(Cave, &FirstRegion, Config->GetEntryForFloor(1, 1));
-	TestEqual(TEXT("Repeated mode uses its selected entry"), Layout.StartRoomClass.Get(), ADungeonRoomBase::StaticClass());
+	Layout = Config->MakeLayout(Config->GetEntryForFloor(1, 1)->FloorMode);
+	TestEqual(TEXT("Repeated mode keeps its start room"), Layout.StartRoomClass.Get(), ADungeonRoomBase::StaticClass());
+	TestEqual(TEXT("Repeated mode keeps its bonfire room"), Layout.FinalRooms.Last().Get(), ADungeonBossRoom::StaticClass());
 	return true;
 }
 

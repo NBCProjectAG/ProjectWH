@@ -6,15 +6,14 @@
 #include "Generation/Struct/DungeonLayoutStruct.h"
 #include "Generation/Struct/DungeonConnectionStruct.h"
 #include "Generation/Struct/DungeonContentRecordStruct.h"
-#include "Generation/DungeonPlacementGrid.h"
 #include "DungeonGenerator.generated.h"
 
 class ADungeonRoomBase;
-class UDungeonExitPointComponent;
 class UDungeonContentZoneComponent;
 class UDungeonContentSet;
+class ADungeonPortal;
 
-// bSuccess is false when the FinalRooms chain could not be placed within MaxGenerationAttempts.
+// bSuccess is false when portal graph generation fails.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDungeonGeneratedSignature, bool, bSuccess);
 
 UCLASS()
@@ -39,28 +38,6 @@ public:
 	// Seed == -1, to display/share/persist what was actually rolled.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dungeon|Generation")
 	int32 LastUsedSeed = -1;
-
-	// How many times to retry placing a room (different exit/room pick) before giving up on that slot.
-	// Caps the retry loop so a cramped layout can't hang generation.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation", meta = (ClampMin = "1"))
-	int32 MaxPlacementAttemptsPerRoom = 8;
-
-	// Whole-dungeon retries when the FinalRooms chain doesn't fit. Each retry derives its stream from the
-	// seed and the attempt number, so the same seed always ends in the same dungeon.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation", meta = (ClampMin = "1"))
-	int32 MaxGenerationAttempts = 5;
-
-	// Delay between spawning each room, so generation doesn't spike a single frame.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation", meta = (ClampMin = "0.0"))
-	float GenerationStepInterval = 0.01f;
-
-	// One square room per cell. Read from StartRoomClass; every room in this layout must match it.
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "Dungeon|Generation")
-	float GridCellSize = 0.f;
-
-	// Local-space offset (from the exit socket) at which connectors and closing walls are placed.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation")
-	FVector ConnectorOffset = FVector(50.f, 0.f, 250.f);
 
 	// Free radius a content spot needs (checked against anything that blocks pawns — walls, props,
 	// other content). Spots that fail are re-rolled, so zones can be drawn loosely over a decorated room.
@@ -94,12 +71,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dungeon")
 	ADungeonRoomBase* GetStartRoom() const { return StartRoom.Get(); }
 
-	// Every placed room, in placement order (start room first, FinalRooms last).
+	// Every placed room, in node order.
 	UFUNCTION(BlueprintPure, Category = "Dungeon")
 	TArray<ADungeonRoomBase*> GetRooms() const;
 
 	UFUNCTION(BlueprintPure, Category = "Dungeon")
 	const TArray<FDungeonConnectionStruct>& GetConnections() const { return Connections; }
+
+	/** Replace every incoming portal for one target node after the graph is generated. Keeps connection and cleanup records in sync. */
+	bool ReplacePortalClassForTargetNode(int32 TargetNodeId, TSubclassOf<ADungeonPortal> PortalClass);
 
 	// Content actors spawned in Room for Category (destroyed ones are skipped).
 	UFUNCTION(BlueprintPure, Category = "Dungeon")
@@ -116,27 +96,13 @@ public:
 	void DespawnContentActor(AActor* ContentActor);
 
 private:
-	friend struct FDungeonGridTestAccess;
-
 	void ClearGeneration();
 	void GenerateDungeon();
-	void GenerateNextRoom();
-	void FinishGeneration();
 	void RebuildNavigation();
 	void GeneratePortalGraph();
 
-	bool ValidateGridLayout() const;
-	bool ValidateGridRoom(const ADungeonRoomBase* Room, bool bRequireBack, const FString& Context) const;
-
-	// Reserves a free cell before spawning. Temporary final rooms reserve cells too.
-	ADungeonRoomBase* SpawnRoomIfFree(TSubclassOf<ADungeonRoomBase> RoomClass, UDungeonExitPointComponent* Exit);
-	void ReleaseRoomCell(ADungeonRoomBase* Room);
-
-	// Registers a placed room (depth, content) and the passage it was attached through.
-	void AddPlacedRoom(ADungeonRoomBase* Room, UDungeonExitPointComponent* AttachedAt, int32 StableRoomId = INDEX_NONE);
-
-	// Places Layout.FinalRooms as a chain off the deepest open exit that fits. False if none does.
-	bool PlaceFinalRooms();
+	// Registers a generated room and its content after its final transform is known.
+	void AddPlacedRoom(ADungeonRoomBase* Room, int32 StableRoomId);
 
 	// "Local fill" — called right after Room is placed.
 	void PopulateLocalContent(ADungeonRoomBase* Room);
@@ -152,30 +118,16 @@ private:
 	// spot was found within MaxContentPlacementAttempts (the zone is skipped for this generation).
 	bool FindSpawnPointInZone(const UDungeonContentZoneComponent* Zone, FVector& OutPoint) const;
 
-	FTransform ComputeConnectorTransform(const UDungeonExitPointComponent* ExitPoint) const;
-
 	FRandomStream RandomStream;
-	FDungeonPlacementGrid PlacementGrid;
-	TMap<TWeakObjectPtr<ADungeonRoomBase>, FIntPoint> RoomCells;
 
-	// Seed of this RegenerateDungeon call (Seed, or the roll for Seed == -1) and which retry we're on.
+	// Seed of this RegenerateDungeon call (Seed, or the roll for Seed == -1).
 	int32 BaseSeed = 0;
-	int32 GenerationAttempt = 0;
-
-	// Exits on already-placed rooms that nothing is connected to yet.
-	TArray<TWeakObjectPtr<UDungeonExitPointComponent>> OpenExits;
-
-	// Exits that connected two rooms — a connector gets spawned at each, index-matched with Connections.
-	TArray<TWeakObjectPtr<UDungeonExitPointComponent>> ConnectionExits;
 
 	UPROPERTY(Transient)
 	TArray<FDungeonConnectionStruct> Connections;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ADungeonRoomBase>> PlacedRooms;
-
-	// Rooms between the start room and each room (start = 0) — the end chain goes on the deepest one.
-	TMap<TWeakObjectPtr<ADungeonRoomBase>, int32> RoomDepths;
 
 	UPROPERTY(Transient)
 	TArray<FDungeonContentRecordStruct> ContentRecords;
@@ -185,9 +137,6 @@ private:
 	TArray<TObjectPtr<AActor>> SpawnedActors;
 
 	TWeakObjectPtr<ADungeonRoomBase> StartRoom;
-
-	int32 RoomsRemaining = 0;
-	FTimerHandle GenerationStepTimerHandle;
 
 	// Baseline profiling for the "spawn everything up front" approach — compare against once content
 	// spawning is switched to lazy/on-room-entry.

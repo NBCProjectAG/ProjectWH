@@ -6,7 +6,6 @@
 #include "RoomTraps/WHRoomTrapBase.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
-#include "Connectors/DungeonDoor.h"
 #include "Connectors/DungeonPortal.h"
 #include "Generation/DungeonGenerator.h"
 #include "Rooms/DungeonRoomBase.h"
@@ -25,8 +24,6 @@
 namespace
 {
 	constexpr float CountdownTickInterval = 0.2f;
-	/** 다음 방 입구에서 방 안쪽으로 얼마나 들어가 세우는지 */
-	constexpr float EntryDistance = 250.f;
 	constexpr float SideSpacing = 150.f;
 
 	UWHRoomComponent* GetRoomComponent(const AActor* RoomActor)
@@ -42,15 +39,11 @@ float UWHRoomProgression::GetSideOffset(int32 Index)
 
 void UWHRoomProgression::Start(ADungeonGenerator* Generator, const UWHFloorModeData* Mode, const UWHDungeonConfigData* Config)
 {
-	bPortalGraph = Generator->Layout.bUsePortalGraph;
 	CountdownSeconds = Config->RoomAdvanceCountdownSeconds;
 	FadeSeconds = Config->RoomTransitionFadeSeconds;
 	Connections = Generator->GetConnections();
 	for (ADungeonRoomBase* NodeRoom : Generator->GetRooms()) NodeRooms.Add(NodeRoom);
-	if (bPortalGraph)
-	{
-		BuildFloorMap(Generator, Mode);
-	}
+	BuildFloorMap(Generator, Mode);
 
 	for (ADungeonRoomBase* RoomActor : Generator->GetRooms())
 	{
@@ -179,7 +172,6 @@ void UWHRoomProgression::BuildFloorMap(const ADungeonGenerator* Generator, const
 
 void UWHRoomProgression::HandleRoomStateChanged(UWHRoomComponent* Room)
 {
-	if (bPortalGraph)
 	{
 		const AWHGameState* GS = GetWorld()->GetGameState<AWHGameState>();
 		const int32 NodeId = NodeRooms.IndexOfByKey(Room->GetOwner());
@@ -266,29 +258,6 @@ void UWHRoomProgression::RefreshDoors()
 			Portal->SetActive(FromRoom && ToRoom
 				&& FromRoom->GetRoomState() == EWHRoomStateType::Cleared
 				&& ToRoom->GetRoomState() == EWHRoomStateType::Unvisited);
-			continue;
-		}
-		ADungeonDoor* Door = Cast<ADungeonDoor>(Connection.Connector);
-		ADungeonDoor* BackDoor = Cast<ADungeonDoor>(Connection.BackConnector);
-		const UWHRoomComponent* From = GetRoomComponent(Connection.FromRoom);
-		const UWHRoomComponent* To = GetRoomComponent(Connection.ToRoom);
-		if ((!Door && !BackDoor) || !From || !To)
-		{
-			continue;
-		}
-
-		// 안 간 방의 문은 열리지 않는다 — 넘어가는 건 항상 순간이동
-		const bool bFromCleared = From->GetRoomState() == EWHRoomStateType::Cleared;
-		const bool bToCleared = To->GetRoomState() == EWHRoomStateType::Cleared;
-		if (Door)
-		{
-			Door->SetChildActorEffectsEnabled(bFromCleared);
-			Door->SetOpen(bFromCleared && bToCleared);
-		}
-		if (BackDoor)
-		{
-			BackDoor->SetChildActorEffectsEnabled(bToCleared);
-			BackDoor->SetOpen(bFromCleared && bToCleared);
 		}
 	}
 }
@@ -297,29 +266,12 @@ UWHRoomComponent* UWHRoomProgression::GetAdvanceTarget(const FDungeonConnectionS
 {
 	UWHRoomComponent* From = GetRoomComponent(Connection.FromRoom);
 	UWHRoomComponent* To = GetRoomComponent(Connection.ToRoom);
-	if (bPortalGraph)
-	{
-		const ADungeonPortal* Portal = Cast<ADungeonPortal>(Connection.Connector);
-		To = Portal && NodeRooms.IsValidIndex(Portal->TargetNodeId)
-			? GetRoomComponent(NodeRooms[Portal->TargetNodeId].Get()) : nullptr;
-		return Portal && Portal->bActive && From && To && To->GetOwner() == Connection.ToRoom
-			&& From->GetRoomState() == EWHRoomStateType::Cleared
-			&& To->GetRoomState() == EWHRoomStateType::Unvisited ? To : nullptr;
-	}
-	if (!From || !To || !Cast<ADungeonDoor>(Connection.Connector))
-	{
-		return nullptr;
-	}
-
-	if (From->GetRoomState() == EWHRoomStateType::Cleared && To->GetRoomState() == EWHRoomStateType::Unvisited)
-	{
-		return To;
-	}
-	if (To->GetRoomState() == EWHRoomStateType::Cleared && From->GetRoomState() == EWHRoomStateType::Unvisited)
-	{
-		return From;
-	}
-	return nullptr;
+	const ADungeonPortal* Portal = Cast<ADungeonPortal>(Connection.Connector);
+	To = Portal && NodeRooms.IsValidIndex(Portal->TargetNodeId)
+		? GetRoomComponent(NodeRooms[Portal->TargetNodeId].Get()) : nullptr;
+	return Portal && Portal->bActive && From && To && To->GetOwner() == Connection.ToRoom
+		&& From->GetRoomState() == EWHRoomStateType::Cleared
+		&& To->GetRoomState() == EWHRoomStateType::Unvisited ? To : nullptr;
 }
 
 void UWHRoomProgression::TickCountdown()
@@ -341,16 +293,15 @@ void UWHRoomProgression::TickCountdown()
 	if (CountdownConnection != INDEX_NONE)
 	{
 		const FDungeonConnectionStruct& Connection = Connections[CountdownConnection];
-		const int32 AtDoor = (bRoomInProgress || !GetAdvanceTarget(Connection))
-			? 0 : (bPortalGraph ? CountPlayersAtPortal(Cast<ADungeonPortal>(Connection.Connector), Living)
-				: CountPlayersAtDoor(Cast<ADungeonDoor>(Connection.Connector), Living));
+		const int32 AtPortal = (bRoomInProgress || !GetAdvanceTarget(Connection))
+			? 0 : CountPlayersAtPortal(Cast<ADungeonPortal>(Connection.Connector), Living);
 
 		// 문 앞이 비면 취소 — 다른 방으로 먼저 가기로 바꿀 수 있게
-		if (AtDoor == 0)
+		if (AtPortal == 0)
 		{
 			SetCountdown(INDEX_NONE);
 		}
-		else if (AtDoor >= Living.Num() || GetServerTime() >= AdvanceEndTimeSeconds)
+		else if (AtPortal >= Living.Num() || GetServerTime() >= AdvanceEndTimeSeconds)
 		{
 			BeginAdvance(CountdownConnection);
 		}
@@ -364,9 +315,8 @@ void UWHRoomProgression::TickCountdown()
 
 	for (int32 i = 0; i < Connections.Num(); ++i)
 	{
-		if (GetAdvanceTarget(Connections[i]) && (bPortalGraph
-			? CountPlayersAtPortal(Cast<ADungeonPortal>(Connections[i].Connector), Living)
-			: CountPlayersAtDoor(Cast<ADungeonDoor>(Connections[i].Connector), Living)) > 0)
+		if (GetAdvanceTarget(Connections[i])
+			&& CountPlayersAtPortal(Cast<ADungeonPortal>(Connections[i].Connector), Living) > 0)
 		{
 			SetCountdown(i);
 			return;
@@ -379,21 +329,8 @@ void UWHRoomProgression::SetCountdown(int32 ConnectionIndex)
 	CountdownConnection = ConnectionIndex;
 	AdvanceEndTimeSeconds = ConnectionIndex == INDEX_NONE ? -1.0f : GetServerTime() + CountdownSeconds;
 	UE_LOG(LogTemp, Log, TEXT("[WHRoomProgression] Countdown %s"), ConnectionIndex == INDEX_NONE ? TEXT("cancelled")
-		: *FString::Printf(TEXT("started at door %d (%.0fs)"), ConnectionIndex, CountdownSeconds));
+		: *FString::Printf(TEXT("started at portal %d (%.0fs)"), ConnectionIndex, CountdownSeconds));
 	OnAdvanceCountdownChanged.Broadcast();
-}
-
-int32 UWHRoomProgression::CountPlayersAtDoor(const ADungeonDoor* Door, const TArray<AWHCharacter*>& Living) const
-{
-	int32 Count = 0;
-	for (const AWHCharacter* Character : Living)
-	{
-		if (Door && Door->TriggerVolume->IsOverlappingActor(Character))
-		{
-			++Count;
-		}
-	}
-	return Count;
 }
 
 int32 UWHRoomProgression::CountPlayersAtPortal(const ADungeonPortal* Portal, const TArray<AWHCharacter*>& Living) const
@@ -437,50 +374,20 @@ void UWHRoomProgression::BeginAdvance(int32 ConnectionIndex)
 
 void UWHRoomProgression::PlaceInsideRoom(const FDungeonConnectionStruct& Connection, const UWHRoomComponent* Target, const TArray<AWHCharacter*>& Characters) const
 {
-	if (bPortalGraph)
-	{
-		const ADungeonRoomBase* Room = Cast<ADungeonRoomBase>(Target->GetOwner());
-		if (!Room) return;
-		const TArray<UWHRoomSpotComponent*> Spots = UWHRoomSpotComponent::FindSpots(Room, EWHRoomSpotType::PlayerSpot);
-		const FTransform Arrival = Spots.IsEmpty() ? FTransform(Room->GetActorRotation(),
-			Room->GetActorTransform().TransformPosition(FVector(Room->RoomDimensions.Depth * 0.5f, 0.f, 0.f)))
-			: Spots[0]->GetComponentTransform();
-		int32 Index = 0;
-		for (AWHCharacter* Character : Characters)
-		{
-			const FVector Location = Arrival.GetLocation() + Arrival.GetRotation().GetRightVector() * GetSideOffset(Index++)
-				+ FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-			const FRotator Facing = Arrival.GetRotation().Rotator();
-			if (!Character->TeleportTo(Location, Facing)) Character->TeleportTo(Location, Facing, false, true);
-			if (APlayerController* PC = Cast<APlayerController>(Character->GetController())) PC->ClientSetRotation(Facing);
-		}
-		return;
-	}
-	// Opening은 FromRoom → ToRoom 방향. 반대로 가는 거면 뒤집는다
-	FVector Forward = Connection.Opening.GetRotation().GetForwardVector();
-	if (Target->GetOwner() != Connection.ToRoom)
-	{
-		Forward = -Forward;
-	}
-	Forward = Forward.GetSafeNormal2D();
-	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
-	const FRotator Facing = Forward.Rotation();
-	const FVector Base = Connection.Opening.GetLocation() + Forward * EntryDistance;
-
+	const ADungeonRoomBase* Room = Cast<ADungeonRoomBase>(Target->GetOwner());
+	if (!Room) return;
+	const TArray<UWHRoomSpotComponent*> Spots = UWHRoomSpotComponent::FindSpots(Room, EWHRoomSpotType::PlayerSpot);
+	const FTransform Arrival = Spots.IsEmpty() ? FTransform(Room->GetActorRotation(),
+		Room->GetActorTransform().TransformPosition(FVector(Room->RoomDimensions.Depth * 0.5f, 0.f, 0.f)))
+		: Spots[0]->GetComponentTransform();
 	int32 Index = 0;
 	for (AWHCharacter* Character : Characters)
 	{
-		const FVector Location = Base + Right * GetSideOffset(Index++)
+		const FVector Location = Arrival.GetLocation() + Arrival.GetRotation().GetRightVector() * GetSideOffset(Index++)
 			+ FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-		if (!Character->TeleportTo(Location, Facing))
-		{
-			Character->TeleportTo(Location, Facing, false, true);
-		}
-
-		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
-		{
-			PC->ClientSetRotation(Facing);
-		}
+		const FRotator Facing = Arrival.GetRotation().Rotator();
+		if (!Character->TeleportTo(Location, Facing)) Character->TeleportTo(Location, Facing, false, true);
+		if (APlayerController* PC = Cast<APlayerController>(Character->GetController())) PC->ClientSetRotation(Facing);
 	}
 }
 

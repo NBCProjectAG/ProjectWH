@@ -1,4 +1,5 @@
 #include "WHBonfirePortal.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "WH/Core/WHGameMode.h"
@@ -44,5 +45,45 @@ AWHBonfirePortal::AWHBonfirePortal()
 	Mesh->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
 	RootComponent = Mesh;
 
+	InteractionBounds = CreateDefaultSubobject<UCapsuleComponent>(TEXT("InteractionBounds"));
+	InteractionBounds->SetupAttachment(Mesh);
+	InteractionBounds->InitCapsuleSize(100.f, 150.f);
+	InteractionBounds->SetCollisionObjectType(ECC_WorldDynamic);
+	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	InteractionBounds->SetCollisionResponseToAllChannels(ECR_Ignore);
+	InteractionBounds->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	InteractionBounds->SetGenerateOverlapEvents(true);
+	InteractionBounds->SetCanEverAffectNavigation(false);
+
 	PortalComponent = CreateDefaultSubobject<UWHBonfirePortalComponent>(TEXT("PortalComponent"));
+}
+
+void AWHBonfirePortal::ApplyInteractionCollision()
+{
+	if (bUsePassableInteractionBounds)
+	{
+		// Keep the inherited root as Niagara's attachment anchor, but remove the
+		// serialized placeholder Cylinder and its blocking collision.
+		Mesh->SetStaticMesh(nullptr);
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->SetGenerateOverlapEvents(false);
+		Mesh->SetCanEverAffectNavigation(false);
+		InteractionBounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	}
+	else
+	{
+		InteractionBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+}
+
+void AWHBonfirePortal::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	ApplyInteractionCollision();
+}
+
+void AWHBonfirePortal::BeginPlay()
+{
+	Super::BeginPlay();
+	ApplyInteractionCollision();
 }

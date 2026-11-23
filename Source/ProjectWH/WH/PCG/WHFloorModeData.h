@@ -8,6 +8,7 @@
 class ADungeonRoomBase;
 class UDungeonRoomSet;
 class UDungeonContentSet;
+class ADungeonPortal;
 
 /**
  * 층 모드(결투/생존/섬멸 ...) 하나. 장별 후보 목록에 등록한다.
@@ -22,11 +23,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Mode")
 	FText DisplayName;
 
-	/** Optional theme override. If unset, use this chapter's start room. */
+	/** 이 층의 시작 방. 비어 있으면 던전 생성에 실패한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonRoomBase> StartRoomClass;
 
-	/** Optional theme override. If unset, use this chapter's bonfire room. */
+	/** 이 층의 화톳불 방. 비어 있으면 던전 생성에 실패한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")
 	TSubclassOf<ADungeonRoomBase> BonfireRoomClass;
 
@@ -40,14 +41,27 @@ public:
 	int32 MaxPortalsPerRoom = 2;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph", meta=(ClampMin="1"))
 	int32 MaxNodesPerDepth = 4;
+	/** 시작방 다음 첫 중간 줄을 방 2개로 고정한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph")
+	bool bForceFirstBranch = true;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float BranchChance = 0.5f;
+	/** 이후 중간 줄의 노드가 이전 줄보다 1개 줄어들 확률. 최소 1개를 유지한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float ConvergeChance = 0.25f;
+	/** 노드 4개인 중간 줄이 다음 줄에서 3개로 줄어들 확률. 나머지는 4개 유지. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float FourNodeConvergeChance = 0.75f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph")
 	TArray<FDungeonPortalStyle> PortalStyles;
 
 	/** 지도에서 들어가기 전까지 물음표로 가릴 중간 방 수 (층마다 무작위) */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Portal Graph", meta=(ClampMin="0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Unknown Room", meta=(ClampMin="0"))
 	int32 UnknownRoomCount = 2;
+
+	/** 미지로 가린 방으로 향하는 포탈 BP. 비우면 실제 방 종류에 맞는 Portal Style을 사용한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Unknown Room")
+	TSubclassOf<ADungeonPortal> UnknownRoomPortalClass;
 
 	/** 화톳불 방 바로 앞에 순서대로 붙는 방 (결투 = 보스 방) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rooms")

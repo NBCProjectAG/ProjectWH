@@ -118,6 +118,8 @@ public:
 	/** 서버가 이 플레이어가 볼 방을 지정한다. 횃불 이펙트는 소유 클라이언트에서만 켠다. */
 	void SetActiveTorchRoom(AActor* Room);
 	AActor* GetActiveTorchRoom() const { return ActiveTorchRoom; }
+	void MarkCandelabraRoomStarted(AActor* Room);
+	AActor* GetStartedCandelabraRoom() const { return StartedCandelabraRoom; }
 
 	UFUNCTION(Server, Reliable)
 	void Server_NotifyFloorReady(AActor* StartRoom);
@@ -184,11 +186,17 @@ private:
 	UFUNCTION()
 	void OnRep_ActiveTorchRoom();
 
+	UFUNCTION()
+	void OnRep_StartedCandelabraRoom();
+
 	UPROPERTY(ReplicatedUsing = OnRep_FloorStartRoom)
 	TObjectPtr<AActor> FloorStartRoom;
 
 	UPROPERTY(ReplicatedUsing = OnRep_ActiveTorchRoom)
 	TObjectPtr<AActor> ActiveTorchRoom;
+
+	UPROPERTY(ReplicatedUsing = OnRep_StartedCandelabraRoom)
+	TObjectPtr<AActor> StartedCandelabraRoom;
 
 	TWeakObjectPtr<AActor> LocallyActiveTorchRoom;
 
