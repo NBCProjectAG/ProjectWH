@@ -52,6 +52,8 @@ public:
     friend class UWHLichSpearRack;
     friend class UWHLichDeadWave;
     friend class UWHLichRoyalSeal;
+    friend class UWHLichScythe;
+    friend class UWHLichFingerFlick;
     bool CanChooseSpell() const;
     bool CanUseRain() const;
     bool TryCastRain(APawn* Target, float Now);
@@ -91,6 +93,7 @@ private:
     bool bHeavyStaggerActive=false;
     UPROPERTY(Transient) TSubclassOf<UAnimInstance> LocomotionBeforeCast;
 };
+
 
 
 

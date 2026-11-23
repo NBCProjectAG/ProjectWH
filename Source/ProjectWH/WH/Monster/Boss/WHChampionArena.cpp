@@ -1,5 +1,32 @@
 #include "WHChampionArena.h"
 #include "Components/BoxComponent.h"
+#include "WHLichCombatAI.h"
+#include "WH/PCG/WHRoomComponent.h"
+
+void AWHChampionArena::BeginPlay()
+{
+    Super::BeginPlay();
+    AActor* RoomActor = GetParentActor();
+    if (!RoomActor) RoomActor = GetAttachParentActor();
+    if (!HasAuthority() || !RoomActor) return;
+    OwningRoom = RoomActor->FindComponentByClass<UWHRoomComponent>();
+    if (!OwningRoom.IsValid()) return;
+    OwningRoom->OnRoomMonsterRegistered.AddUObject(this, &ThisClass::LinkRoomMonster);
+    for (AActor* Monster : OwningRoom->GetLivingRoomMonsters()) LinkRoomMonster(Monster);
+}
+
+void AWHChampionArena::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (OwningRoom.IsValid()) OwningRoom->OnRoomMonsterRegistered.RemoveAll(this);
+    Super::EndPlay(Reason);
+}
+
+void AWHChampionArena::LinkRoomMonster(AActor* Monster)
+{
+    if (IsValid(Monster))
+        if (auto* Combat = Monster->FindComponentByClass<UWHLichCombatAI>())
+            Combat->CombatArena = this;
+}
 
 AWHChampionArena::AWHChampionArena()
 {

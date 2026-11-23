@@ -1,5 +1,7 @@
 #include "WHLichWalkAnimInstance.h"
 #include "WHLichPhaseOneWalk.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimationPoseData.h"
 #include "Animation/AnimSequence.h"
@@ -98,6 +100,8 @@ struct FWHLichWalkProxy final : FAnimInstanceProxy
         const FTransform Current = Instance->GetSkelMeshComponent()->GetComponentTransform();
         FVector Delta = Current.InverseTransformVector(Current.GetLocation() - MeshWorld.GetLocation());
         Delta.Z = 0.;
+        if (const auto* Character=Cast<ACharacter>(Owner); Character && Character->GetCharacterMovement()->IsFlying())
+            Delta=FVector::ZeroVector;
         if (!bReady || Delta.SizeSquared() > 150.*150.)
         {
             Delta = FVector::ZeroVector;

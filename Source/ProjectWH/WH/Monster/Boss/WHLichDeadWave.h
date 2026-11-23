@@ -29,10 +29,10 @@ public:
     UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="적중 피해",ToolTip="한 번의 파도에 대상별 한 번 적용하는 피해입니다.",ClampMin="0")) float Damage=22.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="밀어내기 속도",ToolTip="적중한 대상을 바깥으로 밀어내는 수평 속도입니다.",ClampMin="0",Units="cm/s")) float Push=510.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="재사용 대기 시간",ToolTip="시전 시작부터 다음 시전까지의 최소 시간입니다.",ClampMin=".1",Units="s")) float Cooldown=12.f;
-    UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="지팡이 내려찍기 동작")) TObjectPtr<UAnimSequence> StrikeAnimation;
-    UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="안개 재질")) TObjectPtr<UMaterialInterface> Mist;
-    UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="망령 얼굴 재질")) TObjectPtr<UMaterialInterface> Face;
-    UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="망자 손 메시")) TObjectPtr<UStaticMesh> Hand;
+    UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="지팡이 내려찍기 동작",ToolTip="망자의 파도를 내보낼 때 재생하는 애니메이션입니다.")) TObjectPtr<UAnimSequence> StrikeAnimation;
+    UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="안개 재질",ToolTip="전진하는 파도의 안개에 입힐 재질입니다.")) TObjectPtr<UMaterialInterface> Mist;
+    UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="망령 얼굴 재질",ToolTip="파도에 나타나는 망령 얼굴에 입힐 재질입니다.")) TObjectPtr<UMaterialInterface> Face;
+    UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="망자 손 메시",ToolTip="파도 속에서 솟아나는 손에 사용할 메시입니다.")) TObjectPtr<UStaticMesh> Hand;
     bool CoversGroup(APawn* Target) const;
     virtual bool CanPlanFor_Implementation(APawn* Target) const override;
     virtual bool StartSkill_Implementation(APawn* Target) override;
