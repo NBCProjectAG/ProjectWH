@@ -16,6 +16,13 @@ class PROJECTWH_API AWHChampionArena : public AActor
     GENERATED_BODY()
 public:
     AWHChampionArena();
+protected:
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+private:
+    void LinkRoomMonster(AActor* Monster);
+    TWeakObjectPtr<class UWHRoomComponent> OwningRoom;
+public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Monster|Boss|Arena")
     TObjectPtr<UBoxComponent> Bounds;
 

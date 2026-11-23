@@ -1,5 +1,9 @@
 #include "WHLichCombatAI.h"
 #include "WHLichDeadWave.h"
+#include "WHChampionArena.h"
+#include "Components/BoxComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+
 #include "WHLichOrb.h"
 #include "WHLichPhaseOneWalk.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
@@ -17,6 +21,32 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
+
+bool UWHLichCombatAI::GetArenaGroundCenter(FVector& GroundCenter) const
+{
+    GroundCenter = FVector::ZeroVector;
+    const auto* Character = Cast<ACharacter>(GetOwner());
+    if (!Character || !IsValid(CombatArena) || !CombatArena->Bounds) return false;
+    const auto* Box = CombatArena->Bounds.Get();
+    const FVector Center = Box->GetComponentLocation();
+    const FVector Up = FVector::UpVector;
+    const float HalfHeight = Box->Bounds.BoxExtent.Z;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(LichArenaCenter), false, Character);
+    Query.AddIgnoredActor(CombatArena.Get());
+    FCollisionObjectQueryParams GroundObjects;
+    GroundObjects.AddObjectTypesToQuery(ECC_WorldStatic);
+    GroundObjects.AddObjectTypesToQuery(ECC_WorldDynamic);
+    TArray<FHitResult> Hits;
+    GetWorld()->LineTraceMultiByObjectType(Hits, Center + Up * HalfHeight, Center - Up * (HalfHeight + 10.f), GroundObjects, Query);
+    for (const FHitResult& Hit : Hits)
+    {
+        if (Hit.ImpactPoint.Z > Center.Z + Character->GetCharacterMovement()->MaxStepHeight ||
+            !Character->GetCharacterMovement()->IsWalkable(Hit)) continue;
+        GroundCenter = Hit.ImpactPoint;
+        return true;
+    }
+    return false;
+}
 
 void AWHLichCombatController::OnPossess(APawn* InPawn)
 {
