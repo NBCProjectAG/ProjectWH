@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Rooms/DungeonRoomPlacementListener.h"
 #include "GameplayTagContainer.h"
 #include "WHRoomMonsterSpawnerComponent.generated.h"
 
@@ -22,12 +23,13 @@ enum class EWHMonsterSpawnRotationMode : uint8
 
 /** Server-side monster spawner for a dungeon room. Add several to a room BP for different gimmick choices. */
 UCLASS(ClassGroup = (WH), meta = (BlueprintSpawnableComponent))
-class PROJECTWH_API UWHRoomMonsterSpawnerComponent : public UActorComponent
+class PROJECTWH_API UWHRoomMonsterSpawnerComponent : public UActorComponent, public IDungeonRoomPlacementListener
 {
 	GENERATED_BODY()
 
 public:
 	UWHRoomMonsterSpawnerComponent();
+	virtual void OnDungeonRoomPlaced_Implementation(int32 DungeonSeed, int32 RoomId) override;
 
 	/** Start with one wave when the room becomes active. Turn off for choice/trap-triggered spawners. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner")

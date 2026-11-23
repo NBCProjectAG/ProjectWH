@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/DataTable.h"
 #include "GameFramework/Actor.h"
 #include "WHTreasureChest.generated.h"
 
@@ -19,6 +20,13 @@ class PROJECTWH_API AWHTreasureChest : public AActor
 
 public:
 	AWHTreasureChest();
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	/** Keep an escort reward visible but unlootable until the wagon arrives. Server only. */
+	void SetEscortRewardLocked(bool bLocked);
+	/** Override this escort chest's BP fallback loot with a validated data-table row. */
+	bool ConfigureEscortLootProfile(const FDataTableRowHandle& Profile);
+	/** Called by the loot component on the first successful F interaction; replicated for lid VFX. */
+	void NotifyLootInteracted();
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Chest")
@@ -26,4 +34,14 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Chest")
 	TObjectPtr<UWHLootComponent> LootComponent;
+
+	/** Implement in the chest BP to animate a separate lid mesh. Runs on server and clients. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Chest")
+	void OnChestOpened();
+
+private:
+	UFUNCTION() void OnRep_EscortRewardLocked();
+	UFUNCTION() void OnRep_Opened();
+	UPROPERTY(ReplicatedUsing=OnRep_EscortRewardLocked) bool bEscortRewardLocked = false;
+	UPROPERTY(ReplicatedUsing=OnRep_Opened) bool bOpened = false;
 };

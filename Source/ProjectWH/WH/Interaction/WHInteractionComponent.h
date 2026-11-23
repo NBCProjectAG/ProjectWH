@@ -41,6 +41,8 @@ public:
 
 	/** 로컬 입력(F 뗌)에서 호출. 꾹 누르기 상호작용 중이면 끝낸다. */
 	void ReleaseInteract();
+	/** End a held interaction only when it belongs to this target (e.g. an interrupted cart push). */
+	void ReleaseHoldIfTarget(const UWHInteractableComponent* Target);
 
 	/** 꾹 누르기 상호작용 중(또는 뗀 직후 잠깐)이라 이동 외 입력을 막아야 하는지. 로컬 플레이어 전용. */
 	bool IsInteractInputBlocked() const;

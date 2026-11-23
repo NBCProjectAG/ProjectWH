@@ -9,6 +9,7 @@ class ADungeonRoomBase;
 class UWHDungeonConfigData;
 class UWHRoomProgression;
 class ULevelSequence;
+class ACharacter;
 enum class EWHBonfireCutsceneType : uint8;
 
 /**
@@ -38,6 +39,9 @@ public:
 	virtual void OnPlayerDied(APlayerState* Player, APawn* DeadPawn) override;
 	virtual void OnPlayerLeft() override;
 
+	/** 층 배치 후 생성된 폰을 예약한 PlayerSpot으로 옮긴다. */
+	void PlaceLatePlayer(AController* Player);
+
 	/** 맵에 들어오자마자 시작한 층 생성(1층, 이어 하기)은 층 로딩화면 대신 레벨 로딩화면이 끝까지 덮는다 */
 	virtual bool HoldsLoadingScreen() const override { return bPlayersInTransit; }
 
@@ -61,7 +65,8 @@ private:
 
 	/** 1층 + 처음 시작한 런: 시작 방에 보급 시체 (시체 상태로 스폰한 몬스터) */
 	void SpawnStarterCorpse(ADungeonRoomBase* StartRoom) const;
-	void MovePlayersToStartRoom(const ADungeonRoomBase* StartRoom) const;
+	void MovePlayersToStartRoom(const ADungeonRoomBase* StartRoom);
+	bool PlacePlayerAtSpot(ACharacter* Character, const ADungeonRoomBase* StartRoom, int32 Index) const;
 	void RefreshPayload();
 
 	/**
@@ -75,8 +80,6 @@ private:
 	void PlayCutsceneForAll(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin) const;
 
 	bool bFloorCleared = false;
-	/** Index of the chosen inline entry; the same mode DA may occur more than once with different room classes. */
-	int32 SelectedEntryIndex = INDEX_NONE;
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<ADungeonGenerator> Generator;
@@ -93,5 +96,6 @@ private:
 	/** 새 층 시작 방 도착을 기다리는 중 / 도착을 알린 플레이어 */
 	bool bAwaitingFloorReady = false;
 	TSet<TWeakObjectPtr<APlayerController>> FloorReadyPlayers;
+	TMap<TWeakObjectPtr<APlayerState>, int32> PendingStartRoomPlayers;
 	bool bMoveInputBlocked = false;
 };

@@ -8,7 +8,6 @@
 
 class ADungeonGenerator;
 class ADungeonRoomBase;
-class ADungeonDoor;
 class AWHCharacter;
 class UWHRoomComponent;
 class UWHFloorModeData;
@@ -62,7 +61,6 @@ private:
 
 	void TickCountdown();
 	void SetCountdown(int32 ConnectionIndex);
-	int32 CountPlayersAtDoor(const ADungeonDoor* Door, const TArray<AWHCharacter*>& Living) const;
 	int32 CountPlayersAtPortal(const class ADungeonPortal* Portal, const TArray<AWHCharacter*>& Living) const;
 
 	void BeginAdvance(int32 ConnectionIndex);
@@ -81,7 +79,6 @@ private:
 	TArray<TWeakObjectPtr<UWHRoomComponent>> Rooms;
 	TArray<TWeakObjectPtr<ADungeonRoomBase>> NodeRooms;
 
-	bool bPortalGraph = false;
 	float CountdownSeconds = 20.0f;
 	float FadeSeconds = 0.3f;
 

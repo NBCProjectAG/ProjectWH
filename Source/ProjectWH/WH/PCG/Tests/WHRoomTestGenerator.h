@@ -27,7 +27,7 @@ protected:
 	virtual void EndPlay(
 		const EEndPlayReason::Type EndPlayReason) override;
 	
-	/** 켜면 Layout.FinalRooms를 연결하고 기존 방 이동 기능을 사용한다. */
+	/** 켜면 Layout.FinalRooms를 포탈로 연결하고 방 이동 기능을 사용한다. */
 	UPROPERTY(EditAnywhere, Category = "WH|Room Test")
 	bool bEnableRoomConnections = false;
 
