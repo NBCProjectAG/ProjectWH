@@ -6,6 +6,8 @@
 
 class UStaticMesh;
 class UNiagaraSystem;
+class USoundAttenuation;
+class USoundBase;
 
 /** 속성별 무기 연출 */
 USTRUCT(BlueprintType)
@@ -59,6 +61,17 @@ public:
 	/** 대가리부터 차오르는(소환) / 끝부터 비워지는(해제) 시간(초). 오라도 이 동안 몸 ↔ 대가리로 옮겨 간다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon", meta = (ClampMin = "0.05"))
 	float SummonDuration = 0.4f;
+
+	/** 소환을 시작할 때 무기에서 나는 소리 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon|Sound")
+	TObjectPtr<USoundBase> SummonSound;
+
+	/** 거두기를 시작할 때 무기에서 나는 소리 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon|Sound")
+	TObjectPtr<USoundBase> DismissSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Weapon|Sound")
+	TObjectPtr<USoundAttenuation> SoundAttenuation;
 
 	/**
 	 * 대가리에 감겼을 때 오라 User float 파라미터(User. 없이) 배율. 몸 오라 값에 곱하고, 날아가는 동안 1 → 이 값으로 바뀐다.

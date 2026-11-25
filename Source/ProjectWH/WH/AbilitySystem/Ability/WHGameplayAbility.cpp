@@ -142,12 +142,16 @@ void UWHGameplayAbility::SpawnFannedProjectiles(
 		FRotator ThisRotation = SpawnRotation;
 		ThisRotation.Yaw = (NumProjectiles > 1) ? (StartYaw + AngleStep * i) : SpawnRotation.Yaw;
 
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.Owner = Character;
-		SpawnParams.Instigator = Character;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		// 지연 스폰: BeginPlay(발사 소리) 전에 둘째 발부터 소리를 끈다
+		AWHProjectile* Projectile = World->SpawnActorDeferred<AWHProjectile>(ProjectileClassToSpawn,
+			FTransform(ThisRotation, SpawnLocation), Character, Character, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (Projectile)
+		{
+			Projectile->SetLaunchSoundMuted(i > 0);
+			Projectile->FinishSpawning(FTransform(ThisRotation, SpawnLocation));
+		}
 
-		if (AWHProjectile* Projectile = World->SpawnActor<AWHProjectile>(ProjectileClassToSpawn, SpawnLocation, ThisRotation, SpawnParams))
+		if (Projectile)
 		{
 			UE_LOG(LogProjectWHGAS, Log, TEXT("SpawnFannedProjectiles: [%d] spawned %s at %s (Yaw=%.1f)"),
 				i, *Projectile->GetName(), *SpawnLocation.ToString(), ThisRotation.Yaw);

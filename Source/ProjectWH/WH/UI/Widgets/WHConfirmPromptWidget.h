@@ -5,6 +5,7 @@
 #include "WHConfirmPromptWidget.generated.h"
 
 class UButton;
+class USoundBase;
 class UTextBlock;
 
 /** 확인창 한 번의 내용 */
@@ -22,6 +23,9 @@ struct FWHConfirmPromptArgs
 
 	/** 0보다 크면 이 시간이 지나면 취소로 닫힌다 (해상도 되돌림) */
 	float AutoCancelSeconds = 0.0f;
+
+	/** 확인 버튼을 누를 때 클릭 소리 대신 낼 소리. 비우면 클릭 소리 */
+	TSoftObjectPtr<USoundBase> ConfirmSound;
 };
 
 /**

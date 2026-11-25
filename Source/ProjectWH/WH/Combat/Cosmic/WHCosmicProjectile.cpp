@@ -373,6 +373,7 @@ void AWHCosmicProjectile::SpawnSplitProjectiles(const FVector& Origin, const AAc
 		{
 			Split->SetDamageEffectClass(DamageEffectClass);
 			Split->SetSourceAbilityTags(SourceAbilityTags);
+			Split->SetLaunchSoundMuted(true);	// 시전이 아니라 터진 자리에서 갈라져 나온 것
 
 			// 남은 갈라지기를 물려준다: 한 번 더 갈라질 수 있으면 같은 방식으로 SubSplitCount개씩
 			Split->RemainingSplits = RemainingSplits - 1;

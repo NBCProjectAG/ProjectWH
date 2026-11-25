@@ -1,6 +1,7 @@
 #include "WHInfChallengePlayerComponent.h"
 #include "WHRoomInfChallengeComponent.h"
 #include "WH/UI/Core/WHUIManagerSubsystem.h"
+#include "WH/UI/Core/WHUISound.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -119,6 +120,7 @@ void UWHInfChallengeChoiceWidget::NativeOnInitialized()
 	Risk = WidgetTree->ConstructWidget<UButton>(); RiskLabel = WidgetTree->ConstructWidget<UTextBlock>(); Risk->SetContent(RiskLabel); Column->AddChildToVerticalBox(Risk);
 	Pass = WidgetTree->ConstructWidget<UButton>(); PassLabel = WidgetTree->ConstructWidget<UTextBlock>(); Pass->SetContent(PassLabel); Column->AddChildToVerticalBox(Pass);
 	Risk->OnClicked.AddDynamic(this, &ThisClass::ChooseRisk); Pass->OnClicked.AddDynamic(this, &ThisClass::ChoosePass);
+	WHUISound::ApplyClickSound(Risk); WHUISound::ApplyClickSound(Pass);
 }
 
 void UWHInfChallengeChoiceWidget::SetDecision(UWHRoomInfChallengeComponent* Challenge, UWHInfChallengePlayerComponent* InTransport)

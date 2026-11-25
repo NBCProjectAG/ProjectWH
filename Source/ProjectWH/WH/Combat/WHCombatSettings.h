@@ -9,6 +9,7 @@ class UCameraShakeBase;
 class UCurveTable;
 class UDataTable;
 class UGameplayEffect;
+class USoundBase;
 
 /**
  * 프로젝트 설정 → Game → WH Combat. 전투 공통 연출 규칙.
@@ -21,6 +22,10 @@ class PROJECTWH_API UWHCombatSettings : public UDeveloperSettings
 
 public:
 	virtual FName GetCategoryName() const override { return TEXT("Game"); }
+
+	/** 내 공격이 적에게 맞을 때 나에게만 나는 소리 (전투 숫자와 같은 때, 모든 공격 공통) */
+	UPROPERTY(Config, EditAnywhere, Category = "Sound")
+	TSoftObjectPtr<USoundBase> HitDealtSound;
 
 	/** 모든 단계가 같이 쓰는 흔들림. 단계는 세기(배율)만 다르다 */
 	UPROPERTY(Config, EditAnywhere, Category = "Camera Shake")

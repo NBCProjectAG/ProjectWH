@@ -11,6 +11,7 @@
 #include "WHCombatStatics.h"
 #include "WHPersistentField.h"
 #include "EngineUtils.h"
+#include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "WHCombatSettings.h"
 #include "WH/AbilitySystem/Component/WHAugmentComponent.h"
@@ -77,6 +78,7 @@ void AWHProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 
 	// 서버가 강화까지 더한 단계를 스폰과 함께 보낸다 (다른 클라이언트는 시전자의 증강을 모른다)
 	DOREPLIFETIME_CONDITION(AWHProjectile, SizeLevel, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(AWHProjectile, bLaunchSoundMuted, COND_InitialOnly);
 }
 
 float AWHProjectile::GetSizeDiameter() const
@@ -124,6 +126,11 @@ void AWHProjectile::BeginPlay()
 		}
 	}
 	ApplySizeLevel();
+
+	if (LaunchSound && !bLaunchSoundMuted && GetNetMode() != NM_DedicatedServer)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, LaunchSound, GetActorLocation(), 1.f, 1.f, 0.f, LaunchSoundAttenuation);
+	}
 
 	// Ignore instigator collision so projectile doesn't collide with caster immediately upon spawn
 	if (CollisionComponent && GetInstigator())
