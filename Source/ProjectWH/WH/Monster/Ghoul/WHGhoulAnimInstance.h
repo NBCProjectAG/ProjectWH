@@ -1,6 +1,6 @@
 #pragma once
 
-#include "WH/Monster/Boss/WHChampionAnimInstance.h"
+#include "WH/Monster/Boss/Champion/WHChampionAnimInstance.h"
 #include "WHGhoulAnimInstance.generated.h"
 
 class UAnimMontage;

@@ -2,11 +2,11 @@
 
 
 #include "WHMonsterCharacterBase.h"
-#include "Boss/WHLichOrb.h"
+#include "WH/Monster/Boss/Lich/Skills/WHLichOrb.h"
 #include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WH/Monster/Shield/WHGoblinShieldRushComponent.h"
 #include "WHMonsterEquipmentDissolveComponent.h"
-#include "Boss/WHChampionCombatComponent.h"
+#include "WH/Monster/Boss/Champion/WHChampionCombatComponent.h"
 
 #include "WH/AbilitySystem/Component/WHAbilitySystemComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"

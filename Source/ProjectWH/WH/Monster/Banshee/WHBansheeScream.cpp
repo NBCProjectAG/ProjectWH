@@ -1,5 +1,5 @@
 ﻿#include "WHBansheeScream.h"
-#include "WH/Monster/Boss/WHChampionPushComponent.h"
+#include "WH/Monster/Boss/Shared/WHChampionPushComponent.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "WHBansheeCursedRain.h"
 #include "Components/CapsuleComponent.h"

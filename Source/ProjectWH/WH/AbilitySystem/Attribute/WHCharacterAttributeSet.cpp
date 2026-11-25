@@ -234,6 +234,13 @@ bool UWHCharacterAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallba
 			bPendingCriticalHit = false;
 			return false;
 		}
+        // Includes ongoing damage effects applied before the vessel ritual began.
+        static const FGameplayTag VesselShield = FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Invulnerable.LichVessel"));
+        if (Data.EvaluatedData.Magnitude < 0.f && Data.Target.HasMatchingGameplayTag(VesselShield))
+        {
+            bPendingCriticalHit = false;
+            return false;
+        }
 		HealthBeforeExecute = GetHealth();
 	}
 	return Super::PreGameplayEffectExecute(Data);

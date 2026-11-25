@@ -1,9 +1,11 @@
 #include "WHLockOnComponent.h"
+#include "WH/Monster/Boss/Lich/PhaseTwo/WHLichLifeVessel.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/WidgetComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -38,6 +40,7 @@ bool UWHLockOnComponent::IsLockableActor(const AActor* Actor)
 		return false;
 	}
 
+	if (const auto* Vessel = Cast<AWHLichLifeVessel>(Actor)) return !Vessel->bBroken;
 	if (const AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(Actor))
 	{
 		return !Monster->IsDead();
@@ -243,8 +246,10 @@ void UWHLockOnComponent::TrackCamera(float DeltaTime)
 	}
 }
 
-FVector UWHLockOnComponent::GetTargetPoint(const AActor* Target) const
+FVector UWHLockOnComponent::GetTargetPoint(const AActor* Target)
 {
+	if (const auto* Vessel = Cast<AWHLichLifeVessel>(Target); Vessel && Vessel->Crystal)
+		return Vessel->Crystal->Bounds.Origin;
 	return Target->GetActorLocation();
 }
 
@@ -377,7 +382,10 @@ void UWHLockOnComponent::ShowMarker(AActor* Target)
 	}
 
 	MarkerComponent->AttachToComponent(Target->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-	MarkerComponent->SetRelativeLocation(FVector(0.f, 0.f, MarkerHeightOffset));
+	if (Target->IsA<AWHLichLifeVessel>())
+		MarkerComponent->SetWorldLocation(GetTargetPoint(Target));
+	else
+		MarkerComponent->SetRelativeLocation(FVector(0.f, 0.f, MarkerHeightOffset));
 	MarkerComponent->SetVisibility(true);
 }
 

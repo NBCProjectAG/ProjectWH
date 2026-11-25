@@ -7,8 +7,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
-#include "WH/Monster/Boss/WHBossFallingRock.h"
-#include "WH/Monster/Boss/WHChampionCombatComponent.h"
+#include "WH/Monster/Boss/Shared/WHBossFallingRock.h"
+#include "WH/Monster/Boss/Champion/WHChampionCombatComponent.h"
 
 UWHMonsterWeaponHitbox::UWHMonsterWeaponHitbox()
 {
