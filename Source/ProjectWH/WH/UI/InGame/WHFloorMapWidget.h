@@ -9,6 +9,7 @@ class UBorder;
 class UCanvasPanel;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class USoundBase;
 class UTextBlock;
 class UWHFloorMapComponent;
 struct FWHFloorMapNodeStyleStruct;
@@ -96,6 +97,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> MarkerMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> OpenSound;
 
 	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<UTexture2D>> LoadedIcons;

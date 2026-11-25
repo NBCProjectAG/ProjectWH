@@ -638,6 +638,11 @@ void AWHCharacter::OnCombatTagChanged(const FGameplayTag Tag, int32 NewCount)
 	}
 
 	const FWHWeaponElementVisualStruct* ElementVisual = GetWeaponElementVisual();
+	if (USoundBase* Sound = bSummon ? WeaponVisual->SummonSound.Get() : WeaponVisual->DismissSound.Get())
+	{
+		UGameplayStatics::SpawnSoundAttached(Sound, WeaponMeshComponent, NAME_None, FVector::ZeroVector,
+			EAttachLocation::KeepRelativeOffset, true, 1.f, 1.f, 0.f, WeaponVisual->SoundAttenuation);
+	}
 	if (bSummon)
 	{
 		AttachWeaponToHand();

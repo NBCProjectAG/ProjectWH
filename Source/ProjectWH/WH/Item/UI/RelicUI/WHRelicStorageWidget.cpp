@@ -29,6 +29,8 @@
 #include "WH/Item/UI/RelicUI/WHRelicEntryWidget.h"
 #include "WH/UI/Core/WHUIManagerSubsystem.h"
 #include "WH/UI/Core/WHUISettings.h"
+#include "WH/UI/Core/WHUISound.h"
+#include "Kismet/GameplayStatics.h"
 
 #define LOCTEXT_NAMESPACE "WHRelicStorage"
 
@@ -93,6 +95,7 @@ void UWHRelicStorageWidget::Toggle(APlayerController* PC)
 void UWHRelicStorageWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	OpenSound = GetDefault<UWHUISettings>()->RelicStorageOpenSound.LoadSynchronous();
 	BuildLayout();
 }
 
@@ -146,6 +149,7 @@ void UWHRelicStorageWidget::BuildLayout()
 	CloseStyle.SetNormalPadding(FMargin(8.f, 2.f));
 	CloseStyle.SetPressedPadding(FMargin(8.f, 2.f));
 	CloseButton->SetStyle(CloseStyle);
+	WHUISound::ApplyClickSound(CloseButton);
 	CloseButton->SetContent(MakeText(WidgetTree, 16, TEXT("Medium"), SubTextColor, LOCTEXT("Close", "X")));
 	CloseButton->OnClicked.AddDynamic(this, &ThisClass::Close);
 	if (UHorizontalBoxSlot* CloseSlot = HeaderBox->AddChildToHorizontalBox(CloseButton))
@@ -233,6 +237,7 @@ void UWHRelicStorageWidget::NativeConstruct()
 	ResolveComponents();
 	Refresh();
 	SetKeyboardFocus();
+	UGameplayStatics::PlaySound2D(this, OpenSound);
 
 	// 지난번에 옮겨 둔 자리에서 연다 (화면 안 맞춤은 크기가 잡힌 뒤 Tick에서)
 	GConfig->GetVector2D(PositionConfigSection, PositionConfigKey, PanelOffset, GGameUserSettingsIni);

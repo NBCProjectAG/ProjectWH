@@ -1,6 +1,7 @@
 #include "WHTreasureChest.h"
 #include "WHLootComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 
 AWHTreasureChest::AWHTreasureChest()
@@ -38,6 +39,12 @@ void AWHTreasureChest::NotifyLootInteracted()
 void AWHTreasureChest::OnRep_Opened()
 {
 	if (bOpened) OnChestOpened();
+
+	// 이미 열린 상자가 나중에 복제돼 올 때(BeginPlay 전)는 소리를 내지 않는다
+	if (bOpened && OpenSound && HasActorBegunPlay() && GetNetMode() != NM_DedicatedServer)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, OpenSound, GetActorLocation(), 1.f, 1.f, 0.f, OpenSoundAttenuation);
+	}
 }
 
 void AWHTreasureChest::SetEscortRewardLocked(bool bLocked)

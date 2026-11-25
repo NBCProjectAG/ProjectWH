@@ -24,6 +24,8 @@
 #include "WH/Core/Session/WHSessionTypes.h"
 #include "WH/PCG/WHRoomComponent.h"
 #include "Net/UnrealNetwork.h"
+#include "Kismet/GameplayStatics.h"
+#include "WH/Combat/WHCombatSettings.h"
 
 AWHPlayerController::AWHPlayerController()
 {
@@ -259,6 +261,15 @@ void AWHPlayerController::Client_ShowCombatText_Implementation(FVector_NetQuanti
 	Message.Amount = Amount;
 	Message.Type = Type;
 	WHMessageTags::Broadcast(this, WHMessageTags::Combat_TextShown, Message);
+
+	if (Type == EWHCombatTextType::DamageDealt || Type == EWHCombatTextType::CriticalDealt)
+	{
+		if (!HitDealtSound)
+		{
+			HitDealtSound = GetDefault<UWHCombatSettings>()->HitDealtSound.LoadSynchronous();
+		}
+		UGameplayStatics::PlaySound2D(this, HitDealtSound);
+	}
 }
 
 void AWHPlayerController::Client_UpdateTutorialProgress_Implementation(const FWHTutorialProgressStruct& Progress)

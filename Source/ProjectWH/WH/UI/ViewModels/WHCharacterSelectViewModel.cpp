@@ -210,6 +210,7 @@ void UWHCharacterSelectViewModel::HandleEntryClicked(UWHHeroEntryViewModel* Entr
 	Args.Message = LOCTEXT("ConfirmMessage", "이 직업으로 시작하시겠습니까?");
 	Args.ConfirmLabel = LOCTEXT("ConfirmLabel", "확인");
 	Args.CancelLabel = LOCTEXT("CancelLabel", "취소");
+	Args.ConfirmSound = GetDefault<UWHUISettings>()->GameStartConfirmSound;
 	Args.OnConfirm = [WeakThis = TWeakObjectPtr<ThisClass>(this), HeroId = Entry->GetHeroId()]()
 	{
 		if (UWHCharacterSelectViewModel* This = WeakThis.Get())
