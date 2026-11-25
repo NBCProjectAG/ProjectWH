@@ -20,6 +20,7 @@
 #include "WH/Core/Session/WHSessionSubsystem.h"
 #include "WH/UI/Core/WHUIManagerSubsystem.h"
 #include "WH/UI/Core/WHUISettings.h"
+#include "WH/UI/Core/WHUISound.h"
 
 #define LOCTEXT_NAMESPACE "WHRunStart"
 
@@ -142,6 +143,7 @@ UButton* UWHRunStartPromptWidget::MakeButton(TObjectPtr<UTextBlock>& OutLabel, b
 	Style.SetNormalPadding(FMargin(36.f, 12.f));
 	Style.SetPressedPadding(FMargin(36.f, 13.f, 36.f, 11.f));
 	Button->SetStyle(Style);
+	WHUISound::ApplyClickSound(Button);
 
 	OutLabel = MakeText(WidgetTree, 16, bPrimary ? TEXT("Medium") : TEXT("Light"), bPrimary ? TextColor : SubTextColor);
 	Button->SetContent(OutLabel);

@@ -5,6 +5,8 @@
 #include "GameFramework/Actor.h"
 #include "WHTreasureChest.generated.h"
 
+class USoundAttenuation;
+class USoundBase;
 class UStaticMeshComponent;
 class UWHLootComponent;
 
@@ -29,6 +31,13 @@ public:
 	void NotifyLootInteracted();
 
 protected:
+	/** 상자가 처음 열릴 때 근처 모두에게 나는 소리 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Chest|Sound")
+	TObjectPtr<USoundBase> OpenSound;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Chest|Sound")
+	TObjectPtr<USoundAttenuation> OpenSoundAttenuation;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Chest")
 	TObjectPtr<UStaticMeshComponent> Mesh;
 

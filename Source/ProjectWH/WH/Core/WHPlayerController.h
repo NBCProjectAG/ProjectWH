@@ -174,6 +174,10 @@ private:
 	FWHTutorialProgressStruct TutorialProgress;
 	bool bTutorialExitBound = false;
 
+	/** 설정 HitDealtSound를 처음 맞혔을 때 올려 쥔다 */
+	UPROPERTY(Transient)
+	TObjectPtr<class USoundBase> HitDealtSound;
+
 	void PlayCutscene(EWHBonfireCutsceneType Type, ULevelSequence* Sequence, const FTransform& Origin);
 
 	UFUNCTION()

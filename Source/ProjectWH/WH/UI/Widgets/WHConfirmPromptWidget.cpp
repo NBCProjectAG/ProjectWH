@@ -18,6 +18,7 @@
 #include "Styling/CoreStyle.h"
 #include "WH/UI/Core/WHUIManagerSubsystem.h"
 #include "WH/UI/Core/WHUISettings.h"
+#include "WH/UI/Core/WHUISound.h"
 
 namespace
 {
@@ -54,6 +55,7 @@ void UWHConfirmPromptWidget::Setup(FWHConfirmPromptArgs&& InArgs)
 	TitleText->SetVisibility(Args.Title.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	ConfirmLabel->SetText(Args.ConfirmLabel);
 	CancelLabel->SetText(Args.CancelLabel);
+	WHUISound::ApplyClickSound(ConfirmButton, Args.ConfirmSound.LoadSynchronous());
 	if (Args.AutoCancelSeconds > 0.0f)
 	{
 		if (UWorld* World = GetWorld())
@@ -192,6 +194,7 @@ UButton* UWHConfirmPromptWidget::MakeButton(TObjectPtr<UTextBlock>& OutLabel, bo
 	Style.SetNormalPadding(FMargin(36.f, 12.f));
 	Style.SetPressedPadding(FMargin(36.f, 13.f, 36.f, 11.f));
 	Button->SetStyle(Style);
+	WHUISound::ApplyClickSound(Button);
 
 	OutLabel = ConfirmMakeText(WidgetTree, 16, bPrimary ? TEXT("Medium") : TEXT("Light"), bPrimary ? ConfirmTextColor : ConfirmSubTextColor);
 	Button->SetContent(OutLabel);

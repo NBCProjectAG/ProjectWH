@@ -7,6 +7,7 @@
 class UBorder;
 class UGridInventoryComponent;
 class UInputAction;
+class USoundBase;
 class UTextBlock;
 class UUniformGridPanel;
 class UWidget;
@@ -101,4 +102,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UGridInventoryComponent> InventoryComponent;
+
+	/** 열 때 소리 (설정 RelicStorageOpenSound를 올려 쥔다) */
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> OpenSound;
 };

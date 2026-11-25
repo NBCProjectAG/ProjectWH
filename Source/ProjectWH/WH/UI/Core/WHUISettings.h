@@ -14,6 +14,7 @@ class UInputMappingContext;
 class UMediaSource;
 class UFont;
 class UMaterialInterface;
+class USoundBase;
 class USoundClass;
 class USoundMix;
 class UTexture2D;
@@ -870,4 +871,20 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Tutorial")
 	FWHTutorialSettingsStruct Tutorial;
+
+	/** C++로 만드는 UI 버튼을 누를 때 소리 (WBP 버튼은 각자 버튼 스타일의 Pressed Sound) */
+	UPROPERTY(Config, EditAnywhere, Category = "Sound")
+	TSoftObjectPtr<USoundBase> ButtonClickSound;
+
+	/** 직업 확정(로딩 후 진짜 게임 시작) 확인 버튼을 누를 때 소리. 이 버튼은 클릭 소리 대신 이 소리만 난다 */
+	UPROPERTY(Config, EditAnywhere, Category = "Sound")
+	TSoftObjectPtr<USoundBase> GameStartConfirmSound;
+
+	/** 유물 보관함을 열 때 소리 */
+	UPROPERTY(Config, EditAnywhere, Category = "Sound")
+	TSoftObjectPtr<USoundBase> RelicStorageOpenSound;
+
+	/** 층 지도를 열 때 소리 */
+	UPROPERTY(Config, EditAnywhere, Category = "Sound")
+	TSoftObjectPtr<USoundBase> FloorMapOpenSound;
 };

@@ -20,6 +20,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Styling/CoreStyle.h"
 #include "WH/Core/Message/WHMessageTags.h"
@@ -144,12 +145,14 @@ void UWHFloorMapWidget::NativeOnInitialized()
 	NodeMaterial = Map.NodeMaterial.LoadSynchronous();
 	LineMaterial = Map.LineMaterial.LoadSynchronous();
 	MarkerMaterial = Map.MarkerMaterial.LoadSynchronous();
+	OpenSound = GetDefault<UWHUISettings>()->FloorMapOpenSound.LoadSynchronous();
 	BuildLayout();
 }
 
 void UWHFloorMapWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	UGameplayStatics::PlaySound2D(this, OpenSound);
 
 	MapUpdatedListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
 		WHMessageTags::Map_Updated, this, &UWHFloorMapWidget::HandleMapUpdated);

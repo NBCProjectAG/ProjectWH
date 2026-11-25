@@ -11,6 +11,8 @@ class UProjectileMovementComponent;
 class UGameplayEffect;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class USoundAttenuation;
+class USoundBase;
 class AWHPersistentField;
 
 /**
@@ -42,6 +44,9 @@ public:
 	 * so AbilityTags wouldn't otherwise reach the spec's Source Tags at all.
 	 */
 	void SetSourceAbilityTags(const FGameplayTagContainer& InTags) { SourceAbilityTags = InTags; }
+
+	/** 서버, 스폰 확정 전: 한 번에 여러 발 쏠 때 첫 발만 발사 소리를 내게 나머지를 끈다 */
+	void SetLaunchSoundMuted(bool bMuted) { bLaunchSoundMuted = bMuted; }
 
 	/** Returns true if the target is an ally (shares identical TeamTag with instigator) */
 	UFUNCTION(BlueprintCallable, Category = "WH|Combat")
@@ -85,6 +90,17 @@ protected:
 	/** > 0: 터진 뒤 바로 없애지 않고 그 자리에 멈춰 이 시간(초) 동안 VFX를 꺼 가며 남긴다 (꼬리가 툭 끊기지 않고 사라지게) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile", meta = (ClampMin = "0.0", Units = "s"))
 	float ImpactLingerSeconds = 0.0f;
+
+	/** 나타날 때(발사) 그 자리에서 한 번 나는 소리 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile|Sound")
+	TObjectPtr<USoundBase> LaunchSound;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile|Sound")
+	TObjectPtr<USoundAttenuation> LaunchSoundAttenuation;
+
+	/** 서버가 스폰과 함께 보낸다 */
+	UPROPERTY(Replicated)
+	bool bLaunchSoundMuted = false;
 
 	/** 서버: 터진 뒤 정리 — ImpactLingerSeconds가 있으면 멈춰서 남기고, 없으면 바로 없앤다 */
 	void FinishImpact();
