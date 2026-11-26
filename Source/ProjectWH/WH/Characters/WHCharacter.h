@@ -28,6 +28,7 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 class UPointLightComponent;
 class UTexture;
+class UAudioComponent;
 class UWHWeaponVisualDataAsset;
 class UWHHeroData;
 class UWHMotionData;
@@ -716,6 +717,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> ActiveGhostMaterial;
+
+	/** 잔상 소리. 마지막 잔상이 사라질 때(월드 시간 타이머라 슬로우와 같이 흐른다) 줄여 끝낸다 */
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> DodgeGhostAudio;
+	FTimerHandle DodgeGhostSoundTimerHandle;
+	void StopDodgeGhostSound();
 
 	FName DebugGhostElement;
 

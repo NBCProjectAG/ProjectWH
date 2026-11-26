@@ -43,6 +43,7 @@
 #include "../AbilitySystem/Ability/WHAbility_HitReact.h"
 #include "../Combat/WHGhostTrail.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/AudioComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "../AbilitySystem/Ability/WHTargetActor_FieldGrid.h"
 #include "ProjectWH.h"
@@ -2162,6 +2163,19 @@ void AWHCharacter::MulticastDamageDodged_Implementation(FName Element)
 		DodgeGhostEndTime = GetWorld()->GetTimeSeconds() + Motion->DodgeGhostDuration;
 		SpawnDodgeGhost();
 		GetWorldTimerManager().SetTimer(DodgeGhostTimerHandle, this, &AWHCharacter::SpawnDodgeGhost, Motion->DodgeGhostInterval, true);
+
+		// 슬로우는 방 전체 화면에 걸리니 소리도 모든 클라이언트에서 2D로 튼다
+		if (Motion->DodgeGhostSound)
+		{
+			if (DodgeGhostAudio)
+			{
+				DodgeGhostAudio->Stop();
+			}
+			DodgeGhostAudio = UGameplayStatics::SpawnSound2D(this, Motion->DodgeGhostSound);
+			// 마지막 잔상은 DodgeGhostDuration 안에 생겨 DodgeGhostLifetime 뒤 사라진다
+			GetWorldTimerManager().SetTimer(DodgeGhostSoundTimerHandle, this, &AWHCharacter::StopDodgeGhostSound,
+				Motion->DodgeGhostDuration + Motion->DodgeGhostLifetime, false);
+		}
 	}
 
 	if (IsLocallyControlled() && FollowCamera)
@@ -2185,6 +2199,16 @@ void AWHCharacter::SpawnDodgeGhost()
 	if (AWHGhostTrail* Ghost = GetWorld()->SpawnActor<AWHGhostTrail>(AWHGhostTrail::StaticClass(), GetMesh()->GetComponentTransform(), SpawnParams))
 	{
 		Ghost->Init(GetMesh(), ActiveGhostMaterial, Motion->DodgeGhostLifetime, Motion->DodgeGhostOpacity);
+	}
+}
+
+void AWHCharacter::StopDodgeGhostSound()
+{
+	if (DodgeGhostAudio)
+	{
+		const UWHMotionData* Motion = GetMotionData();
+		DodgeGhostAudio->FadeOut(Motion ? Motion->DodgeGhostSoundFadeOut : 0.f, 0.f);
+		DodgeGhostAudio = nullptr;
 	}
 }
 
