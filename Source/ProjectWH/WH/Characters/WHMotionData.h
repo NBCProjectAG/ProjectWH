@@ -6,6 +6,7 @@
 
 class UAnimMontage;
 class UMaterialInterface;
+class USoundBase;
 
 /**
  * 영웅 하나의 회피·대쉬 동작과 연출 값. UWHHeroData::MotionData가 가리킨다.
@@ -90,6 +91,13 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "PerfectDodge", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float DodgeGhostOpacity = 0.f;
+
+	/** 잔상이 나오기 시작할 때 트는 소리. 마지막 잔상이 사라지는 순간 DodgeGhostSoundFadeOut(초) 동안 줄여 끝낸다 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "PerfectDodge")
+	TObjectPtr<USoundBase> DodgeGhostSound;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "PerfectDodge", meta = (ClampMin = "0.0"))
+	float DodgeGhostSoundFadeOut = 0.05f;
 
 	// ── 대쉬 (UWHAbility_Dash, AWHCharacter 카메라) ──
 
