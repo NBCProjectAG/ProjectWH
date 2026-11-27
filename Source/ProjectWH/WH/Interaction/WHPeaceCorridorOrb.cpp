@@ -1,4 +1,5 @@
 #include "WHPeaceCorridorOrb.h"
+#include "WH/Tutorial/WHTutorialGameMode.h"
 
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -37,6 +38,10 @@ void UWHPeaceCorridorOrbInteractableComponent::Interact(APawn* Instigator)
 	if (!Super::CanInteract(Instigator))
 	{
 		bConsumed = true;
+		if (AWHTutorialGameMode* Tutorial = GetWorld()->GetAuthGameMode<AWHTutorialGameMode>())
+		{
+			Tutorial->NotifyHealingOrbUsed(GetOwner());
+		}
 		HideOrb();
 		GetOwner()->ForceNetUpdate();
 	}

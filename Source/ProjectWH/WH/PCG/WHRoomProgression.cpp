@@ -42,8 +42,10 @@ void UWHRoomProgression::Start(ADungeonGenerator* Generator, const UWHFloorModeD
 	CountdownSeconds = Config->RoomAdvanceCountdownSeconds;
 	FadeSeconds = Config->RoomTransitionFadeSeconds;
 	Connections = Generator->GetConnections();
+	CurrentRoom = Generator->GetStartRoom();
 	for (ADungeonRoomBase* NodeRoom : Generator->GetRooms()) NodeRooms.Add(NodeRoom);
 	BuildFloorMap(Generator, Mode);
+	ReplaceUnknownRoomPortals(Generator, Mode);
 
 	for (ADungeonRoomBase* RoomActor : Generator->GetRooms())
 	{
@@ -88,6 +90,9 @@ void UWHRoomProgression::Stop()
 	}
 	Rooms.Reset();
 	NodeRooms.Reset();
+	CurrentRoom.Reset();
+	RefreshPortals();
+	Connections.Reset();
 
 	// 암전 도중 층이 끝나면(전멸 등) 화면/입력을 풀어 준다
 	if (AdvancingConnection != INDEX_NONE)
@@ -170,6 +175,31 @@ void UWHRoomProgression::BuildFloorMap(const ADungeonGenerator* Generator, const
 	FloorMap->SetGraph(MoveTemp(Nodes), MoveTemp(Edges), MoveTemp(Hidden));
 }
 
+void UWHRoomProgression::ReplaceUnknownRoomPortals(ADungeonGenerator* Generator, const UWHFloorModeData* Mode)
+{
+	const AWHGameState* GS = GetWorld()->GetGameState<AWHGameState>();
+	const UWHFloorMapComponent* FloorMap = GS ? GS->GetFloorMapComponent() : nullptr;
+	if (!Generator || !Mode || !Mode->UnknownRoomPortalClass || !FloorMap)
+	{
+		return;
+	}
+
+	// 생성기가 실제 방 종류로 고른 포탈을 바꾼다. 생성기 내부 연결·정리 목록도 함께 갱신된다
+	const TArray<FWHFloorMapNodeStruct>& Nodes = FloorMap->GetNodes();
+	bool bReplaced = false;
+	for (int32 NodeId = 0; NodeId < Nodes.Num(); ++NodeId)
+	{
+		if (Nodes[NodeId].bUnknown)
+		{
+			bReplaced |= Generator->ReplacePortalClassForTargetNode(NodeId, Mode->UnknownRoomPortalClass);
+		}
+	}
+	if (bReplaced)
+	{
+		Connections = Generator->GetConnections();
+	}
+}
+
 void UWHRoomProgression::HandleRoomStateChanged(UWHRoomComponent* Room)
 {
 	{
@@ -208,7 +238,7 @@ void UWHRoomProgression::HandleRoomStateChanged(UWHRoomComponent* Room)
 		return;
 	}
 
-	RefreshDoors();
+	RefreshPortals();
 }
 
 void UWHRoomProgression::HandleRoomCombatStarted(UWHRoomComponent* Room)
@@ -247,16 +277,18 @@ void UWHRoomProgression::NotifyBonfireRoomReached(const UWHRoomComponent* Room) 
 	}
 }
 
-void UWHRoomProgression::RefreshDoors()
+void UWHRoomProgression::RefreshPortals()
 {
+	const AActor* CurrentRoomActor = CurrentRoom.Get();
+	const UWHRoomComponent* Room = GetRoomComponent(CurrentRoomActor);
+	const bool bCurrentRoomCleared = Room && Room->GetRoomState() == EWHRoomStateType::Cleared;
 	for (const FDungeonConnectionStruct& Connection : Connections)
 	{
-		if (ADungeonPortal* Portal = Cast<ADungeonPortal>(Connection.Connector))
+		ADungeonPortal* Portal = Cast<ADungeonPortal>(Connection.Connector);
+		if (IsValid(Portal))
 		{
-			const UWHRoomComponent* FromRoom = GetRoomComponent(Connection.FromRoom);
 			const UWHRoomComponent* ToRoom = GetRoomComponent(Connection.ToRoom);
-			Portal->SetActive(FromRoom && ToRoom
-				&& FromRoom->GetRoomState() == EWHRoomStateType::Cleared
+			Portal->SetActive(bCurrentRoomCleared && Connection.FromRoom.Get() == CurrentRoomActor && ToRoom
 				&& ToRoom->GetRoomState() == EWHRoomStateType::Unvisited);
 		}
 	}
@@ -410,6 +442,8 @@ bool UWHRoomProgression::StartAtBonfireRoom()
 			return false;
 		}
 
+		CurrentRoom = Room->GetOwner();
+		RefreshPortals();
 		PlaceInsideRoom(*Entrance, Room, GetLivingCharacters());
 		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 		{
@@ -444,6 +478,9 @@ void UWHRoomProgression::TeleportIntoTarget()
 			Characters.Add(Character);
 		}
 	}
+	// 이동 중 목적지의 시작 트리거를 밟기 전에 출발 방의 모든 포탈을 닫는다.
+	CurrentRoom = Target->GetOwner();
+	RefreshPortals();
 	PlaceInsideRoom(Connection, Target, Characters);
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{

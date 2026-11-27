@@ -4,8 +4,13 @@
 #include "Engine/AssetManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
+#include "WH/Interaction/WHBonfire.h"
+#include "WH/Interaction/WHPeaceCorridorOrb.h"
+#include "WH/Interaction/WHTreasureChest.h"
+#include "WH/Interaction/WHLootComponent.h"
 #include "TimerManager.h"
 #include "WH/AbilitySystem/Component/WHAugmentComponent.h"
+#include "GameFramework/GameStateBase.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Characters/WHHeroData.h"
 #include "WH/Combat/WHCombatMessageTypes.h"
@@ -19,6 +24,24 @@ AWHTutorialGameMode::AWHTutorialGameMode()
 	PlayerControllerClass = AWHPlayerController::StaticClass();
 	PlayerStateClass = AWHPlayerState::StaticClass();
 	DefaultPawnClass = AWHCharacter::StaticClass();
+}
+
+void AWHTutorialGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+
+	// BP_WHTutorialGameMode currently inherits the bare C++ PlayerState. The
+	// gameplay blueprint owns the inventory and relic components used here.
+	UClass* GameplayPlayerState = LoadClass<AWHPlayerState>(nullptr,
+		TEXT("/Game/WH/Core/GameSystem/BP_WHPlayerState.BP_WHPlayerState_C"));
+	if (GameplayPlayerState)
+	{
+		PlayerStateClass = GameplayPlayerState;
+	}
+	else
+	{
+		UE_LOG(LogGameMode, Error, TEXT("[WHTutorialGameMode] BP_WHPlayerState could not be loaded"));
+	}
 }
 
 void AWHTutorialGameMode::BeginPlay()
@@ -49,6 +72,136 @@ void AWHTutorialGameMode::RecordPlacedEnemies()
 	{
 		MonsterDiedListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
 			WHMessageTags::Combat_MonsterDied, this, &ThisClass::HandleMonsterDied);
+	}
+}
+
+void AWHTutorialGameMode::RecordPlacedAugmentBonfire()
+{
+	if (bAugmentBonfireRecorded)
+	{
+		return;
+	}
+	bAugmentBonfireRecorded = true;
+
+	for (TActorIterator<AWHBonfire> It(GetWorld()); It; ++It)
+	{
+		AWHBonfire* Bonfire = *It;
+		// 에디터의 Actor Label은 패키징 시 빠질 수 있어 맵에서 확인한 오브젝트 이름도 함께 본다.
+		if (Bonfire && (Bonfire->GetActorNameOrLabel() == TEXT("BP_WHBonfire")
+			|| Bonfire->GetName() == TEXT("BP_WHBonfire_C_2")))
+		{
+			AugmentBonfireClass = Bonfire->GetClass();
+			AugmentBonfireTransform = Bonfire->GetActorTransform();
+			Bonfire->Destroy();
+			break;
+		}
+	}
+}
+
+void AWHTutorialGameMode::ApplyAugmentBonfire()
+{
+	if (IsAugmentSelectionStep())
+	{
+		if (!ActiveAugmentBonfire.IsValid() && AugmentBonfireClass)
+		{
+			FActorSpawnParameters SpawnInfo;
+			SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+			ActiveAugmentBonfire = GetWorld()->SpawnActor<AWHBonfire>(AugmentBonfireClass, AugmentBonfireTransform, SpawnInfo);
+		}
+	}
+	else if (AWHBonfire* Bonfire = ActiveAugmentBonfire.Get())
+	{
+		Bonfire->Destroy();
+		ActiveAugmentBonfire.Reset();
+	}
+}
+
+void AWHTutorialGameMode::RecordPlacedLessonActors()
+{
+	for (TActorIterator<AWHPeaceCorridorOrb> It(GetWorld()); It; ++It)
+	{
+		AWHPeaceCorridorOrb* Orb = *It;
+		if (Orb && Orb->ActorHasTag(TEXT("TutorialHealingOrb")))
+		{
+			HealingOrbClass = Orb->GetClass();
+			HealingOrbTransform = Orb->GetActorTransform();
+			Orb->Destroy();
+			break;
+		}
+	}
+	for (TActorIterator<AWHTreasureChest> It(GetWorld()); It; ++It)
+	{
+		AWHTreasureChest* Chest = *It;
+		if (Chest && Chest->ActorHasTag(TEXT("TutorialRelicChest")))
+		{
+			ChestClass = Chest->GetClass();
+			ChestTransform = Chest->GetActorTransform();
+			ChestBaseMesh = Chest->GetBaseMeshAsset();
+			ChestLidMesh = Chest->GetLidMeshAsset();
+			Chest->Destroy();
+			break;
+		}
+	}
+}
+
+void AWHTutorialGameMode::ApplyLessonActor()
+{
+	if (AWHPeaceCorridorOrb* Orb = ActiveHealingOrb.Get())
+	{
+		Orb->Destroy();
+		ActiveHealingOrb.Reset();
+	}
+	if (AWHTreasureChest* Chest = ActiveChest.Get())
+	{
+		Chest->Destroy();
+		ActiveChest.Reset();
+	}
+
+	if (!Steps.IsValidIndex(CurrentIndex))
+	{
+		return;
+	}
+
+	const EWHTutorialObjectiveType Objective = Steps[CurrentIndex].Objective;
+	if (Objective == EWHTutorialObjectiveType::HealingOrbUsed)
+	{
+		if (HealingOrbClass)
+		{
+			FActorSpawnParameters SpawnInfo;
+			SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			ActiveHealingOrb = GetWorld()->SpawnActor<AWHPeaceCorridorOrb>(HealingOrbClass, HealingOrbTransform, SpawnInfo);
+		}
+	}
+	else if (Objective == EWHTutorialObjectiveType::ChestRelicAcquired)
+	{
+		UDataTable* LootTable = LoadObject<UDataTable>(nullptr,
+			TEXT("/Game/WH/Item/Data/DataTable/DT_WHTreasureChest.DT_WHTreasureChest"));
+		if (!ChestClass || !LootTable)
+		{
+			return;
+		}
+		FDataTableRowHandle Profile;
+		Profile.DataTable = LootTable;
+		Profile.RowName = TEXT("Tutorial_RelicChest");
+		if (!LootTable->FindRow<FWHLootTableRowStruct>(Profile.RowName, TEXT("TutorialChest"), false))
+		{
+			return;
+		}
+		AWHTreasureChest* Chest = GetWorld()->SpawnActorDeferred<AWHTreasureChest>(
+			ChestClass, ChestTransform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (Chest)
+		{
+			Chest->ConfigureHingedVisuals(ChestBaseMesh, ChestLidMesh);
+			if (Chest->ConfigureEscortLootProfile(Profile))
+			{
+				UGameplayStatics::FinishSpawningActor(Chest, ChestTransform);
+				ActiveChest = Chest;
+			}
+			else
+			{
+				Chest->Destroy();
+			}
+		}
 	}
 }
 
@@ -246,6 +399,8 @@ void AWHTutorialGameMode::EnsureStarted()
 	}
 
 	RecordPlacedEnemies();
+	RecordPlacedAugmentBonfire();
+	RecordPlacedLessonActors();
 	StartStep(0);
 }
 
@@ -257,6 +412,8 @@ void AWHTutorialGameMode::StartStep(int32 Index)
 	bCompleted = false;
 	LastCountTime = -1.0;
 	ApplyEnemyGroup(Steps[Index].EnemyGroup);
+	ApplyAugmentBonfire();
+	ApplyLessonActor();
 	SendProgress();
 }
 
@@ -311,6 +468,74 @@ void AWHTutorialGameMode::ReportObjective(EWHTutorialObjectiveType Type)
 	SendProgress();
 }
 
+void AWHTutorialGameMode::NotifyHealingOrbUsed(const AActor* Orb)
+{
+	if (Orb && Orb == ActiveHealingOrb.Get())
+	{
+		ReportObjective(EWHTutorialObjectiveType::HealingOrbUsed);
+	}
+}
+
+void AWHTutorialGameMode::NotifyTutorialRelicAcquired(FName RelicId)
+{
+	static const TSet<FName> TutorialRelics = { TEXT("300026"), TEXT("300027"), TEXT("300028") };
+	if (ActiveChest.IsValid() && ActiveChest->IsOpened() && TutorialRelics.Contains(RelicId)
+		&& Steps.IsValidIndex(CurrentIndex)
+		&& Steps[CurrentIndex].Objective == EWHTutorialObjectiveType::ChestRelicAcquired)
+	{
+		AcquiredTutorialRelicId = RelicId;
+		ReportObjective(EWHTutorialObjectiveType::ChestRelicAcquired);
+	}
+}
+
+void AWHTutorialGameMode::NotifyTutorialRelicEquipped(FName RelicId)
+{
+	if (!AcquiredTutorialRelicId.IsNone() && RelicId == AcquiredTutorialRelicId)
+	{
+		ReportObjective(EWHTutorialObjectiveType::TutorialRelicEquipped);
+	}
+}
+
+bool AWHTutorialGameMode::IsAugmentSelectionStep() const
+{
+	return Steps.IsValidIndex(CurrentIndex)
+		&& !bCompleted
+		&& Steps[CurrentIndex].Objective == EWHTutorialObjectiveType::AugmentSelected;
+}
+
+void AWHTutorialGameMode::BeginAugmentSelection(APawn* InteractingPawn)
+{
+	if (!HasAuthority() || !IsAugmentSelectionStep())
+	{
+		return;
+	}
+
+	const AWHCharacter* Character = Cast<AWHCharacter>(InteractingPawn);
+	UWHAugmentComponent* Augment = Character ? Character->GetAugmentComponent() : nullptr;
+	const AGameStateBase* CurrentGameState = GetGameState<AGameStateBase>();
+	if (!Augment || !CurrentGameState || Augment->HasPendingOffer())
+	{
+		return;
+	}
+
+	Augment->ServerRollAugmentChoices(AugmentChoiceCount);
+	if (!Augment->HasPendingOffer())
+	{
+		return;
+	}
+	Augment->ServerShowPendingOffer(CurrentGameState->GetServerWorldTimeSeconds() + AugmentSelectSeconds);
+
+	TWeakObjectPtr<UWHAugmentComponent> WeakAugment = Augment;
+	FTimerHandle TimeoutHandle;
+	GetWorldTimerManager().SetTimer(TimeoutHandle, FTimerDelegate::CreateWeakLambda(this, [WeakAugment]()
+	{
+		if (UWHAugmentComponent* PendingAugment = WeakAugment.Get())
+		{
+			PendingAugment->ForceSelectRandomPendingOffer();
+		}
+	}), AugmentSelectSeconds, false);
+}
+
 void AWHTutorialGameMode::FinishTutorialAndTravelToHub()
 {
 	if (!IsFinalStep())
@@ -335,6 +560,7 @@ FWHTutorialProgressStruct AWHTutorialGameMode::MakeProgress() const
 	{
 		const FWHTutorialStepStruct& Step = Steps[CurrentIndex];
 		Progress.StepIndex = CurrentIndex;
+		Progress.Objective = Step.Objective;
 		Progress.StageText = Step.StageText;
 		Progress.Description = Step.Description;
 		Progress.Count = Count;
@@ -392,6 +618,14 @@ void AWHTutorialGameMode::HandleLockOnChanged(FGameplayTag Channel, const FWHLoc
 	if (Message.Target)
 	{
 		ReportObjective(EWHTutorialObjectiveType::LockOn);
+		if (Message.SwitchDirection > 0)
+		{
+			ReportObjective(EWHTutorialObjectiveType::LockOnSwitchRight);
+		}
+		else if (Message.SwitchDirection < 0)
+		{
+			ReportObjective(EWHTutorialObjectiveType::LockOnSwitchLeft);
+		}
 	}
 }
 

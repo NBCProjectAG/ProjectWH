@@ -9,6 +9,8 @@
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Core/WHGameState.h"
 #include "WH/Core/SaveGame/WHRunSaveGame.h"
+#include "WH/Tutorial/WHTutorialGameMode.h"
+#include "WH/Tutorial/WHTutorialTypes.h"
 #include "GameFramework/Pawn.h"
 #include "Net/UnrealNetwork.h"
 #include "WH/AbilitySystem/Ability/WHGameplayAbility.h"
@@ -110,6 +112,10 @@ void UWHAugmentComponent::Server_TryApplyAugmentNode_Implementation(FName NodeID
 	if (TryApplyAugmentNode(NodeID))
 	{
 		PendingOfferNodeIDs.Reset();
+		if (AWHTutorialGameMode* Tutorial = GetWorld()->GetAuthGameMode<AWHTutorialGameMode>())
+		{
+			Tutorial->ReportObjective(EWHTutorialObjectiveType::AugmentSelected);
+		}
 	}
 }
 

@@ -2,6 +2,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GridInventoryComponent.h"
 #include "WHGameMode.h"
+#include "WH/Tutorial/WHTutorialGameMode.h"
 #include "Net/UnrealNetwork.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Interaction/WHMerchantComponent.h"
@@ -117,6 +118,10 @@ void AWHPlayerState::RecordItemAcquired(FName ItemId, int32 Count)
 		return;
 	}
 	AcquiredItems.FindOrAdd(ItemId) += Count;
+	if (AWHTutorialGameMode* Tutorial = GetWorld()->GetAuthGameMode<AWHTutorialGameMode>())
+	{
+		Tutorial->NotifyTutorialRelicAcquired(ItemId);
+	}
 
 	switch (FindItemCategory(ItemId))
 	{

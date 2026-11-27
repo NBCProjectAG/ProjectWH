@@ -42,6 +42,10 @@ struct FWHLockOnChangedMessageStruct
 
 	UPROPERTY(BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<AActor> Target = nullptr;
+
+	/** 휠로 실제 대상 전환: +1 오른쪽, -1 왼쪽. 최초 락온·자동 전환은 0. */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat")
+	int32 SwitchDirection = 0;
 };
 
 /**
