@@ -24,6 +24,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/WorldSettings.h"
 #include "Kismet/GameplayStatics.h"
+#include "Engine/AssetManager.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISense_Sight.h"
 #include "Perception/AISense_Hearing.h"
@@ -190,6 +191,7 @@ void UWHRoomCurseComponent::BeginPlay()
 {
     Super::BeginPlay();Room=GetOwner()->FindComponentByClass<UWHRoomComponent>();
     GetOwner()->PrimaryActorTick.bTickEvenWhenPaused=true;
+    PreloadCurseIcons();
     if (!GetOwner()->HasAuthority()) return;
     Random.Initialize(bUseFixedRandomSeed?RandomSeed:int32(GetTypeHash(FGuid::NewGuid())));
     ShamanDead.Init(false,Groups.Num());LivingEscorts.Init(0,Groups.Num());
@@ -327,18 +329,32 @@ void UWHRoomCurseComponent::StartEncounter()
     }
     if (bSpawnConfiguredMembers)
     {
-        TInlineComponentArray<USceneComponent*> Components(GetOwner());
-        for (const auto& Slot:SpawnSlots)
-        {
-            auto* Point=*Components.FindByPredicate([&](const USceneComponent* C){return C->GetFName()==Slot.ComponentName;});
-            FTransform Transform=Point->GetComponentTransform();Transform.SetScale3D(FVector::OneVector);
-            Transform.AddToTranslation(FVector(0,0,Slot.MonsterClass.GetDefaultObject()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()+2));
-            FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;Params.Owner=GetOwner();
-            auto* Monster=GetWorld()->SpawnActor<AWHMonsterCharacterBase>(Slot.MonsterClass,Transform,Params);
-            if (!Monster) { CurseGranter->RemoveAllCurses();ReleasePause();State=EWHCurseRoomState::ConfigurationError;ConfigurationError=TEXT("Monster spawn failed");return; }
-            if (!RegisterEncounterMember(Monster,Slot.Role,Slot.Tower,Slot.ComponentName)) { FailStart(TEXT("Member registration failed: ")+Slot.ComponentName.ToString());return; }
-        }
+        // 한 프레임에 몰아서 생성하면 입장 시 프레임이 멈추므로, 이후 Tick에서 나눠 생성한다.
+        NextSpawnSlot=0;State=EWHCurseRoomState::Preparing;GetOwner()->ForceNetUpdate();
+        return;
     }
+    CompleteEncounterStart();
+}
+void UWHRoomCurseComponent::SpawnPendingMembers()
+{
+    TInlineComponentArray<USceneComponent*> Components(GetOwner());
+    for (int32 Count=0;Count<SpawnsPerTick && SpawnSlots.IsValidIndex(NextSpawnSlot);++Count,++NextSpawnSlot)
+    {
+        const auto& Slot=SpawnSlots[NextSpawnSlot];
+        auto* Point=*Components.FindByPredicate([&](const USceneComponent* C){return C->GetFName()==Slot.ComponentName;});
+        FTransform Transform=Point->GetComponentTransform();Transform.SetScale3D(FVector::OneVector);
+        Transform.AddToTranslation(FVector(0,0,Slot.MonsterClass.GetDefaultObject()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()+2));
+        FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;Params.Owner=GetOwner();
+        auto* Monster=GetWorld()->SpawnActor<AWHMonsterCharacterBase>(Slot.MonsterClass,Transform,Params);
+        if (!Monster) { FailStart(TEXT("Monster spawn failed: ")+Slot.ComponentName.ToString());return; }
+        if (!RegisterEncounterMember(Monster,Slot.Role,Slot.Tower,Slot.ComponentName)) { FailStart(TEXT("Member registration failed: ")+Slot.ComponentName.ToString());return; }
+    }
+    if (!SpawnSlots.IsValidIndex(NextSpawnSlot)) CompleteEncounterStart();
+}
+void UWHRoomCurseComponent::CompleteEncounterStart()
+{
+    FString Reason;
+    if (!Room.IsValid() || Room->GetRoomState()!=EWHRoomStateType::Active) { FailStart(TEXT("Room ended while preparing members"));return; }
     if (bSpawnConfiguredMembers) for (const auto& Slot:SpawnSlots)
         if (!Members.ContainsByPredicate([&](const FMember& M){return M.SourceSlotName==Slot.ComponentName && M.Role==Slot.Role && M.Tower==Slot.Tower && M.Monster.IsValid() && !M.Monster->IsDead();}))
         { FailStart(TEXT("Missing live member: ")+Slot.ComponentName.ToString());return; }
@@ -508,6 +524,14 @@ void UWHRoomCurseComponent::FinishEncounter()
             TInlineComponentArray<UWHLootComponent*> Loots(Monster);for (auto* Loot:Loots) Loot->SetLootSuppressed(true);
             Monster->GetAbilitySystemComponent()->SetNumericAttributeBase(UWHCharacterAttributeSet::GetHealthAttribute(),0.f);Member.bDeathObserved=Monster->IsDead();
         }
+    // 저주 멤버가 아닌 방 몬스터(방 스포너 생성분)도 클리어 시 드랍 없이 처치한다.
+    if (bKillRemainingMonstersOnClear && Room.IsValid()) for (AActor* Actor:Room->GetLivingRoomMonsters())
+    {
+        auto* Monster=Cast<AWHMonsterCharacterBase>(Actor);auto* ASC=Monster?Monster->GetAbilitySystemComponent():nullptr;
+        if (!ASC) { Actor->Destroy();continue; }
+        TInlineComponentArray<UWHLootComponent*> Loots(Monster);for (auto* Loot:Loots) Loot->SetLootSuppressed(true);
+        ASC->SetNumericAttributeBase(UWHCharacterAttributeSet::GetHealthAttribute(),0.f);
+    }
     if (bCleanupMonsterAttacksOnClear)
     {
         TArray<AActor*> Attacks;
@@ -541,6 +565,7 @@ void UWHRoomCurseComponent::TickComponent(float Delta,ELevelTick Type,FActorComp
         }
         if (bReady && Expected>0 && Inside.Num()==Expected) StartEncounter();
     }
+    else if (State==EWHCurseRoomState::Preparing) SpawnPendingMembers();
     else if (State==EWHCurseRoomState::Intro && Now-PauseStartedReal>=IntroSeconds)
     { ReleasePause();BeginCombat();GetOwner()->ForceNetUpdate(); }
     else if (State==EWHCurseRoomState::Combat && Now>=NextCheckReal) { NextCheckReal=Now+.05;UpdateEncounter(); }
@@ -566,6 +591,20 @@ UTexture2D* UWHRoomCurseComponent::IconFor(EWHCurseKind Kind) const
 {
     const auto Effect=EffectFor(Kind);if (!Effect) return nullptr;
     const auto* Data=Effect.GetDefaultObject()->FindComponent<UWHStatusEffectUIData>();return Data?Data->Icon.LoadSynchronous():nullptr;
+}
+void UWHRoomCurseComponent::PreloadCurseIcons()
+{
+    // 입장 안내 UI가 아이콘을 동기 로드(FlushAsyncLoading)하지 않도록 미리 비동기로 올려 둔다.
+    if (GetNetMode()==NM_DedicatedServer || !bEnableEntryPresentation) return;
+    TArray<FSoftObjectPath> Paths;
+    auto AddIcon=[&](TSubclassOf<UGameplayEffect> Effect)
+    {
+        const auto* Data=Effect?Effect.GetDefaultObject()->FindComponent<UWHStatusEffectUIData>():nullptr;
+        if (Data && !Data->Icon.IsNull() && !Data->Icon.IsValid()) Paths.AddUnique(Data->Icon.ToSoftObjectPath());
+    };
+    for (const auto& Pair:CurseEffects) AddIcon(Pair.Value);
+    AddIcon(AllPotionBlockEffect);
+    if (!Paths.IsEmpty()) IconPreloadHandle=UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths);
 }
 void UWHRoomCurseComponent::UpdateLocalPresentation()
 {

@@ -94,12 +94,12 @@ protected:
 
 private:
 	UFUNCTION(Server, Reliable)
-	void Server_SetLockTarget(AActor* NewTarget);
+	void Server_SetLockTarget(AActor* NewTarget, int32 SwitchDirection);
 
-	void SetLockTarget(AActor* NewTarget);
+	void SetLockTarget(AActor* NewTarget, int32 SwitchDirection = 0);
 
 	/** 서버: Message.Combat.LockOnChanged (튜토리얼 목표 감지) */
-	void BroadcastLockOnChanged() const;
+	void BroadcastLockOnChanged(int32 SwitchDirection = 0) const;
 
 	/** 화면 정면에서 고르기 (8) */
 	AActor* FindInitialTarget() const;
