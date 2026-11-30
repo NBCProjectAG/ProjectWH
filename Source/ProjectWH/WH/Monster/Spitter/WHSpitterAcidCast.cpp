@@ -93,10 +93,8 @@ void AWHSpitterAcidCast::FinishEmission()
 
 void AWHSpitterAcidCast::SimulateCollisions(double Now)
 {
-    FCollisionObjectQueryParams Objects;
-    Objects.AddObjectTypesToQuery(ECC_WorldStatic);
-    Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
-    Objects.AddObjectTypesToQuery(ECC_Pawn);
+    // Honor the projectile profile so overlap-only room volumes do not burst the stream.
+    static const FName ProjectileProfile(TEXT("Projectile"));
     FCollisionQueryParams Query(SCENE_QUERY_STAT(SpitterAcid), false, GetOwner());
     Query.AddIgnoredActor(this);
     // Friendly monsters do not intercept the stream. World geometry still blocks it.
@@ -112,7 +110,7 @@ void AWHSpitterAcidCast::SimulateCollisions(double Now)
             FHitResult Hit;
             const FVector A = EvaluateArc(Packet.Origin, Packet.Velocity, Gravity(), From);
             const FVector B = EvaluateArc(Packet.Origin, Packet.Velocity, Gravity(), End);
-            if (GetWorld()->SweepSingleByObjectType(Hit, A, B, FQuat::Identity, Objects,
+            if (GetWorld()->SweepSingleByProfile(Hit, A, B, FQuat::Identity, ProjectileProfile,
                 FCollisionShape::MakeSphere(FMath::Clamp(Settings.StreamRadius, 2.f, 30.f)), Query))
             {
                 Packet.bHit = true; Packet.HitPoint = Hit.ImpactPoint;

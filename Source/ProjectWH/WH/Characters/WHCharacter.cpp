@@ -939,7 +939,7 @@ void AWHCharacter::TickAttackFacing(float DeltaSeconds)
 	// 락온 중이면 공격 내내 대상을 따라 돈다 (서버는 본인 클라가 보낸 대상으로 같은 계산을 한다)
 	if (const AActor* LockTarget = LockOnComponent ? LockOnComponent->GetLockTarget() : nullptr)
 	{
-		AttackFacingYaw = (LockTarget->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+		AttackFacingYaw = (UWHLockOnComponent::GetTargetPoint(LockTarget) - GetActorLocation()).Rotation().Yaw;
 	}
 
 	// 카메라 팔(PostPhysics)보다 먼저 돌아야 한다. 타이머에서 돌리면 카메라가 계산된 뒤 몸이 돌아 그 프레임만 카메라가 같이 돌아가 흔들린다
@@ -958,7 +958,7 @@ FVector AWHCharacter::GetAttackAimDirection(const FVector& From) const
 {
 	if (const AActor* LockTarget = LockOnComponent ? LockOnComponent->GetLockTarget() : nullptr)
 	{
-		return (LockTarget->GetActorLocation() - From).GetSafeNormal();
+		return (UWHLockOnComponent::GetTargetPoint(LockTarget) - From).GetSafeNormal();
 	}
 	return FRotator(0.0f, AttackFacingYaw, 0.0f).Vector();
 }
@@ -966,7 +966,7 @@ FVector AWHCharacter::GetAttackAimDirection(const FVector& From) const
 void AWHCharacter::UpdateAttackFacingFromInput()
 {
 	const AActor* LockTarget = LockOnComponent ? LockOnComponent->GetLockTarget() : nullptr;
-	AttackFacingYaw = LockTarget ? (LockTarget->GetActorLocation() - GetActorLocation()).Rotation().Yaw : GetDashInputYaw();
+	AttackFacingYaw = LockTarget ? (UWHLockOnComponent::GetTargetPoint(LockTarget) - GetActorLocation()).Rotation().Yaw : GetDashInputYaw();
 }
 
 void AWHCharacter::Server_SetAttackFacingYaw_Implementation(float Yaw)

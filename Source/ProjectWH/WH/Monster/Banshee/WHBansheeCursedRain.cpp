@@ -1,8 +1,14 @@
-﻿#include "WHBansheeCursedRain.h"
+#include "WHBansheeCursedRain.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundWave.h"
+#include "WH/Monster/Boss/Lich/Skills/WHLichOrb.h"
 #include "WHBansheeRainDebuff.h"
 #include "WHBansheePullComponent.h"
 #include "WHBansheeRainLegWrap.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
@@ -62,6 +68,19 @@ AWHBansheeCursedRain::AWHBansheeCursedRain()
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("RainRoot")));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Ground(TEXT("/Game/WH/Monster/VFX/Banshee/CursedRain/M_CursedRain_Ground.M_CursedRain_Ground"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> RainBed(TEXT("/Game/WH/Monster/Audio/Lich/BlackRain/S_RainBed"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> HandCatch(TEXT("/Game/WH/Monster/Audio/Lich/BlackRain/S_HandCatch"));
+    RainBedAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("BlackRainAmbience"));
+    RainBedAudio->SetupAttachment(GetRootComponent());
+    RainBedAudio->bAutoActivate = false;
+    RainBedAudio->bAllowSpatialization = false;
+    RainBedAudio->SetSound(RainBed.Object);
+    HandCatchSound = HandCatch.Object;
+    static ConstructorHelpers::FObjectFinder<USoundWave> StepL(TEXT("/Game/WH/Monster/Audio/Lich/BlackRain/S_MarshStepL"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> StepR(TEXT("/Game/WH/Monster/Audio/Lich/BlackRain/S_MarshStepR"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Splash(TEXT("/Game/WH/Monster/VFX/Lich/BlackRain/M_MarshFootSplash"));
+    SplashMaterial = Splash.Object;
+    WadingSounds = {StepL.Object, StepR.Object};
     auto Add = [&](const FString& Name, UMaterialInterface* Material, FVector Location, FRotator Rotation, FVector Scale)
     {
         auto* C = CreateDefaultSubobject<UStaticMeshComponent>(*Name);
@@ -111,8 +130,13 @@ void AWHBansheeCursedRain::Initialize(const UWHBansheeCursedRainComponent* S, fl
 void AWHBansheeCursedRain::BeginPlay()
 {
     Super::BeginPlay();
-    if (GetNetMode()!=NM_DedicatedServer)
+    bLichRainAudio = GetNetMode() != NM_DedicatedServer && GetOwner() && GetOwner()->FindComponentByClass<UWHLichOrbCast>();
+
+    if (bLichRainAudio && UsesLocalRainVisuals()) Visuals[0]->AddLocalOffset(FVector(0,0,5));
+    if (UsesLocalRainVisuals() && GetNetMode()!=NM_DedicatedServer)
         for (const auto& C : Visuals) Materials.Add(C->CreateDynamicMaterialInstance(0));
+    if (bLichRainAudio && Materials.IsValidIndex(0) && Materials[0])
+        Materials[0]->SetScalarParameterValue(TEXT("Opacity"), 1.38f);
 }
 void AWHBansheeCursedRain::Tick(float DeltaSeconds)
 {
@@ -122,17 +146,37 @@ void AWHBansheeCursedRain::Tick(float DeltaSeconds)
     const auto* GS=GetWorld()->GetGameState();
     const double Now=GS?GS->GetServerWorldTimeSeconds():GetWorld()->GetTimeSeconds();
     const float Age=FMath::Max(0.f,float(Now-StartedAt));
+    const bool bDropsFalling = AreDropsFalling(Age);
+    if (bLichRainAudio)
+    {
+        if (const APawn* Listener = UGameplayStatics::GetPlayerPawn(this, 0))
+        {
+            const float Distance = FVector::Dist2D(Listener->GetActorLocation(), GetActorLocation());
+            const float RangeGain = 1.f - FMath::SmoothStep(Radius, Radius + 900.f, Distance);
+            const float Gain = .30f * RangeGain;
+            if (bDropsFalling && Gain > .001f)
+            {
+                RainBedAudio->SetVolumeMultiplier(Gain);
+                if (!RainBedAudio->IsPlaying()) RainBedAudio->Play();
+            }
+            else if (RainBedAudio->IsPlaying()) RainBedAudio->Stop();
+        }
+    }
     if (HasAuthority() && (!M || M->IsDead() || Age>=Duration)) { Destroy(); return; }
     // 수평 반경만 변경하고 비 높이·손 높이는 유지한다. 바닥 원도 같은 배율을 사용한다.
-    SetActorScale3D(FVector(Radius/400.f,Radius/400.f,1.f));
-    for (const auto& C : Visuals) C->SetVisibility(Age<Duration);
-    for (const auto& MID : Materials) if (MID)
+    if (UsesLocalRainVisuals())
     {
-        MID->SetScalarParameterValue(TEXT("EffectAge"),Age);
-        MID->SetScalarParameterValue(TEXT("CycleDuration"),Duration);
-        MID->SetScalarParameterValue(TEXT("Loop"),0.f);
+        SetActorScale3D(FVector(Radius/400.f,Radius/400.f,1.f));
+        for (const auto& C : Visuals) C->SetVisibility(bDropsFalling);
+        for (const auto& MID : Materials) if (MID)
+        {
+            MID->SetScalarParameterValue(TEXT("EffectAge"),Age);
+            MID->SetScalarParameterValue(TEXT("CycleDuration"),Duration);
+            MID->SetScalarParameterValue(TEXT("Loop"),0.f);
+        }
     }
-    if (GetNetMode()!=NM_DedicatedServer && Now>=NextVisualCheck) { NextVisualCheck=Now+.1; UpdateLegWraps(); }
+    if (GetNetMode()!=NM_DedicatedServer && Now>=NextVisualCheck) { NextVisualCheck=Now+.1; UpdateLegWraps(); if (bLichRainAudio) UpdateWadingSteps(); }
+    if (SplashMesh) RenderFootSplashes();
     if (HasAuthority() && Now>=NextCheck) { NextCheck=Now+CheckInterval; UpdateTargets(); }
 }
 bool AWHBansheeCursedRain::IsTargetInRange(ACharacter* T) const
@@ -181,6 +225,7 @@ void AWHBansheeCursedRain::EndPlay(const EEndPlayReason::Type Reason)
 {
     // 시간 종료·시전자 사망·시전 취소 때 남은 효과를 회수할 수 있도록 이탈 알림을 보낸다.
     if (HasAuthority()) for (const auto& T : Targets) if (T.IsValid()) { if (FirstHandPullSpeed > 0.f) UWHBansheePullComponent::ReleaseHand(T.Get(), this); UWHBansheeRainDebuffComponent::Leave(T.Get(),this); OnTargetExited.Broadcast(T.Get()); }
+    RainBedAudio->Stop();
     Targets.Empty();TargetEnteredAt.Empty(); Super::EndPlay(Reason);
 }
 void AWHBansheeCursedRain::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -203,6 +248,147 @@ bool AWHBansheeCursedRain::IsLegWrapActiveFor(ACharacter* T) const
 {
     return IsWrapLifetimeActive()&&IsValid(T)&&T->IsPlayerControlled()&&IsTargetInRange(T);
 }
+float AWHBansheeCursedRain::WadingSurfaceZ() const
+{
+    return Visuals[0]->GetComponentLocation().Z;
+}
+
+void AWHBansheeCursedRain::StartFootSplash(ACharacter* Player)
+{
+    if (!SplashMaterial) return;
+    if (!SplashMesh)
+    {
+        SplashMesh = NewObject<UProceduralMeshComponent>(this, TEXT("MarshFootSplashes"));
+        SplashMesh->SetupAttachment(GetRootComponent());
+        SplashMesh->SetAbsolute(false, true, true);
+        SplashMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        SplashMesh->SetCanEverAffectNavigation(false);
+        SplashMesh->SetCastShadow(false);
+        SplashMesh->TranslucencySortPriority = 4;
+        SplashMesh->RegisterComponent();
+    }
+    const bool Left = NextWadingSound == 0;
+    FVector Foot = Player->GetActorLocation() + Player->GetActorRightVector() * (Left ? -12.f : 12.f);
+    const FName FootNames[] = {Left ? TEXT("foot_l") : TEXT("foot_r"), Left ? TEXT("J_Bip_L_Foot") : TEXT("J_Bip_R_Foot"),
+        Left ? TEXT("LeftFoot") : TEXT("RightFoot")};
+    for (const FName Bone : FootNames)
+    {
+        if (Player->GetMesh()->DoesSocketExist(Bone))
+        {
+            Foot = Player->GetMesh()->GetSocketLocation(Bone);
+            break;
+        }
+    }
+    Foot.Z = WadingSurfaceZ() + 0.7f;
+    FFootSplash& Step = FootSplashes[NextSplash];
+    Step.Position = SplashMesh->GetComponentTransform().InverseTransformPosition(Foot);
+    Step.Start = GetWorld()->GetTimeSeconds();
+    Step.Angle = FMath::FRandRange(0.f, 2.f * PI);
+    Step.Strength = FMath::GetMappedRangeValueClamped(FVector2D(120,600), FVector2D(0.85,1.25), Player->GetVelocity().Size2D());
+    NextSplash = (NextSplash + 1) % UE_ARRAY_COUNT(FootSplashes);
+}
+
+void AWHBansheeCursedRain::RenderFootSplashes()
+{
+    constexpr int Segments = 28;
+    constexpr float RippleDuration = .60f;
+    for (int Slot = 0; Slot < UE_ARRAY_COUNT(FootSplashes); ++Slot)
+    {
+        auto& Step = FootSplashes[Slot];
+        if (Step.Start < 0.) continue;
+        const float T = (GetWorld()->GetTimeSeconds() - Step.Start) / RippleDuration;
+        if (T >= 1.f)
+        {
+            Step.Start = -1.;
+            SplashMesh->SetMeshSectionVisible(Slot, false);
+            continue;
+        }
+        TArray<FVector> Points;
+        TArray<FLinearColor> Colors;
+        TArray<int32> Indices;
+        const bool Create = !SplashMesh->GetProcMeshSection(Slot);
+        const float RippleRadius = (4.f + 25.f * (1.f - FMath::Square(1.f-T))) * Step.Strength;
+        for (int I = 0; I < Segments; ++I)
+        {
+            const float A = 2.f * PI * I / Segments;
+            const float R = RippleRadius * (1.f + .045f * FMath::Sin(3.f*A + Step.Angle));
+            for (int Edge = 0; Edge < 3; ++Edge)
+            {
+                const float D = R + (Edge-1) * 1.8f;
+                Points.Add(Step.Position + FVector(FMath::Cos(A)*D, FMath::Sin(A)*D, 0));
+                Colors.Add(FLinearColor(.27f,.20f,.33f, Edge==1 ? .74f*(1.f-T) : 0.f));
+            }
+            if (Create)
+                for (int Edge = 0; Edge < 2; ++Edge)
+                {
+                    const int A0 = I*3+Edge, B0 = ((I+1)%Segments)*3+Edge;
+                    Indices.Append({A0,B0,A0+1,B0,B0+1,A0+1});
+                }
+        }
+        for (int I = 0; I < 5; ++I)
+        {
+            const float A = Step.Angle + 2.4f * I;
+            const float Flight = FMath::Min(1.f,T / (.37f+.045f*I));
+            const FVector Direction(FMath::Cos(A),FMath::Sin(A),0);
+            const FVector Center = Step.Position + (Direction*(4.f+Flight*(11.f+I)) +
+                FVector::UpVector*(4.f*Flight*(1.f-Flight)*(7.f+I))) * Step.Strength;
+            const float Size = (1.f - Flight*Flight) * (1.4f+.15f*I);
+            const FVector Side(-Direction.Y,Direction.X,0);
+            const int Base = Points.Num();
+            for (const FVector& Offset : {FVector::UpVector*2.2,Direction,Side,-Direction,-Side,-FVector::UpVector*1.4})
+            {
+                Points.Add(Center+Offset*Size);
+                Colors.Add(Offset.Z>0 ? FLinearColor(.41f,.33f,.46f,.87f) : FLinearColor(.075f,.043f,.10f,.88f));
+            }
+            if (Create)
+                for (int J=0; J<4; ++J)
+                {
+                    const int P=Base+1+J, Q=Base+1+(J+1)%4;
+                    Indices.Append({Base,P,Q,Base+5,Q,P});
+                }
+        }
+        if (Create)
+        {
+            SplashMesh->CreateMeshSection_LinearColor(Slot,Points,Indices,{},{},Colors,{},false);
+            SplashMesh->SetMaterial(Slot,SplashMaterial);
+        }
+        else SplashMesh->UpdateMeshSection_LinearColor(Slot,Points,{},{},Colors,{});
+        SplashMesh->SetMeshSectionVisible(Slot,true);
+    }
+}
+
+void AWHBansheeCursedRain::UpdateWadingSteps()
+{
+    ACharacter* Player = UGameplayStatics::GetPlayerCharacter(this, 0);
+    if (!Player || !Player->GetCharacterMovement()->IsMovingOnGround() ||
+        Player->GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero() || !IsLegWrapActiveFor(Player))
+    {
+        WadingPlayer.Reset();
+        WadingDistance = 0.f;
+        return;
+    }
+
+    const FVector Here = Player->GetActorLocation();
+    if (WadingPlayer.Get() == Player)
+    {
+        const float Travel = FVector::Dist2D(Here, PreviousWadingLocation);
+        // Ignore teleports; ordinary strides are measured in horizontal centimetres.
+        if (Travel > 150.f) WadingDistance = 0.f;
+        else WadingDistance += Travel;
+        const float Stride = FMath::GetMappedRangeValueClamped(
+            FVector2D(120.f, 600.f), FVector2D(55.f, 138.f), Player->GetVelocity().Size2D());
+        if (WadingDistance >= Stride && WadingSounds.IsValidIndex(NextWadingSound))
+        {
+            WadingDistance = FMath::Fmod(WadingDistance, Stride);
+            UGameplayStatics::SpawnSound2D(this, WadingSounds[NextWadingSound], .46f);
+            StartFootSplash(Player);
+            NextWadingSound = (NextWadingSound + 1) % WadingSounds.Num();
+        }
+    }
+    PreviousWadingLocation = Here;
+    WadingPlayer = Player;
+}
+
 void AWHBansheeCursedRain::UpdateLegWraps()
 {
     for(auto It=LegWraps.CreateIterator();It;++It) if (!It.Key().IsValid()||!It.Value().IsValid()||It.Value()->IsReleasing()) It.RemoveCurrent();
@@ -214,7 +400,12 @@ void AWHBansheeCursedRain::UpdateLegWraps()
         FActorSpawnParameters P;P.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
         P.ObjectFlags|=RF_Transient;
         auto* Wrap=GetWorld()->SpawnActor<AWHBansheeRainLegWrap>(P);
-        if (Wrap && Wrap->Initialize(this,Character)) LegWraps.Add(Character,Wrap);
+        if (Wrap && Wrap->Initialize(this,Character))
+        {
+            LegWraps.Add(Character,Wrap);
+            if (bLichRainAudio && Character->IsLocallyControlled())
+                UGameplayStatics::PlaySound2D(this, HandCatchSound, .75f, .84f);
+        }
         else if (Wrap) Wrap->Destroy();
     }
 }

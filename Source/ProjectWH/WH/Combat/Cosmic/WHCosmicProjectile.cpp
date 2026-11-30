@@ -320,7 +320,7 @@ void AWHCosmicProjectile::LaunchLob()
 	const AWHCharacter* Caster = Cast<AWHCharacter>(GetInstigator());
 	const AActor* LockTarget = Caster && Caster->GetLockOnComponent() ? Caster->GetLockOnComponent()->GetLockTarget() : nullptr;
 	const FVector Start = GetActorLocation();
-	FVector Target = LockTarget ? LockTarget->GetActorLocation() : Start + GetActorForwardVector().GetSafeNormal2D() * LobDistance;
+	FVector Target = LockTarget ? UWHLockOnComponent::GetTargetPoint(LockTarget) : Start + GetActorForwardVector().GetSafeNormal2D() * LobDistance;
 
 	if (!LockTarget)
 	{

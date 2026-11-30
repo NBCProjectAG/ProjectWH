@@ -30,7 +30,7 @@ void AWHCosmicMeteor::BeginPlay()
 		const AWHCharacter* Caster = Cast<AWHCharacter>(GetInstigator());
 		const AActor* LockTarget = Caster && Caster->GetLockOnComponent() ? Caster->GetLockOnComponent()->GetLockTarget() : nullptr;
 		const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
-		const FVector Aim = LockTarget ? LockTarget->GetActorLocation() : GetActorLocation() + Forward * TargetDistance;
+		const FVector Aim = LockTarget ? UWHLockOnComponent::GetTargetPoint(LockTarget) : GetActorLocation() + Forward * TargetDistance;
 
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(WHMeteorGround), false, GetInstigator());
 		FHitResult Ground;
