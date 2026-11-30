@@ -11,6 +11,7 @@
 #include "WH/Boss/WHBossMonsterBase.h"
 #include "WH/Combat/WHCombatMessageTypes.h"
 #include "WH/Core/Message/WHMessageTags.h"
+#include "WH/Monster/Boss/Lich/PhaseTwo/WHLichLifeVessel.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/PCG/Environment/Breakables/WHBreakableProp.h"
 #include "WH/UI/InGame/WHLockOnMarkerWidget.h"
@@ -40,6 +41,11 @@ bool UWHLockOnComponent::IsLockableActor(const AActor* Actor)
 	if (!IsValid(Actor))
 	{
 		return false;
+	}
+
+	if (const auto* Vessel = Cast<AWHLichLifeVessel>(Actor))
+	{
+		return !Vessel->bBroken;
 	}
 
 	if (const AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(Actor))
@@ -290,8 +296,13 @@ void UWHLockOnComponent::TrackCamera(float DeltaTime)
 	}
 }
 
-FVector UWHLockOnComponent::GetTargetPoint(const AActor* Target) const
+FVector UWHLockOnComponent::GetTargetPoint(const AActor* Target)
 {
+	if (const auto* Vessel = Cast<AWHLichLifeVessel>(Target); Vessel && Vessel->Crystal)
+	{
+		return Vessel->Crystal->Bounds.Origin;
+	}
+
 	// 프롭은 피벗이 바닥일 수 있어 메시 중심을 본다 (가림 판정이 땅에 막히지 않게)
 	if (const AWHBreakableProp* Prop = Cast<AWHBreakableProp>(Target))
 	{
@@ -433,7 +444,11 @@ void UWHLockOnComponent::ShowMarker(AActor* Target)
 
 	MarkerComponent->AttachToComponent(Target->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	MarkerComponent->SetRelativeLocation(FVector(0.f, 0.f, MarkerHeightOffset));
-	if (Cast<AWHBreakableProp>(Target))
+	if (Target->IsA<AWHLichLifeVessel>())
+	{
+		MarkerComponent->SetWorldLocation(GetTargetPoint(Target));
+	}
+	else if (Cast<AWHBreakableProp>(Target))
 	{
 		// 프롭은 움직이지 않으니 메시 중심에 한 번 맞춰 둔다
 		MarkerComponent->SetWorldLocation(GetTargetPoint(Target) + FVector(0.f, 0.f, MarkerHeightOffset));
