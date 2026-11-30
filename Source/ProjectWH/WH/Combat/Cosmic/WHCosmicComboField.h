@@ -7,6 +7,8 @@
 class ACharacter;
 class AWHCosmicCollapse;
 class UNiagaraSystem;
+class USoundAttenuation;
+class USoundBase;
 
 /**
  * AWHCosmicComboField — 코스믹 조합 스킬2 칸 장판. 조합마다 이 클래스의 BP 하나 (옵션 조합):
@@ -88,6 +90,13 @@ protected:
 	/** true: 대기 VFX(구)를 시전자 → 장판 방향으로 돌려 놓는다. 기울인 메시(띠)가 시전자 쪽으로 기울어 보이게 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|VFX")
 	bool bFaceWindupVFXFromInstigator = false;
+
+	/** 틱(맥동)마다 장판 중심에서 한 번 나는 소리 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Sound")
+	TObjectPtr<USoundBase> TickSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Sound")
+	TObjectPtr<USoundAttenuation> TickSoundAttenuation;
 
 	/** 틱마다 화면 흔들림 단계 (0~5) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|VFX", meta = (ClampMin = "0", ClampMax = "5"))

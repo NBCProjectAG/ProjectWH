@@ -98,6 +98,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile|Sound")
 	TObjectPtr<USoundAttenuation> LaunchSoundAttenuation;
 
+	/** 터질 때(맞은 자리) 한 번 나는 소리 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile|Sound")
+	TObjectPtr<USoundBase> ImpactSound;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile|Sound")
+	TObjectPtr<USoundAttenuation> ImpactSoundAttenuation;
+
 	/** 서버가 스폰과 함께 보낸다 */
 	UPROPERTY(Replicated)
 	bool bLaunchSoundMuted = false;
