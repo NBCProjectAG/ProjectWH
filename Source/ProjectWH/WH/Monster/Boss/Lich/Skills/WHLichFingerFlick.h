@@ -18,6 +18,8 @@ public:
     UPROPERTY(EditDefaultsOnly,Category="왕의 딱밤",meta=(DisplayName="넉백 적중음",ToolTip="딱밤이 적중해 밀어낼 때 대상 위치에서 재생할 소리입니다.")) TObjectPtr<class USoundBase> ImpactSound;
     UPROPERTY(EditDefaultsOnly,Category="왕의 딱밤",meta=(DisplayName="넉백 적중음 음량",ToolTip="넉백 소리의 음량 배율입니다. 0이면 들리지 않습니다.",ClampMin="0")) float ImpactVolume=.65f;
     UPROPERTY(EditDefaultsOnly,Category="왕의 딱밤",meta=(DisplayName="파공 테두리 재질",ToolTip="손끝에서 대상 방향으로 뻗는 공기 흐름에 입힐 재질입니다.")) TObjectPtr<class UMaterialInterface> PressureRim;
+    UPROPERTY(EditDefaultsOnly, Category="왕의 딱밤|도주 블링크", meta=(DisplayName="도주 블링크 거리", ToolTip="2페이즈부터 근접 대응 시 플레이어에게서 벗어날 기본 거리입니다.", Units="cm", ClampMin="1"))
+    float EscapeDistance = 600.f;
     virtual bool CanPlanFor_Implementation(APawn* Target) const override;
     virtual bool StartSkill_Implementation(APawn* Target) override;
     virtual bool IsSkillRunning_Implementation() const override { return StartTime>=0.; }
@@ -31,6 +33,8 @@ private:
     TWeakObjectPtr<class ACharacter> Victim;
     double StartTime=-1., ReadyAt=0.;
     bool bReleased=false;
+    UPROPERTY(Transient) TObjectPtr<UWHLichCombatAI> Combat;
+    bool bEscaping=false;
 };
 
 UCLASS(NotBlueprintable,Transient)

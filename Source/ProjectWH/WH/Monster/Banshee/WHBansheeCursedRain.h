@@ -89,7 +89,7 @@ public:
     bool IsWrapLifetimeActive() const;
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-    UFUNCTION(BlueprintPure, Category="Banshee|Cursed Rain") bool IsTargetInRange(ACharacter* Target) const;
+    UFUNCTION(BlueprintPure, Category="Banshee|Cursed Rain") virtual bool IsTargetInRange(ACharacter* Target) const;
     // 플레이어와 몬스터 모두 알림 대상. 적·아군 구분과 효과 선택은 다음 디버프 작업에서 결정한다.
     UPROPERTY(BlueprintAssignable, Category="Banshee|Cursed Rain") FWHCursedRainTargetEvent OnTargetEntered;
     UPROPERTY(BlueprintAssignable, Category="Banshee|Cursed Rain") FWHCursedRainTargetEvent OnTargetExited;
@@ -100,6 +100,10 @@ public:
     UPROPERTY(Replicated) float GraspArmInterval = .8f;
     UPROPERTY(Replicated) int32 ExtraBodyGraspArms = 4;
 protected:
+    float GroundHeightTolerance() const { return MaxGroundHeightDifference; }
+    virtual bool AreDropsFalling(float RainAge) const { return RainAge < Duration; }
+    virtual float WadingSurfaceZ() const;
+    virtual bool UsesLocalRainVisuals() const { return true; }
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
@@ -118,7 +122,29 @@ private:
     FIntVector HandprintCounts=FIntVector(8,4,4);
     FWHBansheeHandprintStyle HandprintStyle;
     void UpdateTargets();
+    UPROPERTY() TObjectPtr<class UAudioComponent> RainBedAudio;
+    UPROPERTY() TObjectPtr<class USoundWave> HandCatchSound;
+    bool bLichRainAudio = false;
     void UpdateLegWraps();
+    struct FFootSplash
+    {
+        FVector Position = FVector::ZeroVector;
+        double Start = -1.;
+        float Strength = 1.f;
+        float Angle = 0.f;
+    };
+    FFootSplash FootSplashes[4];
+    int32 NextSplash = 0;
+    UPROPERTY() TObjectPtr<class UProceduralMeshComponent> SplashMesh;
+    UPROPERTY() TObjectPtr<UMaterialInterface> SplashMaterial;
+    void StartFootSplash(ACharacter* Player);
+    void RenderFootSplashes();
+    void UpdateWadingSteps();
+    UPROPERTY() TArray<TObjectPtr<class USoundWave>> WadingSounds;
+    TWeakObjectPtr<ACharacter> WadingPlayer;
+    FVector PreviousWadingLocation = FVector::ZeroVector;
+    float WadingDistance = 0.f;
+    int32 NextWadingSound = 0;
     double NextVisualCheck=0.;
     TMap<TWeakObjectPtr<ACharacter>,TWeakObjectPtr<AWHBansheeRainLegWrap>> LegWraps;
 };

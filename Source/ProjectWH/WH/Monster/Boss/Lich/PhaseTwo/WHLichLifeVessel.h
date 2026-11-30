@@ -9,11 +9,18 @@ class PROJECTWH_API AWHLichLifeVessel : public AWHBreakableProp
     GENERATED_BODY()
 public:
     AWHLichLifeVessel();
+    void BeginPedestalSink();
+    bool IsPedestalSinking() const { return SinkStartTime >= 0.; }
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     virtual void Tick(float DeltaTime) override;
 protected:
     virtual void BeginPlay() override;
 private:
     UPROPERTY() TObjectPtr<class UProceduralMeshComponent> LifeCurrent;
+    UPROPERTY(ReplicatedUsing=OnRep_SinkStartTime) double SinkStartTime = -1.;
+    UFUNCTION() void OnRep_SinkStartTime();
+    FVector PedestalStart;
+    double SinkDistance = 0.;
     TArray<FVector> Points;
     bool bCurrentReleased = false;
     float ReleaseElapsed = 0.f;

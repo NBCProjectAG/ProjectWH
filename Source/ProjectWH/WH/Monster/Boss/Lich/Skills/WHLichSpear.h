@@ -6,7 +6,7 @@
 class UAnimSequence;
 
 UENUM(BlueprintType)
-enum class EWHLichSpearPhase : uint8 { Stored, Warning, Flight };
+enum class EWHLichSpearPhase : uint8 { Stored, Warning, Flight, Rising, Rain };
 
 USTRUCT()
 struct FWHLichSpearState
@@ -14,6 +14,7 @@ struct FWHLichSpearState
     GENERATED_BODY()
     UPROPERTY() EWHLichSpearPhase Phase=EWHLichSpearPhase::Stored;
     UPROPERTY() FVector_NetQuantize10 Origin;
+    UPROPERTY() FVector_NetQuantize10 WaterCenter;
     UPROPERTY() FVector_NetQuantizeNormal InitialDirection=FVector::ForwardVector;
     UPROPERTY() FVector_NetQuantizeNormal Direction=FVector::ForwardVector;
     UPROPERTY() double Start=0.;
@@ -26,6 +27,7 @@ class PROJECTWH_API UWHLichSpearRack : public UWHLichPlannedSkill
     GENERATED_BODY()
 public:
     UWHLichSpearRack();
+    void CancelForPhaseChange();
     UPROPERTY(EditAnywhere,Category="리치|검은 창",meta=(DisplayName="발사 예고 시간",ToolTip="조준을 시작한 순간부터 창을 던질 때까지의 시간입니다.",Units="s",ClampMin=".05")) float WarningTime=.35f;
     UPROPERTY(EditAnywhere,Category="리치|검은 창",meta=(DisplayName="최소 발사 간격",ToolTip="두 창의 발사 사이에 확보할 최소 시간입니다.",Units="s",ClampMin=".1")) float ShotInterval=1.f;
     UPROPERTY(EditAnywhere,Category="리치|검은 창",meta=(DisplayName="적중 피해",ToolTip="창 한 자루가 플레이어에게 적중했을 때 적용하는 기본 피해입니다.",ClampMin="0")) float Damage=15.f;
@@ -78,6 +80,28 @@ public:
     float TrailWidth=10.5f;
     UPROPERTY(EditDefaultsOnly,Category="리치|검은 창|연출",meta=(DisplayName="잔상 시작 거리",ToolTip="창끝에서 자루 쪽으로 잰 잔상의 시작 위치입니다.",Units="cm",ClampMin="0"))
     float TrailOffset=52.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="창비 지속 시간",Units="s",ClampMin=".5"))
+    float RainDuration=10.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="낙하 범위 반경",Units="cm",ClampMin="10"))
+    float RainRadius=145.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="창비 추적 속도",Units="cm/s",ClampMin="0"))
+    float RainSpeed=330.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="첫 착탄 전방 거리",ClampMin="0",Units="cm"))
+    float RainStartOffset=150.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="초기 접근 속도",ClampMin="1",Units="cm/s"))
+    float RainApproachSpeed=900.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="창비 피해 간격",Units="s",ClampMin=".1"))
+    float RainHitInterval=.5f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="창비 1회 피해",ClampMin="0"))
+    float RainDamage=8.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="마무리 거대 창 크기 배율",ClampMin="1"))
+    float FinalSpearScale=2.6f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="마무리 거대 창 피해",ClampMin="0"))
+    float FinalSpearDamage=32.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="마무리 창 비행 시간",ClampMin=".05",Units="s"))
+    float FinalFlightTime=.16f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="마무리 충격파 반경",ClampMin="0",Units="cm"))
+    float FinalImpactRadius=280.f;
     UAnimSequence* GetSummonAnimation() const;
     virtual bool CanPlanFor_Implementation(APawn* Target) const override;
     virtual bool StartSkill_Implementation(APawn* Target) override;
@@ -91,8 +115,10 @@ private:
     UPROPERTY(Transient) TObjectPtr<class UWHLichOrbCast> Spells;
     UPROPERTY(Transient) TArray<TObjectPtr<class AWHLichSpear>> Stock;
     TWeakObjectPtr<class AWHLichSpear> Pending;
+    TWeakObjectPtr<class AWHLichSpear> ActiveRain;
     double SummonEnds=0., NextShot=0., NextSummon=0., NextScan=0.;
     bool bStockCreated=false;
+    UPROPERTY(Transient) TObjectPtr<UWHLichCombatAI> Combat;
     APawn* ChooseTarget() const;
     void ClearStock();
 };
@@ -123,5 +149,41 @@ private:
     float LastGlow=-1.f;
     double Clock() const;
     void UpdateStored();
-    void Strike(const FHitResult& Hit);
+    UPROPERTY(Replicated) FVector_NetQuantize10 RainCenter;
+    UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> Needles;
+    TWeakObjectPtr<APawn> RainTarget;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> FineDust;
+    struct FDrop { FVector Source; FVector Ground; double Born; float Size; };
+    TArray<FDrop> Drops;
+    UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> RainTrails;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ManaMotes;
+    UPROPERTY() TObjectPtr<UMaterialInterface> UnweaveMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FinalInk;
+    TArray<FTransform> MoteTransforms;
+    void AddManaMotes(const FVector& Tip,const FVector& Forward,float Length,float Time,int32 Seed,bool bLarge);
+    TArray<FTransform> TrailTransforms;
+    TArray<FTransform> DropTransforms;
+    TArray<TPair<float,FVector>> LandingHistory;
+    bool bRainApproaching=true;
+    FVector RainVelocity=FVector::ZeroVector;
+    double NextImpact=0.;
+    int32 SpawnedDrops=0;
+    bool bRainShot=false;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> WaterSurface;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WaterMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInterface> EnteringMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> EnteringInstance;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> FinalSpear;
+    TSet<TWeakObjectPtr<AActor>> FinalSpearHits;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> ImpactSurface;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ImpactMaterial;
+    UPROPERTY() TObjectPtr<class USoundBase> GroundImpactSound;
+    UPROPERTY() TObjectPtr<UMaterialInterface> StoneFractureMaterial;
+    bool bImpactStarted=false;
+    float FinalSweepProgress=0.f;
+    void TickGroundImpact(float ImpactAge);
+    void TickFinalSpear(float Elapsed);
+    void UpdateWater(float Age,float Closing);
+    void TickRain(float Dt,float Age);
+    void Strike(const FHitResult& Hit,float Amount);
 };

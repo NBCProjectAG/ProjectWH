@@ -1,4 +1,7 @@
 #include "WHLichOrb.h"
+#include "EngineUtils.h"
+#include "WHLichRainFinale.h"
+#include "ProceduralMeshComponent.h"
 #include "WH/Monster/Boss/Lich/AI/WHLichCombatAI.h"
 #include "WH/Monster/Banshee/WHBansheeCursedRain.h"
 #include "WH/Monster/Boss/Lich/Movement/WHLichPhaseOneWalk.h"
@@ -9,6 +12,7 @@
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "WH/PCG/RoomTraps/WHTrapDamageEffect.h"
@@ -79,6 +83,25 @@ AWHLichOrb::AWHLichOrb()
     static ConstructorHelpers::FObjectFinder<USkeletalMesh> UpperBody(
         TEXT("/Game/WH/Monster/VFX/Lich/SK_LichConductionUpperBody"));
     ConductionUpperBody = UpperBody.Object;
+    Wind = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("InwardWind"));
+    Wind->SetupAttachment(Collision);
+    Wind->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Wind->SetGenerateOverlapEvents(false);
+    Wind->SetCanEverAffectNavigation(false);
+    Wind->SetCastShadow(false);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> WindMaterial(TEXT("/Game/WH/Monster/VFX/Lich/M_LichOrbWind"));
+    Wind->SetMaterial(0, WindMaterial.Object);
+    Horizon = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Horizon"));
+    Horizon->SetupAttachment(Visual);
+    Horizon->SetStaticMesh(Sphere.Object);
+    Horizon->SetRelativeScale3D(FVector(1.035f));
+    Horizon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Horizon->SetGenerateOverlapEvents(false);
+    Horizon->SetCanEverAffectNavigation(false);
+    Horizon->SetCastShadow(false);
+    Horizon->SetVisibility(false);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> HorizonMaterial(TEXT("/Game/WH/Monster/VFX/Lich/M_LichOrbHorizon"));
+    Horizon->SetMaterial(0,HorizonMaterial.Object);
     Flight=CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("Flight"));
     Flight->ProjectileGravityScale=0;
     Flight->bAutoActivate=false;
@@ -120,6 +143,7 @@ void AWHLichOrb::Tick(float Dt)
             SetActorRotation(NewHeading.Rotation());
         }
     }
+    if (bInFlight && !ImpactConsumed && AttractionRadius > 0.f && AttractionSpeed > 0.f) PullNearbyPlayers(Dt);
     if(GetNetMode()!=NM_DedicatedServer && (bInFlight || GetAttachParentActor()))DrawOrbSurface(Dt);
 }
 void AWHLichOrb::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -127,7 +151,31 @@ void AWHLichOrb::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AWHLichOrb,bInFlight);
     DOREPLIFETIME(AWHLichOrb,ReleaseScale);
+    DOREPLIFETIME(AWHLichOrb,AttractionRadius);
+    DOREPLIFETIME(AWHLichOrb,AttractionSpeed);
 }
+void AWHLichOrb::PullNearbyPlayers(float Dt)
+{
+    static const FGameplayTag Dodge = FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"),false);
+    static const FGameplayTag Dead = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"),false);
+    for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        const auto* PC = It->Get();
+        auto* Player = PC ? PC->GetCharacter() : nullptr;
+        if (!Player || (!HasAuthority() && !Player->IsLocallyControlled())) continue;
+        const FVector Toward = GetActorLocation() - Player->GetActorLocation();
+        const double Distance = Toward.Size();
+        if (Distance >= AttractionRadius || Player->GetCharacterMovement()->MovementMode == MOVE_None) continue;
+        auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
+        if (!ASC || ASC->HasMatchingGameplayTag(Dodge) || ASC->HasMatchingGameplayTag(Dead)
+            || FWHCombatStatics::IsInvulnerable(ASC)) continue;
+        const double CoreRadius = Collision->GetScaledSphereRadius();
+        const double Falloff = FMath::Clamp((AttractionRadius - Distance) / FMath::Max(1., AttractionRadius - CoreRadius), 0., 1.);
+        const FVector Offset(Toward.X,Toward.Y,0.);
+        Player->AddActorWorldOffset(Offset.GetClampedToMaxSize(AttractionSpeed * Falloff * Dt), true);
+    }
+}
+
 void AWHLichOrb::DrawOrbSurface(float Dt)
 {
     SparkTime+=Dt;
@@ -160,6 +208,7 @@ void AWHLichOrb::DrawOrbSurface(float Dt)
             ChargeSparks->UpdateInstanceTransform(I,Tail,false,false,true);
         }
     }
+    if (AttractionRadius > 0.f && GetNetMode() != NM_DedicatedServer) DrawWind();
     for(int I=0;I<AccentCount;++I){
         const float Time=SparkTime*(2.f+.31f*I)+I*.37f;
         const float Phase=FMath::Frac(Time);
@@ -174,8 +223,68 @@ void AWHLichOrb::DrawOrbSurface(float Dt)
         ChargeSparks->UpdateInstanceTransform(TailCount+I,Accent,false,I==AccentCount-1,true);
     }
 }
-void AWHLichOrb::SetGuidance(APawn* Target, float Scale, float TurnRate, float BreakAngle)
+void AWHLichOrb::DrawWind()
 {
+    Horizon->SetVisibility(true);
+    constexpr int32 Strands = 12, Segments = 22, Rows = 3;
+    constexpr float GoldenAngle = 2.399963f;
+    const float OuterRadius = FMath::Max(ReleaseRadius, AttractionRadius / FMath::Max(1.f, ReleaseScale));
+    const bool First = Wind->GetNumSections() == 0;
+    TArray<int32> Triangles;
+    WindVertices.SetNumUninitialized(Strands*(Segments+1)*Rows);
+    WindColors.SetNumUninitialized(WindVertices.Num());
+    for (int32 I=0; I<Strands; ++I)
+    {
+        // Distribute the spiral axes over a sphere so opposite views reveal different streams.
+        const float Z = 1.f - 2.f*(I+.5f)/Strands;
+        const float XY = FMath::Sqrt(1.f-Z*Z);
+        const FVector Axis(XY*FMath::Cos(I*GoldenAngle),XY*FMath::Sin(I*GoldenAngle),Z);
+        FVector U,V;
+        Axis.FindBestAxisVectors(U,V);
+        const float Age = FMath::Frac(SparkTime*(.57f+.045f*(I%5)) + I*.618034f);
+        const float Span = .40f+.045f*(I%3);
+        for (int32 J=0; J<=Segments; ++J)
+        {
+            const float S = float(J)/Segments;
+            const float Raw = Age*(1.f+Span) - (1.f-S)*Span;
+            const float P = FMath::Clamp(Raw,0.f,1.f);
+            const float Bend = FMath::SmoothStep(.77f,.97f,P);
+            const float Angle = I*1.37f + 1.65f*P + 5.f*P*P + .85f*Bend;
+            const FVector Around = U*FMath::Cos(Angle) + V*FMath::Sin(Angle);
+            const float Latitude = .55f + .45f*FMath::Sin(PI*P+.53f*I);
+            const FVector Radial = (Axis*Latitude+Around).GetSafeNormal();
+            // Bend along the shell before the last part of the ribbon slips under it.
+            const float Radius = FMath::Lerp(OuterRadius,ReleaseRadius*1.015f,FMath::Min(1.f,P/.79f))
+                - ReleaseRadius*.09f*FMath::SmoothStep(.93f,1.f,P);
+            const FVector Center = Radial*Radius;
+            const float Taper = FMath::Sin(PI*S);
+            const float Inner = FMath::SmoothStep(.42f,.90f,P);
+            const FLinearColor Violet = FMath::Lerp(FLinearColor(.84f,.46f,1.10f), FLinearColor(.40f,.075f,.92f), FMath::SmoothStep(0.f,.58f,P));
+            const float Contact = FMath::SmoothStep(.77f,.84f,P)*(1.f-FMath::SmoothStep(.89f,.96f,P));
+            const FLinearColor Tint = FMath::Lerp(FMath::Lerp(Violet,FLinearColor(.15f,.008f,.41f),Inner),
+                FLinearColor(.95f,.29f,1.f),Contact);
+            const float Envelope = FMath::SmoothStep(0.f,.13f,P)*(1.f-FMath::SmoothStep(.88f,1.f,P));
+            const FVector WidthAxis = (Axis - Radial*(Axis|Radial)).GetSafeNormal();
+            const int32 K = (I*(Segments+1)+J)*Rows;
+            for (int32 Row=0; Row<Rows; ++Row)
+            {
+                WindVertices[K+Row] = Center + WidthAxis*((Row-1)*FMath::Lerp(3.8f,1.1f,P)*Taper);
+                WindColors[K+Row] = Tint.CopyWithNewOpacity(Row==1 ? (.69f+.23f*Inner)*Envelope*Taper : 0.f);
+                if (First && J<Segments && Row<Rows-1)
+                {
+                    const int32 A = K+Row;
+                    Triangles.Append({A,A+Rows,A+1,A+1,A+Rows,A+Rows+1});
+                }
+            }
+        }
+    }
+    if (First) Wind->CreateMeshSection_LinearColor(0,WindVertices,Triangles,{},{},WindColors,{},false);
+    else Wind->UpdateMeshSection_LinearColor(0,WindVertices,{},{},WindColors,{});
+}
+void AWHLichOrb::SetGuidance(APawn* Target, float Scale, float TurnRate, float BreakAngle, float Radius, float PullSpeed)
+{
+    AttractionRadius = Radius;
+    AttractionSpeed = PullSpeed;
     GuidedTarget = Target;
     ReleaseScale = Scale;
     TurnDegreesPerSecond = TurnRate;
@@ -230,6 +339,8 @@ void AWHLichOrb::ShowImpact_Implementation(ACharacter* Victim,FVector_NetQuantiz
     SurfaceArcs->SetVisibility(false);
     Visual->SetVisibility(false);
     ChargeSparks->SetVisibility(false);
+    Horizon->SetVisibility(false);
+    Wind->SetVisibility(false);
     BurstAge=0.f;
     if(!Victim || !ConductionMaterial || GetNetMode()==NM_DedicatedServer)return;
     ImpactMesh=Victim->GetMesh();
@@ -303,7 +414,7 @@ void UWHLichOrbCast::BeginPlay()
 }
 bool UWHLichOrbCast::CastAt(APawn* Target)
 {
-    if(!GetOwner()->HasAuthority() || Casting || bHeavyStaggerActive || !IsValid(Target) || !Body || !CastAnimation || !IdleAnimation || GetWorld()->GetTimeSeconds()<NextSearch)return false;
+    if(!CanChooseSpell() || !IsValid(Target) || !CastAnimation || !IdleAnimation) return false;
     if (const auto* Monster = Cast<AWHMonsterCharacterBase>(GetOwner()); Monster && Monster->IsDead()) return false;
     FActorSpawnParameters Params;
     Params.Owner=GetOwner();
@@ -314,7 +425,7 @@ bool UWHLichOrbCast::CastAt(APawn* Target)
     const auto* Combat = GetOwner()->FindComponentByClass<UWHLichCombatAI>();
     if (Combat && Combat->UsesEmpoweredOrb())
     {
-        Orb->SetGuidance(Target, EmpoweredScale, GuidanceTurnRate, GuidanceBreakAngle);
+        Orb->SetGuidance(Target, EmpoweredScale, GuidanceTurnRate, GuidanceBreakAngle, OrbPullRadius, OrbPullSpeed);
         CastProjectileSpeed *= EmpoweredSpeedScale;
     }
     Orb->DamageOnImpact=FMath::Max(0.f,HitDamage);
@@ -327,9 +438,13 @@ bool UWHLichOrbCast::CastAt(APawn* Target)
     PlayCast(CastAnimation, 1.f);
     return true;
 }
+bool UWHLichOrbCast::CastBlackRain(APawn* Target)
+{
+    return TryCastRain(Target,GetWorld()->GetTimeSeconds());
+}
 bool UWHLichOrbCast::TryCastRain(APawn* Target, float Now)
 {
-    if (!CanChooseSpell() || !CanUseRain() || !Rain->CanTargetForCast(Cast<AWHMonsterCharacterBase>(GetOwner()), Target)) return false;
+    if (!GetOwner()->HasAuthority() || !CanChooseSpell() || !CanUseRain() || !Rain->CanTargetForCast(Cast<AWHMonsterCharacterBase>(GetOwner()), Target)) return false;
     Aim = Target;
     Casting = true;
     bRainCast = true;
@@ -342,8 +457,8 @@ bool UWHLichOrbCast::TryCastRain(APawn* Target, float Now)
 void UWHLichOrbCast::PlayCast_Implementation(UAnimSequence* Sequence, float Rate)
 {
     if (!Body || !Sequence) return;
-    LocomotionBeforeCast = Body->GetAnimationMode() == EAnimationMode::AnimationBlueprint
-        ? Body->GetAnimClass() : nullptr;
+    if (Body->GetAnimationMode() == EAnimationMode::AnimationBlueprint) LocomotionBeforeCast = Body->GetAnimClass();
+    // Keep the original locomotion class through the second animation of a chained cast.
     Body->PlayAnimation(Sequence, false);
     Body->SetPlayRate(Rate);
 }
@@ -405,7 +520,7 @@ void UWHLichOrbCast::TickComponent(float Dt,ELevelTick Tick,FActorComponentTickF
         SetComponentTickEnabled(false);
         return;
     }
-    if (bHeavyStaggerActive) return;
+    if (IsValid(Finale) || bHeavyStaggerActive) return;
     if (!Casting) return;
     auto* Instance=Body->GetSingleNodeInstance();
     UAnimSequence* Sequence = bRainCast ? RainAnimation.Get() : CastAnimation.Get();
@@ -416,6 +531,16 @@ void UWHLichOrbCast::TickComponent(float Dt,ELevelTick Tick,FActorComponentTickF
         if (bRainCast && !bRainReleased && T >= FMath::Clamp(Rain->ReleaseTime, 0.f, FMath::Max(0.f, Sequence->GetPlayLength()-.05f)))
         {
             bRainReleased = true;
+            auto* AI=GetOwner()->FindComponentByClass<UWHLichCombatAI>();
+            FVector Floor;
+            if (AI && AI->UsesEmpoweredOrb() && AI->GetArenaGroundCenter(Floor))
+            {
+                FActorSpawnParameters Params;
+                Params.Owner=GetOwner();
+                Finale=GetWorld()->SpawnActor<AWHLichRainFinale>(Floor,FRotator::ZeroRotator,Params);
+                if (Finale && Finale->Start(this,Aim.Get())) return;
+                if (Finale) Finale->Destroy();
+            }
             Rain->SpawnAtTarget(Cast<AWHMonsterCharacterBase>(GetOwner()), Aim.Get(), RainHandPullSpeed);
         }
         if(auto* Orb=Held.Get()){
@@ -429,9 +554,24 @@ void UWHLichOrbCast::TickComponent(float Dt,ELevelTick Tick,FActorComponentTickF
     Held.Reset();Casting=false;NextSearch=Now+Cooldown;
     if(PlayingCast)FinishCast();
 }
+void UWHLichOrbCast::CancelForPhaseChange()
+{
+    if (IsValid(Finale)) Finale->Destroy(); // Releases its hands, curse and beam.
+    if (Rain && Rain->ActiveRain.IsValid()) Rain->ActiveRain->Destroy();
+    // Released orbs are independent of the cast pose and can outlive Held.
+    for (TActorIterator<AWHLichOrb> It(GetWorld()); It; ++It)
+        if (It->GetOwner()==GetOwner()) It->Destroy();
+    Held.Reset();
+    Aim.Reset();
+    if (Casting && !bHeavyStaggerActive) FinishCast();
+    Casting=false;
+    bRainCast=false;
+    bRainReleased=false;
+}
 bool UWHLichOrbCast::CanChooseSpell() const
 {
-    return GetOwner()->HasAuthority() && Body && !Casting && !bHeavyStaggerActive && GetWorld()->GetTimeSeconds() >= NextSearch;
+    const auto* Combat=GetOwner()->FindComponentByClass<UWHLichCombatAI>();
+    return GetOwner()->HasAuthority() && Body && CanBeginPhaseBlink() && (!Combat || !Combat->IsChangingPhase()) && GetWorld()->GetTimeSeconds() >= NextSearch;
 }
 bool UWHLichOrbCast::CanUseRain() const
 {

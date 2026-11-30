@@ -66,6 +66,9 @@ public:
     float ThirdPhaseHealInterval = .5f;
     UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 라이프 베슬", meta=(DisplayName="베슬 파괴 시 체력 손실 (%)", ClampMin="0", ClampMax="100", ToolTip="각 베슬이 깨질 때 최대 체력 기준으로 한 번 차감합니다. 이전 회복량은 유지됩니다."))
     float ThirdPhaseBreakPercent = 10.f;
+    bool IsChangingPhase() const { return bPhaseChangePending || BlinkAt >= 0. || bVesselRitual; }
+    bool FindEscapeDestination(const APawn& Threat, float Distance, FVector& Destination) const;
+    void PlayCombatBlinkVeil(bool bArrival) { ShowBlinkVeil(GetOwner()->GetActorLocation(), bArrival); }
     bool UsesEmpoweredOrb() const { return CombatPhase != ECombatPhase::One; }
     bool Plan();
     void Execute();
@@ -94,6 +97,7 @@ private:
     float DescentProgress = -1.f;
     float HealElapsed = 0.f;
     bool bVesselRitual = false;
+    bool bPhaseChangePending = false;
     TArray<TWeakObjectPtr<class AWHLichLifeVessel>> LifeVessels;
     enum class EAction : uint8 { Approach, Rain, Orb, Extra };
     struct FStep { EAction Action; UWHLichPlannedSkill* Skill=nullptr; };

@@ -1,6 +1,7 @@
 #include "WHLichFingerFlick.h"
 #include "WH/Monster/Boss/Lich/Movement/WHLichFacing.h"
 #include "WHLichOrb.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "WH/Monster/Boss/Shared/WHChampionPushComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Combat/WHCombatStatics.h"
@@ -34,21 +35,26 @@ UWHLichFingerFlick::UWHLichFingerFlick()
 void UWHLichFingerFlick::BeginPlay()
 {
     Super::BeginPlay();
+    Combat=GetOwner()->FindComponentByClass<UWHLichCombatAI>();
     Spells=GetOwner()->FindComponentByClass<UWHLichOrbCast>();
 }
 bool UWHLichFingerFlick::InReach(APawn* Target) const
 {
     if (!IsValid(Target) || !Target->IsPlayerControlled()) return false;
     const FVector Delta=Target->GetActorLocation()-GetOwner()->GetActorLocation();
-    if (Delta.SizeSquared()>FMath::Square(Range)) return false;
+    const bool bHovering = Combat && Combat->UsesEmpoweredOrb();
+    if (bHovering && FMath::Abs(Delta.Z) > Combat->PostVesselHoverHeight + Range) return false;
+    if ((bHovering ? Delta.SizeSquared2D() : Delta.SizeSquared())>FMath::Square(Range)) return false;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(LichFingerFlick),false,GetOwner());
     Query.AddIgnoredActor(Target);
     return !GetWorld()->LineTraceTestByChannel(GetOwner()->GetActorLocation(),Target->GetActorLocation(),ECC_Visibility,Query);
 }
 bool UWHLichFingerFlick::CanPlanFor_Implementation(APawn* Target) const
 {
-    return Motion && Spells && Spells->CanChooseSpell() && StartTime<0.
-        && GetWorld()->GetTimeSeconds()>=ReadyAt && InReach(Target);
+    if (!Spells || !Spells->CanChooseSpell() || StartTime>=0. || GetWorld()->GetTimeSeconds()<ReadyAt || !InReach(Target)) return false;
+    if (!Combat || !Combat->UsesEmpoweredOrb()) return Motion != nullptr;
+    FVector Destination;
+    return Combat->FindEscapeDestination(*Target, EscapeDistance, Destination);
 }
 bool UWHLichFingerFlick::StartSkill_Implementation(APawn* Target)
 {
@@ -59,7 +65,9 @@ bool UWHLichFingerFlick::StartSkill_Implementation(APawn* Target)
     StartTime=GetWorld()->GetTimeSeconds();
     ReadyAt=StartTime+Cooldown;
     bReleased=false;
-    Spells->PlayCast(Motion,Motion->GetPlayLength()/FlickLength);
+    bEscaping = Combat && Combat->UsesEmpoweredOrb();
+    if (bEscaping) Combat->PlayCombatBlinkVeil(false);
+    else Spells->PlayCast(Motion,Motion->GetPlayLength()/FlickLength);
     SetComponentTickEnabled(true);
     return true;
 }
@@ -74,6 +82,23 @@ void UWHLichFingerFlick::TickComponent(float Dt,ELevelTick Tick,FActorComponentT
     auto* Boss=CastChecked<AWHMonsterCharacterBase>(GetOwner());
     if (Boss->IsDead() || Spells->bHeavyStaggerActive) {CancelSkill_Implementation();return;}
     const double Age=GetWorld()->GetTimeSeconds()-StartTime;
+    if (bEscaping)
+    {
+        if (!bReleased && Age >= .30)
+        {
+            bReleased = true;
+            FVector Destination;
+            if (Victim.IsValid() && Combat->FindEscapeDestination(*Victim.Get(), EscapeDistance, Destination)
+                && Boss->TeleportTo(Destination, Boss->GetActorRotation(), false, false))
+            {
+                Boss->GetCharacterMovement()->StopMovementImmediately();
+                Boss->ForceNetUpdate();
+            }
+            Combat->PlayCombatBlinkVeil(true);
+        }
+        if (Age >= .65) CancelSkill_Implementation();
+        return;
+    }
     if (!bReleased && Age>=FlickRelease)
     {
         bReleased=true;
@@ -104,7 +129,12 @@ void UWHLichFingerFlick::CancelSkill_Implementation()
     Victim.Reset();
     SetComponentTickEnabled(false);
     const auto* Boss=CastChecked<AWHMonsterCharacterBase>(GetOwner());
-    if (!Boss->IsDead() && !Spells->bHeavyStaggerActive) Spells->FinishCast();
+    if (bEscaping)
+    {
+        if (!bReleased) Combat->PlayCombatBlinkVeil(true);
+        bEscaping = false;
+    }
+    else if (!Boss->IsDead() && !Spells->bHeavyStaggerActive) Spells->FinishCast();
 }
 void UWHLichFingerFlick::PlaySnap_Implementation(FVector_NetQuantize10 Location,FVector_NetQuantize10 Aim,bool bHit)
 {

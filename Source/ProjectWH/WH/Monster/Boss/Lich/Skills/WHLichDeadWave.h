@@ -11,6 +11,7 @@ struct FWHDeadWaveCast
 {
     GENERATED_BODY()
     UPROPERTY() FVector_NetQuantize10 Ground=FVector::ZeroVector;
+    UPROPERTY() bool bTide=false;
     UPROPERTY() float Yaw=0;
     UPROPERTY() double Start=-1;
     UPROPERTY() TArray<float> StopDistances;
@@ -33,6 +34,12 @@ public:
     UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="안개 재질",ToolTip="전진하는 파도의 안개에 입힐 재질입니다.")) TObjectPtr<UMaterialInterface> Mist;
     UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="망령 얼굴 재질",ToolTip="파도에 나타나는 망령 얼굴에 입힐 재질입니다.")) TObjectPtr<UMaterialInterface> Face;
     UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="망자 손 메시",ToolTip="파도 속에서 솟아나는 손에 사용할 메시입니다.")) TObjectPtr<UStaticMesh> Hand;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 해일",meta=(DisplayName="차수별 높이 (1차·2차·3차)",Units="cm",ClampMin="10"))
+    FVector TideHeights=FVector(85,300,490);
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 해일",meta=(DisplayName="1차에서 2차 간격",Units="s",ClampMin=".25"))
+    float SecondDelay=1.35f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 해일",meta=(DisplayName="2차에서 3차 간격",Units="s",ClampMin=".25"))
+    float ThirdDelay=1.85f;
     bool CoversGroup(APawn* Target) const;
     virtual bool CanPlanFor_Implementation(APawn* Target) const override;
     virtual bool StartSkill_Implementation(APawn* Target) override;
@@ -51,13 +58,16 @@ private:
     UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Banks;
     UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Faces;
     UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Hands;
-    TSet<TWeakObjectPtr<ACharacter>> Passed;
+    UPROPERTY() TObjectPtr<UMaterialInterface> TideMaterial;
+    UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> TideSurface;
+    TSet<TWeakObjectPtr<ACharacter>> Passed[3];
+    void DrawTide(int32 Stage,float Age,float Radius);
     double ReadyAt=0;
-    float LastRadius=0;
+    float LastRadius[3]={};
     bool bPlayingPose=false;
     double Clock() const;
     void UpdateVisuals(float Age,float Radius);
-    bool AdvanceLanes(float Radius);
-    void ApplyFront(float Radius);
+    bool AdvanceLanes(int32 Stage,float Radius);
+    void ApplyFront(int32 Stage,float Radius);
     void FinishPose();
 };

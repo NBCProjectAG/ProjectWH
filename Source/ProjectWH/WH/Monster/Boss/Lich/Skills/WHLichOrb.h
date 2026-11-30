@@ -18,7 +18,7 @@ public:
     AWHLichOrb();
     void Launch(const FVector& Velocity);
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-    void SetGuidance(APawn* Target, float Scale, float TurnRate, float BreakAngle);
+    void SetGuidance(APawn* Target, float Scale, float TurnRate, float BreakAngle, float Radius, float PullSpeed);
     float DamageOnImpact=0.f;
     void UpdateCharge(USkeletalMeshComponent& HandMesh, const FVector& AimPoint, float Progress);
     virtual void Tick(float DeltaSeconds) override;
@@ -34,6 +34,14 @@ private:
     TWeakObjectPtr<APawn> GuidedTarget;
     float TurnDegreesPerSecond = 0.f;
     float BreakAngleDegrees = 0.f;
+    UPROPERTY(Replicated) float AttractionRadius = 0.f;
+    UPROPERTY(Replicated) float AttractionSpeed = 0.f;
+    void PullNearbyPlayers(float Dt);
+    UPROPERTY() TObjectPtr<class UProceduralMeshComponent> Wind;
+    TArray<FVector> WindVertices;
+    TArray<FLinearColor> WindColors;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Horizon;
+    void DrawWind();
     void DrawOrbSurface(float DeltaSeconds);
     UPROPERTY() TObjectPtr<USkeletalMesh> ConductionUpperBody;
     UPROPERTY() TObjectPtr<UMaterialInterface> ConductionMaterial;
@@ -55,11 +63,20 @@ class PROJECTWH_API UWHLichOrbCast : public UActorComponent
     GENERATED_BODY()
 public:
     UWHLichOrbCast();
+    friend class AWHLichRainFinale;
     friend class UWHLichSpearRack;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="마무리 광선 1회 피해",ClampMin="0")) float FinaleDamage=55.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="검은 낙뢰 피해",ClampMin="0")) float StormDamage=32.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="마무리 광선 타격 간격",ClampMin="0.05",Units="s")) float FinaleHitInterval=.35f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="그로기 지속 시간",Units="s",ClampMin="0.2")) float FinaleGroggySeconds=4.f;
+    UPROPERTY(Transient) TObjectPtr<class AWHLichRainFinale> Finale;
+    UFUNCTION(BlueprintCallable,Category="리치|검은 비",meta=(DisplayName="검은 비 시전")) bool CastBlackRain(APawn* Target);
     friend class UWHLichDeadWave;
     friend class UWHLichRoyalSeal;
     friend class UWHLichScythe;
     friend class UWHLichFingerFlick;
+    void CancelForPhaseChange();
+    bool CanBeginPhaseBlink() const { return !bHeavyStaggerActive && !Casting; }
     bool CanChooseSpell() const;
     bool CanUseRain() const;
     bool TryCastRain(APawn* Target, float Now);
@@ -71,6 +88,8 @@ public:
     UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="리치|검은 구",meta=(ClampMin="0", DisplayName="적중 피해", ToolTip="검은 구가 대상에 적중했을 때 주는 기본 피해량입니다.")) float HitDamage=25.f;
     UPROPERTY(EditAnywhere,Category="리치|검은 구",meta=(ClampMin="1", DisplayName="시전 사거리", ToolTip="공격 대상을 탐색하는 최대 거리입니다. 단위는 cm입니다.")) float CastRange=900.f;
     UPROPERTY(EditAnywhere,Category="리치|검은 구",meta=(ClampMin=".1", DisplayName="다음 공격까지 대기시간", ToolTip="시전을 마친 뒤 다음 공격을 탐색할 때까지 기다리는 시간입니다. 단위는 초입니다.")) float Cooldown=5.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 구",meta=(ClampMin="0",Units="cm",DisplayName="인력 반경")) float OrbPullRadius=250.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 구",meta=(ClampMin="0",Units="cm/s",DisplayName="최대 수평 당김 속도")) float OrbPullSpeed=100.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 구",meta=(ClampMin="1",DisplayName="구체 크기 배율")) float EmpoweredScale=3.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 구",meta=(ClampMin="0.1",DisplayName="비행 속도 배율")) float EmpoweredSpeedScale=.75f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 구",meta=(ClampMin="0",DisplayName="초당 최대 회전각")) float GuidanceTurnRate=40.f;

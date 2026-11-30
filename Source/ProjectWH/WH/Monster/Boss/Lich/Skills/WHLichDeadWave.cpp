@@ -1,4 +1,5 @@
 #include "WHLichDeadWave.h"
+#include "ProceduralMeshComponent.h"
 #include "WHLichOrb.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Combat/WHCombatStatics.h"
@@ -47,6 +48,8 @@ UWHLichDeadWave::UWHLichDeadWave()
     Cost=1.2f;
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Orb(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Card(TEXT("/Engine/BasicShapes/Plane.Plane"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Sea(TEXT("/Game/WH/Monster/VFX/Lich/DeadWave/M_LichUndertow"));
+    TideMaterial=Sea.Object;
     Sphere=Orb.Object;
     Plane=Card.Object;
 }
@@ -90,10 +93,19 @@ bool UWHLichDeadWave::StartSkill_Implementation(APawn* Target)
     CastState.Ground=Origin-FVector::UpVector*Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     CastState.Yaw=(Target->GetActorLocation()-Origin).Rotation().Yaw;
     CastState.Start=Clock();
-    CastState.StopDistances.Init(-1.f,WaveLanes);
+    const auto* Combat=Boss->FindComponentByClass<UWHLichCombatAI>();
+    CastState.bTide=Combat && Combat->UsesEmpoweredOrb();
+    if (CastState.bTide)
+    {
+        FHitResult Floor;
+        if (FindBarrier(GetWorld(),Origin,Origin-FVector::UpVector*2400,
+            FCollisionQueryParams(SCENE_QUERY_STAT(LichTideFloor),false,Boss),Floor))
+            CastState.Ground=Floor.ImpactPoint;
+    }
+    CastState.StopDistances.Init(-1.f,WaveLanes*(CastState.bTide?3:1));
     ReadyAt=CastState.Start+Cooldown;
-    Passed.Reset();
-    LastRadius=0;
+    for (auto& HitList:Passed) HitList.Reset();
+    for (float& Prev:LastRadius) Prev=0;
     bPlayingPose=true;
     Spells->PlayCast(StrikeAnimation,StrikeAnimation->GetPlayLength()*(2.f/3.f)/Warning);
     OnRep_Cast();
@@ -112,7 +124,7 @@ void UWHLichDeadWave::CancelSkill_Implementation()
     if (!GetOwner()->HasAuthority() || CastState.Start<0) return;
     FinishPose();
     CastState.Start=-1;
-    Passed.Reset();
+    for (auto& HitList:Passed) HitList.Reset();
     OnRep_Cast();
     GetOwner()->ForceNetUpdate();
 }
@@ -120,7 +132,8 @@ void UWHLichDeadWave::OnRep_Cast()
 {
     const bool Running=CastState.Start>=0;
     SetComponentTickEnabled(Running);
-    if (!Running)
+    if (TideSurface) TideSurface->SetVisibility(Running && CastState.bTide);
+    if (!Running || CastState.bTide)
         for (auto* Part : {Banks.Get(),Faces.Get(),Hands.Get()})
             if (Part) Part->SetVisibility(false);
 }
@@ -128,6 +141,7 @@ void UWHLichDeadWave::EndPlay(const EEndPlayReason::Type Reason)
 {
     for (auto* Part : {Banks.Get(),Faces.Get(),Hands.Get()})
         if (Part) Part->DestroyComponent();
+    if (TideSurface) TideSurface->DestroyComponent();
     Super::EndPlay(Reason);
 }
 void UWHLichDeadWave::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -139,7 +153,7 @@ bool UWHLichDeadWave::IsSkillRunning_Implementation() const
 {
     return CastState.Start>=0 && Clock()-CastState.Start<Warning*1.5f;
 }
-bool UWHLichDeadWave::AdvanceLanes(float Radius)
+bool UWHLichDeadWave::AdvanceLanes(int32 Stage,float Radius)
 {
     FCollisionQueryParams Query(SCENE_QUERY_STAT(DeadWaveBarrier),false,GetOwner());
     const FVector Origin=CastState.Ground;
@@ -147,18 +161,18 @@ bool UWHLichDeadWave::AdvanceLanes(float Radius)
     bool Changed=false;
     for (int32 I=0;I<WaveLanes;++I)
     {
-        float& Stop=CastState.StopDistances[I];
+        float& Stop=CastState.StopDistances[Stage*WaveLanes+I];
         if (Stop<0.f)
         {
             const float Yaw=CastState.Yaw+(float(I)/(WaveLanes-1)-.5f)*Spread;
             const FVector Out=FRotator(0,Yaw,0).Vector();
             const FVector Probe=Origin+FVector::UpVector*FMath::Min(Height*.45f,40.f);
             const float Lead=Width*.5f;
-            const float Start=LastRadius>0 ? LastRadius+Lead : 0.f;
+            const float Start=LastRadius[Stage]>0 ? LastRadius[Stage]+Lead : 0.f;
             FHitResult Hit;
             if (FindBarrier(GetWorld(),Probe+Out*Start,Probe+Out*(Radius+Lead),Query,Hit))
                 Stop=FMath::Max(0.f,Start+Hit.Distance-Lead);
-            else if (FMath::FloorToInt(Radius/100.f)!=FMath::FloorToInt(LastRadius/100.f))
+            else if (FMath::FloorToInt(Radius/100.f)!=FMath::FloorToInt(LastRadius[Stage]/100.f))
             {
                 // The ground-bound wave dissipates at the edge of a playable floor.
                 const FVector Foot=Origin+Out*Radius;
@@ -172,30 +186,30 @@ bool UWHLichDeadWave::AdvanceLanes(float Radius)
     if (Changed) GetOwner()->ForceNetUpdate();
     return Finished;
 }
-void UWHLichDeadWave::ApplyFront(float Radius)
+void UWHLichDeadWave::ApplyFront(int32 Stage,float Radius)
 {
     const FVector Aim=FRotator(0,CastState.Yaw,0).Vector();
     for (auto It=GetWorld()->GetPlayerControllerIterator();It;++It)
     {
         auto* Player=It->Get()?Cast<ACharacter>(It->Get()->GetPawn()):nullptr;
-        if (!Player || Passed.Contains(Player)) continue;
+        if (!Player || Passed[Stage].Contains(Player)) continue;
         const auto* Capsule=Player->GetCapsuleComponent();
         const FVector Delta=Capsule->GetComponentLocation()-CastState.Ground;
         const float R=Delta.Size2D();
         const float Margin=Capsule->GetScaledCapsuleRadius();
         const float Half=Capsule->GetScaledCapsuleHalfHeight();
-        if (R+Margin<LastRadius-Width*.5f || R-Margin>Radius+Width*.5f
-            || Delta.Z-Half>Height || Delta.Z+Half<0) continue;
+        if (R+Margin<LastRadius[Stage]-Width*.5f || R-Margin>Radius+Width*.5f
+            || Delta.Z-Half>(CastState.bTide?TideHeights[Stage]:Height) || Delta.Z+Half<0) continue;
         const FVector Radial=Delta.GetSafeNormal2D();
         const float Angle=FMath::DegreesToRadians(Spread*.5f)+FMath::Asin(FMath::Min(1.f,Margin/FMath::Max(R,1.f)));
         if (R>Margin && FVector::DotProduct(Aim,Radial)<FMath::Cos(Angle)) continue;
         const float OffsetYaw=FMath::FindDeltaAngleDegrees(CastState.Yaw,Radial.Rotation().Yaw);
         const int32 Lane=FMath::Clamp(FMath::RoundToInt((OffsetYaw/Spread+.5f)*(WaveLanes-1)),0,WaveLanes-1);
-        const float Stop=CastState.StopDistances[Lane];
-        if (Stop>=0.f && (LastRadius>Stop+Width*.5f || R-Margin>Stop+Width*.5f)) continue;
+        const float Stop=CastState.StopDistances[Stage*WaveLanes+Lane];
+        if (Stop>=0.f && (LastRadius[Stage]>Stop+Width*.5f || R-Margin>Stop+Width*.5f)) continue;
         auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
         if (!ASC) continue;
-        Passed.Add(Player);
+        Passed[Stage].Add(Player);
         if (FWHCombatStatics::IsInvulnerable(ASC) || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging")))
             || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) continue;
         FCollisionQueryParams Query(SCENE_QUERY_STAT(DeadWaveWall),false,GetOwner());
@@ -218,18 +232,34 @@ void UWHLichDeadWave::TickComponent(float Dt,ELevelTick Tick,FActorComponentTick
     Super::TickComponent(Dt,Tick,Fn);
     if (CastState.Start<0) return;
     const float Age=FMath::Max(0.f,float(Clock()-CastState.Start));
-    const float Radius=FMath::Max((Age-Warning)*Speed,0.f);
-    if (GetOwner()->HasAuthority())
+    const bool Server=GetOwner()->HasAuthority();
+    if (Server)
     {
         const auto* Boss=Cast<AWHMonsterCharacterBase>(GetOwner());
         if (!Boss || Boss->IsDead() || (Age<Warning && Spells->bHeavyStaggerActive)) {CancelSkill_Implementation();return;}
-        const bool Finished=Age>=Warning && AdvanceLanes(Radius);
-        if (Age>=Warning) ApplyFront(Radius);
-        LastRadius=Radius;
         if (Age>=Warning*1.5f) FinishPose();
-        if (Finished && !bPlayingPose) {CancelSkill_Implementation();return;}
     }
-    if (GetNetMode()!=NM_DedicatedServer) UpdateVisuals(Age,Radius);
+    const int32 Count=CastState.bTide?3:1;
+    const float Delays[]={0.f,SecondDelay,SecondDelay+ThirdDelay};
+    bool AllDone=true;
+    for (int32 Stage=0;Stage<Count;++Stage)
+    {
+        const float TravelAge=Age-Warning-Delays[Stage];
+        const float Radius=FMath::Max(0.f,TravelAge*Speed);
+        if (Server && TravelAge>=0)
+        {
+            AllDone=AdvanceLanes(Stage,Radius) && AllDone;
+            ApplyFront(Stage,Radius);
+            LastRadius[Stage]=Radius;
+        }
+        else AllDone=false;
+        if (GetNetMode()!=NM_DedicatedServer)
+        {
+            if (CastState.bTide) DrawTide(Stage,TravelAge,Radius);
+            else UpdateVisuals(Age,Radius);
+        }
+    }
+    if (Server && AllDone && !bPlayingPose) CancelSkill_Implementation();
 }
 void UWHLichDeadWave::UpdateVisuals(float Age,float Radius)
 {

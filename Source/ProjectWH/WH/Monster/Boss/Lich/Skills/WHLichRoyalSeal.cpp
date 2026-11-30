@@ -238,6 +238,8 @@ void UWHLichRoyalSeal::UpdateEruption(float Age)
                 // The stock emitters are authored for a demo loop. Allow a single burst and let its smoke finish.
                 FX->SetCustomPrimitiveDataFloat(0, Radii.X);
                 FX->SetCustomPrimitiveDataFloat(1, GetWorld()->GetTimeSeconds() - T);
+                // Anchor particle expansion to the same ground point as the damage and decal.
+                FX->SetCustomPrimitiveDataVector3(2, Origin);
                 const double Extent = FMath::Max(1800., Radii.X + 200.);
                 FX->SetSystemFixedBounds(FBox(FVector(-Extent,-Extent,-350),FVector(Extent,Extent,3200)));
                 // Only the smoke and fireball layers belong to the central plume.

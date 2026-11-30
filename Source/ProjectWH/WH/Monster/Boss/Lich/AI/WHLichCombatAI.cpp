@@ -1,4 +1,5 @@
 #include "WHLichCombatAI.h"
+#include "WH/Monster/Boss/Lich/Skills/WHLichSpear.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
@@ -122,12 +123,20 @@ void UWHLichCombatAI::TickComponent(float DeltaTime, ELevelTick TickType, FActor
     if (!Boss || Boss->IsDead() || !Target.IsValid() || !Spells || !Spells->CanChooseSpell()
         || (ActiveSkill && ActiveSkill->IsSkillRunning())) return;
 
-    const FVector Direction = (Target->GetActorLocation() - Boss->GetActorLocation()).GetSafeNormal2D();
+    const FVector Offset = Target->GetActorLocation() - Boss->GetActorLocation();
+    const FVector Direction = Offset.GetSafeNormal2D();
     if (Direction.IsNearlyZero()) return;
     FRotator Rotation = Boss->GetActorRotation();
     const float Error = FMath::FindDeltaAngleDegrees(WHLichFacing::Forward(*Boss).Rotation().Yaw, Direction.Rotation().Yaw);
     const float MaxStep = FMath::Max(1.f, FacingTurnRate) * DeltaTime;
-    Rotation.Yaw += FMath::Clamp(Error * (1.f - FMath::Exp(-7.f * DeltaTime)), -MaxStep, MaxStep);
+    // Track lateral motion while retaining the eased turn for a stationary target.
+    const FVector RelativeVelocity = Target->GetVelocity() - Boss->GetVelocity();
+    const float TargetYawRate = FMath::RadiansToDegrees(
+        FVector::CrossProduct(Direction, RelativeVelocity).Z / FMath::Max(Offset.Size2D(), 1.0));
+    const float TrackingStep = TargetYawRate * DeltaTime;
+    const float EasedStep = Error * (1.f - FMath::Exp(-7.f * DeltaTime));
+    const float Step = FMath::Clamp(EasedStep + TrackingStep, FMath::Min(Error, 0.f), FMath::Max(Error, 0.f));
+    Rotation.Yaw += FMath::Clamp(Step, -MaxStep, MaxStep);
     GetOwner()->SetActorRotation(Rotation);
 }
 
@@ -152,7 +161,7 @@ void UWHLichCombatAI::StopCombat()
 
 bool UWHLichCombatAI::Plan()
 {
-    if (BlinkAt>=0. || bVesselRitual) return false;
+    if (IsChangingPhase()) return false;
     auto* Boss=Cast<AWHMonsterCharacterBase>(GetOwner());
     if (!Boss || Boss->IsDead() || !Spells || !Spells->CanChooseSpell())
     {
@@ -261,7 +270,7 @@ void UWHLichCombatAI::Execute()
         return;
     }
     if (Walk) Walk->RequestWalkVelocity(FVector::ZeroVector);
-    if (FMath::Abs(FMath::FindDeltaAngleDegrees(WHLichFacing::Forward(*GetOwner()).Rotation().Yaw,Direction.Rotation().Yaw))>4.f) return;
+    if (FMath::Abs(FMath::FindDeltaAngleDegrees(WHLichFacing::Forward(*GetOwner()).Rotation().Yaw,Direction.Rotation().Yaw))>12.f) return;
     if (NextStep.Action==EAction::Rain) {if (Spells->TryCastRain(Pawn,Now)) bLastWasOrb=false;}
     else if (NextStep.Action==EAction::Orb) {if (Spells->CastAt(Pawn)) bLastWasOrb=true;}
     else if (NextStep.Skill && NextStep.Skill->StartSkill(Pawn)) ActiveSkill=NextStep.Skill;
@@ -300,6 +309,40 @@ void UWHLichCombatAI::ShowBlinkVeil_Implementation(FVector_NetQuantize10 Locatio
     }
     if (auto* Veil=GetWorld()->SpawnActor<AWHLichBlinkVeil>(Location,FRotator::ZeroRotator))
         Veil->Start(bArrival);
+}
+
+bool UWHLichCombatAI::FindEscapeDestination(const APawn& Threat, float Distance, FVector& Destination) const
+{
+    const auto* Boss = Cast<ACharacter>(GetOwner());
+    if (!Boss || !CombatArena || !CombatArena->Bounds || Distance <= 0.f) return false;
+    const auto* Bounds = CombatArena->Bounds.Get();
+    const auto* Capsule = Boss->GetCapsuleComponent();
+    const FVector Origin = Boss->GetActorLocation();
+    FVector Away = (Origin - Threat.GetActorLocation()).GetSafeNormal2D();
+    if (Away.IsNearlyZero()) Away = -WHLichFacing::Forward(*Boss).GetSafeNormal2D();
+    const FVector Extent = Bounds->GetScaledBoxExtent();
+    const float Radius = Capsule->GetScaledCapsuleRadius();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(LichEscapeBlink), false, Boss);
+    Query.AddIgnoredActor(CombatArena);
+    for (const float Scale : {1.f, .6f})
+    {
+        for (const float Yaw : {0.f, 45.f, -45.f, 90.f, -90.f})
+        {
+            FVector Spot = Origin + Away.RotateAngleAxis(Yaw, FVector::UpVector) * Distance * Scale;
+            const FVector Local = Bounds->GetComponentQuat().UnrotateVector(Spot - Bounds->GetComponentLocation());
+            if (FMath::Abs(Local.X) + Radius > Extent.X || FMath::Abs(Local.Y) + Radius > Extent.Y) continue;
+            FHitResult Floor;
+            if (!GetWorld()->LineTraceSingleByChannel(Floor, Spot, Spot - FVector::UpVector *
+                (Capsule->GetScaledCapsuleHalfHeight() + PostVesselHoverHeight + 200.f), ECC_Visibility, Query)
+                || !Boss->GetCharacterMovement()->IsWalkable(Floor) || Cast<APawn>(Floor.GetActor())) continue;
+            Spot.Z = Floor.ImpactPoint.Z + Capsule->GetScaledCapsuleHalfHeight() + PostVesselHoverHeight;
+            if (GetWorld()->SweepTestByProfile(Origin, Spot, FQuat::Identity, Capsule->GetCollisionProfileName(),
+                Capsule->GetCollisionShape(), Query)) continue;
+            Destination = Spot;
+            return true;
+        }
+    }
+    return false;
 }
 
 void UWHLichCombatAI::SpawnLifeVessels(const FVector& Center)
@@ -354,7 +397,11 @@ void UWHLichCombatAI::OnVesselBroken(AWHBreakableProp* Vessel)
 {
     Vessel->OnBroken.RemoveDynamic(this, &ThisClass::OnVesselBroken);
     if (!LifeVessels.ContainsByPredicate([](const auto& V){ return V.IsValid() && !V->bBroken && V->CurrentHealth > 0.f; }))
+    {
         SetVesselShield(false);
+        for (const auto& Remaining : LifeVessels)
+            if (Remaining.IsValid()) Remaining->BeginPedestalSink();
+    }
     const float Loss = CombatPhase == ECombatPhase::Three ? ThirdPhaseBreakPercent : VesselBreakPercent;
     ChangeVesselHealthPercent(-FMath::Max(0.f, Loss));
 }
@@ -378,6 +425,7 @@ void UWHLichCombatAI::UpdateVesselRitual(float DeltaTime)
             FMath::SmoothStep(0.f, 1.f, DescentProgress));
         GetOwner()->SetActorLocation(Position, true);
         bVesselRitual = DescentProgress < 1.f;
+        bPhaseChangePending=false;
         HealElapsed = 0.f;
         return;
     }
@@ -404,7 +452,7 @@ void UWHLichCombatAI::UpdateVesselRitual(float DeltaTime)
 void UWHLichCombatAI::ClearLifeVessels()
 {
     for (const auto& Vessel : LifeVessels)
-        if (Vessel.IsValid()) Vessel->Destroy();
+        if (Vessel.IsValid() && !Vessel->IsPedestalSinking()) Vessel->Destroy();
     SetVesselShield(false);
     LifeVessels.Reset();
     bVesselRitual = false;
@@ -422,21 +470,39 @@ void UWHLichCombatAI::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 bool UWHLichCombatAI::UpdateBlink(double Now)
 {
-    if (!IsValid(CombatArena)) { BlinkAt=-1.; return false; }
+    if (!IsValid(CombatArena)) { BlinkAt=-1.; bPhaseChangePending=false; return false; }
     if (bVesselRitual || CombatPhase == ECombatPhase::Three || Now<NextBlinkCheck) return false;
     auto* Boss=Cast<AWHMonsterCharacterBase>(GetOwner());
-    if (!Boss || Boss->IsDead()) { BlinkAt=-1.; return false; }
+    if (!Boss || Boss->IsDead()) { BlinkAt=-1.; bPhaseChangePending=false; return false; }
     if (BlinkAt<0.)
     {
         NextBlinkCheck=Now+.15;
         const float Threshold = CombatPhase == ECombatPhase::One ? BlinkHealthFraction : ThirdPhaseHealthFraction;
-        if (Threshold<=0.f || !Spells || !Spells->CanChooseSpell() || (ActiveSkill && ActiveSkill->IsSkillRunning())) return false;
+        if (Threshold<=0.f || !Spells) {bPhaseChangePending=false; return false;}
         const auto* ASC=Boss->GetAbilitySystemComponent();
         if (!ASC) return false;
         const float MaxHP=ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
         const float HP=ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute());
         FVector Ground;
-        if (MaxHP<=0.f || HP<=0.f || HP>MaxHP*Threshold || !GetArenaGroundCenter(Ground)) return false;
+        if (MaxHP<=0.f || HP<=0.f || HP>MaxHP*Threshold || !GetArenaGroundCenter(Ground))
+        {
+            bPhaseChangePending=false;
+            return false;
+        }
+        if (!bPhaseChangePending)
+        {
+            bPhaseChangePending=true;
+            // A travelling wave can remain active after the planner releases its cast pose.
+            for (UWHLichPlannedSkill* Skill:Skills)
+            {
+                if (!IsValid(Skill)) continue;
+                if (auto* Rack=Cast<UWHLichSpearRack>(Skill)) Rack->CancelForPhaseChange();
+                else Skill->CancelSkill();
+            }
+            ActiveSkill=nullptr;
+            Spells->CancelForPhaseChange();
+        }
+        if (!Spells->CanBeginPhaseBlink()) return false;
         if (Walk) Walk->RequestWalkVelocity(FVector::ZeroVector);
         BlinkAt=Now+.30;
         ShowBlinkVeil(Boss->GetActorLocation(),false);
@@ -445,7 +511,7 @@ bool UWHLichCombatAI::UpdateBlink(double Now)
     BlinkAt=-1.;
     NextBlinkCheck=Now+1.;
     FVector Floor;
-    if (!GetArenaGroundCenter(Floor) || !Spells->CanChooseSpell()) return false;
+    if (!GetArenaGroundCenter(Floor) || !Spells->CanBeginPhaseBlink()) return false;
     const FVector Center=Floor+FVector::UpVector*(Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()+2.f);
     if (Boss->TeleportTo(Center,Boss->GetActorRotation(),false,false))
     {
@@ -453,6 +519,7 @@ bool UWHLichCombatAI::UpdateBlink(double Now)
         Boss->ForceNetUpdate();
         if (CombatPhase == ECombatPhase::Two) ClearLifeVessels();
         CombatPhase = CombatPhase == ECombatPhase::One ? ECombatPhase::Two : ECombatPhase::Three;
+        bPhaseChangePending=false;
         HealElapsed = 0.f;
         SpawnLifeVessels(Floor);
         if (!LifeVessels.IsEmpty())

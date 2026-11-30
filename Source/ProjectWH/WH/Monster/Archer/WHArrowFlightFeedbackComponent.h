@@ -11,7 +11,7 @@ class USoundAttenuation;
 class UProjectileMovementComponent;
 
 // 화살이 실제 생성됐을 때 발사음을 한 번 내고, 날아간 경로에 흰 잔상을 남긴다.
-// 직사 화살 BP에 붙이면 자식인 곡사 화살에도 적용된다. 피해와 이동 계산은 건드리지 않는다.
+// 직사 화살 BP에 붙이면 자식인 곡사 화살에도 적용된다. 적중 후에는 피해 판정을 끝내고 바닥에 떨어뜨린다.
 UCLASS(ClassGroup=(Monster), meta=(BlueprintSpawnableComponent))
 class PROJECTWH_API UWHArrowFlightFeedbackComponent : public UActorComponent
 {
@@ -43,6 +43,26 @@ private:
     // 정지 이벤트와 삭제가 겹쳐도 잔상 정리는 한 번만 한다.
     UFUNCTION() void OnArrowStopped(const FHitResult& Hit);
     void StopTrail();
+    void DropAfterImpact(float DeltaTime);
+    UFUNCTION() void OnRep_Dropping();
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    UPROPERTY(ReplicatedUsing=OnRep_Dropping) bool bDropping=false;
+    bool bStoppedOnHit=false;
+    bool bWasFlying=false;
+    FVector FlightVelocity=FVector::ZeroVector;
+    FVector ImpactNormal=FVector::ZeroVector;
+    FVector DropVelocity=FVector::ZeroVector;
+    FVector SpinAxis=FVector::RightVector;
+    FVector MeshCenterOffset=FVector::ZeroVector;
+    float SpinRate=0.f;
+    float HalfLength=25.f;
+    float ShaftRadius=2.f;
+    float SettleTime=0.f;
+    bool bSettling=false;
+    FQuat ContactRotation=FQuat::Identity;
+    FQuat RestRotation=FQuat::Identity;
+    FVector FloorPoint=FVector::ZeroVector;
+    FVector FloorNormal=FVector::UpVector;
     UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> Trail;
     UPROPERTY(Transient) TObjectPtr<UProjectileMovementComponent> Movement;
     float FlightAge=0.f;

@@ -1,4 +1,6 @@
 #include "WHLichLifeVessel.h"
+#include "GameFramework/GameStateBase.h"
+#include "Net/UnrealNetwork.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -41,7 +43,29 @@ void AWHLichLifeVessel::BeginPlay()
 {
     Super::BeginPlay();
     if (HasAuthority()) OnBroken.AddDynamic(this, &ThisClass::OnGlassBroken);
-    SetActorTickEnabled(GetNetMode() != NM_DedicatedServer && !bBroken);
+    SetActorTickEnabled(IsPedestalSinking() || (GetNetMode() != NM_DedicatedServer && !bBroken));
+}
+
+void AWHLichLifeVessel::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AWHLichLifeVessel, SinkStartTime);
+}
+
+void AWHLichLifeVessel::BeginPedestalSink()
+{
+    if (!HasAuthority() || IsPedestalSinking()) return;
+    SinkStartTime = GetWorld()->GetTimeSeconds();
+    OnRep_SinkStartTime();
+    ForceNetUpdate();
+}
+
+void AWHLichLifeVessel::OnRep_SinkStartTime()
+{
+    PedestalStart = PropMesh->GetComponentLocation();
+    SinkDistance = FMath::Max(0., PropMesh->Bounds.Origin.Z + PropMesh->Bounds.BoxExtent.Z - GetActorLocation().Z) + 5.;
+    PropMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    SetActorTickEnabled(true);
 }
 
 void AWHLichLifeVessel::OnGlassBroken(AWHBreakableProp* Prop)
@@ -84,6 +108,24 @@ void AWHLichLifeVessel::ShowGlassFracture_Implementation()
 void AWHLichLifeVessel::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
+    if (IsPedestalSinking())
+    {
+        if (PropMesh->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+            PropMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        const auto* State = GetWorld()->GetGameState();
+        const double Now = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+        const double Progress = FMath::Clamp((Now - SinkStartTime) / 1.2, 0., 1.);
+        PropMesh->SetWorldLocation(PedestalStart - FVector::UpVector * SinkDistance * FMath::SmoothStep(0., 1., Progress));
+        if (Progress >= 1.)
+        {
+            PropMesh->SetVisibility(false);
+            LifeCurrent->SetVisibility(false);
+            SetActorTickEnabled(false);
+            if (HasAuthority()) Destroy();
+            return;
+        }
+        if (GetNetMode() == NM_DedicatedServer) return;
+    }
     auto* Boss = Cast<AWHMonsterCharacterBase>(GetOwner());
     constexpr float ReleaseDuration = .75f;
     bCurrentReleased |= bBroken;
@@ -92,7 +134,7 @@ void AWHLichLifeVessel::Tick(float DeltaTime)
         (ReleaseElapsed >= ReleaseDuration || LifeCurrent->GetNumSections() == 0)))
     {
         LifeCurrent->SetVisibility(false);
-        if (bCurrentReleased || (Boss && Boss->IsDead())) SetActorTickEnabled(false);
+        if (!IsPedestalSinking() && (bCurrentReleased || (Boss && Boss->IsDead()))) SetActorTickEnabled(false);
         return;
     }
 
