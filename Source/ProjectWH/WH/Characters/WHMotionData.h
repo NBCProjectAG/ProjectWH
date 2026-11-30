@@ -6,6 +6,7 @@
 
 class UAnimMontage;
 class UMaterialInterface;
+class USoundBase;
 
 /**
  * 영웅 하나의 회피·대쉬 동작과 연출 값. UWHHeroData::MotionData가 가리킨다.
@@ -45,6 +46,26 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge")
 	TObjectPtr<UAnimMontage> DodgeRightRecoverMontage;
+
+	/** 락온 중 회피: 구르기 (앞·좌·우·왼뒤·오른뒤, 정뒤는 왼뒤·오른뒤 중 가까운 쪽). 급정지 없이 구르기만 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge|LockOn")
+	TObjectPtr<UAnimMontage> RollForwardMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge|LockOn")
+	TObjectPtr<UAnimMontage> RollLeftMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge|LockOn")
+	TObjectPtr<UAnimMontage> RollRightMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge|LockOn")
+	TObjectPtr<UAnimMontage> RollBackLeftMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge|LockOn")
+	TObjectPtr<UAnimMontage> RollBackRightMontage;
+
+	/** 구르기 시작 후 이 시간(초)부터 이동 입력이 있으면 끊고 이동으로 (바닥에서 굴러가는 도중엔 끊지 않는다) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge|LockOn", meta = (ClampMin = "0.0"))
+	float RollRunExitStartTime = 0.f;
 
 	/** 회피 몽타주 시작 후 이 시간(초)부터 이동 입력이 있으면 회피를 끊고 달리기로 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge", meta = (ClampMin = "0.0"))
@@ -90,6 +111,13 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "PerfectDodge", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float DodgeGhostOpacity = 0.f;
+
+	/** 잔상이 나오기 시작할 때 트는 소리. 마지막 잔상이 사라지는 순간 DodgeGhostSoundFadeOut(초) 동안 줄여 끝낸다 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "PerfectDodge")
+	TObjectPtr<USoundBase> DodgeGhostSound;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "PerfectDodge", meta = (ClampMin = "0.0"))
+	float DodgeGhostSoundFadeOut = 0.05f;
 
 	// ── 대쉬 (UWHAbility_Dash, AWHCharacter 카메라) ──
 

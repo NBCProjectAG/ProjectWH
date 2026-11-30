@@ -43,6 +43,7 @@
 #include "../AbilitySystem/Ability/WHAbility_HitReact.h"
 #include "../Combat/WHGhostTrail.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/AudioComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "../AbilitySystem/Ability/WHTargetActor_FieldGrid.h"
 #include "ProjectWH.h"
@@ -595,8 +596,9 @@ void AWHCharacter::ReactToHit(const FGameplayEffectContextHandle& Context, float
 void AWHCharacter::ExitCombatState()
 {
 	// 전투 중 질주를 이어 가면 풀지 않는다. 질주가 끝난 뒤부터 다시 센다
+	// 락온 중에도 풀지 않는다 (지팡이를 든 채 대상을 보며 이동)
 	const UWHCharacterMovementComponent* WHMove = Cast<UWHCharacterMovementComponent>(GetCharacterMovement());
-	if (WHMove && WHMove->IsSprinting())
+	if ((WHMove && WHMove->IsSprinting()) || (LockOnComponent && LockOnComponent->IsLockedOn()))
 	{
 		GetWorldTimerManager().SetTimer(CombatStateTimerHandle, this, &AWHCharacter::ExitCombatState, CombatStateDuration, false);
 		return;
@@ -2162,6 +2164,19 @@ void AWHCharacter::MulticastDamageDodged_Implementation(FName Element)
 		DodgeGhostEndTime = GetWorld()->GetTimeSeconds() + Motion->DodgeGhostDuration;
 		SpawnDodgeGhost();
 		GetWorldTimerManager().SetTimer(DodgeGhostTimerHandle, this, &AWHCharacter::SpawnDodgeGhost, Motion->DodgeGhostInterval, true);
+
+		// 슬로우는 방 전체 화면에 걸리니 소리도 모든 클라이언트에서 2D로 튼다
+		if (Motion->DodgeGhostSound)
+		{
+			if (DodgeGhostAudio)
+			{
+				DodgeGhostAudio->Stop();
+			}
+			DodgeGhostAudio = UGameplayStatics::SpawnSound2D(this, Motion->DodgeGhostSound);
+			// 마지막 잔상은 DodgeGhostDuration 안에 생겨 DodgeGhostLifetime 뒤 사라진다
+			GetWorldTimerManager().SetTimer(DodgeGhostSoundTimerHandle, this, &AWHCharacter::StopDodgeGhostSound,
+				Motion->DodgeGhostDuration + Motion->DodgeGhostLifetime, false);
+		}
 	}
 
 	if (IsLocallyControlled() && FollowCamera)
@@ -2185,6 +2200,16 @@ void AWHCharacter::SpawnDodgeGhost()
 	if (AWHGhostTrail* Ghost = GetWorld()->SpawnActor<AWHGhostTrail>(AWHGhostTrail::StaticClass(), GetMesh()->GetComponentTransform(), SpawnParams))
 	{
 		Ghost->Init(GetMesh(), ActiveGhostMaterial, Motion->DodgeGhostLifetime, Motion->DodgeGhostOpacity);
+	}
+}
+
+void AWHCharacter::StopDodgeGhostSound()
+{
+	if (DodgeGhostAudio)
+	{
+		const UWHMotionData* Motion = GetMotionData();
+		DodgeGhostAudio->FadeOut(Motion ? Motion->DodgeGhostSoundFadeOut : 0.f, 0.f);
+		DodgeGhostAudio = nullptr;
 	}
 }
 

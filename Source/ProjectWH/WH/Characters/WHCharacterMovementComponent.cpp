@@ -1,5 +1,8 @@
 #include "WHCharacterMovementComponent.h"
 #include "GameFramework/Character.h"
+#include "WHCharacter.h"
+#include "WH/Combat/WHLockOnComponent.h"
+#include "AbilitySystemComponent.h"
 
 namespace
 {
@@ -83,7 +86,40 @@ namespace
 float UWHCharacterMovementComponent::GetMaxSpeed() const
 {
 	const float Speed = Super::GetMaxSpeed();
+	if (LockOnMaxWalkSpeed > 0.f && IsMovingOnGround() && IsLockOnStrafing())
+	{
+		return LockOnMaxWalkSpeed;
+	}
 	return bWantsToSprint && (IsMovingOnGround() || IsFalling()) ? Speed * SprintSpeedMultiplier : Speed;
+}
+
+bool UWHCharacterMovementComponent::IsLockOnStrafing() const
+{
+	if (bWantsToSprint || !IsLockedOn())
+	{
+		return false;
+	}
+
+	// 대쉬도 질주처럼 진행 방향을 본다
+	static const FGameplayTagContainer DashTags = FGameplayTagContainer::CreateFromArray(TArray<FGameplayTag>{
+		FGameplayTag::RequestGameplayTag(TEXT("State.Dashing"), false),
+		FGameplayTag::RequestGameplayTag(TEXT("State.DashRecovery"), false) });
+	const UAbilitySystemComponent* ASC = CastChecked<AWHCharacter>(CharacterOwner)->GetAbilitySystemComponent();
+	return !(ASC && ASC->HasAnyMatchingGameplayTags(DashTags));
+}
+
+FRotator UWHCharacterMovementComponent::ComputeOrientToMovementRotation(const FRotator& CurrentRotation, float DeltaTime, FRotator& DeltaRotation) const
+{
+	if (IsLockOnStrafing())
+	{
+		if (bHoldFacingAfterSprint)
+		{
+			return CurrentRotation;
+		}
+		const AActor* Target = CastChecked<AWHCharacter>(CharacterOwner)->GetLockOnComponent()->GetLockTarget();
+		return FRotator(0.f, (Target->GetActorLocation() - UpdatedComponent->GetComponentLocation()).Rotation().Yaw, 0.f);
+	}
+	return Super::ComputeOrientToMovementRotation(CurrentRotation, DeltaTime, DeltaRotation);
 }
 
 void UWHCharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
@@ -122,6 +158,27 @@ void UWHCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float Del
 	{
 		bWantsToSprint = false;
 	}
+
+	// 락온 중 질주·대쉬(진행 방향을 보는 구간)가 끝나면 멈춘 방향 그대로 서 있다가, 다시 이동 입력이 들어오면 대상을 본다.
+	// 서버는 클라가 보낸 질주 플래그·가속도와 같은 대쉬 태그로 같은 판정을 한다
+	const bool bLockOnStrafing = IsLockOnStrafing();
+	const bool bFreeFacing = IsLockedOn() && !bLockOnStrafing;
+	if (bPrevLockOnFreeFacing && bLockOnStrafing)
+	{
+		bHoldFacingAfterSprint = true;
+	}
+	if (!GetCurrentAcceleration().IsNearlyZero() || !IsLockedOn())
+	{
+		bHoldFacingAfterSprint = false;
+	}
+	bPrevLockOnFreeFacing = bFreeFacing;
+}
+
+bool UWHCharacterMovementComponent::IsLockedOn() const
+{
+	const AWHCharacter* WHCharacter = Cast<AWHCharacter>(CharacterOwner);
+	const UWHLockOnComponent* LockOn = WHCharacter ? WHCharacter->GetLockOnComponent() : nullptr;
+	return LockOn && LockOn->IsLockedOn();
 }
 
 void UWHCharacterMovementComponent::SetMeleeLenientCorrection(bool bEnable)

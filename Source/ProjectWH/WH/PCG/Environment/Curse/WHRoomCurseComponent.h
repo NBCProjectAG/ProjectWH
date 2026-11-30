@@ -3,6 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "ActiveGameplayEffectHandle.h"
 #include "Blueprint/UserWidget.h"
+#include "Engine/StreamableManager.h"
 #include "WHGimmickCurseComponent.h"
 #include "WHRoomCurseComponent.generated.h"
 
@@ -153,6 +154,8 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Replicated, Category="Curse|Groups") TArray<FWHCurseGroupSettingsStruct> Groups;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") bool bAutoStartOnPartyEntry = false;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") bool bSpawnConfiguredMembers = false;
+    /** 입장 렉 방지: Spawn Configured Members를 Tick마다 이 수만큼 나눠 생성한다. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow", meta=(ClampMin="1",EditCondition="bSpawnConfiguredMembers")) int32 SpawnsPerTick = 3;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") EWHCurseClearPolicy ClearPolicy = EWHCurseClearPolicy::Manual;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") bool bKillRemainingMonstersOnClear = false;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") bool bCleanupMonsterAttacksOnClear = false;
@@ -218,6 +221,9 @@ private:
         bool bEnabled = false;
     };
     bool ResolveLeaderSummons(FString& Reason);
+    void SpawnPendingMembers();
+    void CompleteEncounterStart();
+    void PreloadCurseIcons();
     void BeginCombat();
     void UpdateLeaderSummons();
     void SyncLeaderSummonMembers();
@@ -244,5 +250,7 @@ private:
     double PauseStartedReal = 0.;
     double NextCheckReal = 0.;
     bool bOwnsPause = false;
+    int32 NextSpawnSlot = 0;
+    TSharedPtr<FStreamableHandle> IconPreloadHandle;
     FRandomStream Random;
 };

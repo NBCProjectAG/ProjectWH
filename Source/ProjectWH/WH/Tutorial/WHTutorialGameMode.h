@@ -8,7 +8,11 @@
 #include "WHTutorialGameMode.generated.h"
 
 class UDataTable;
+class UStaticMesh;
 class UWHHeroData;
+class AWHBonfire;
+class AWHPeaceCorridorOrb;
+class AWHTreasureChest;
 struct FWHHitDealtMessageStruct;
 struct FWHLockOnChangedMessageStruct;
 struct FWHCollapsedMessageStruct;
@@ -32,6 +36,13 @@ public:
 	/** 서버: 현재 단계의 목표가 Type이면 횟수 +1 */
 	void ReportObjective(EWHTutorialObjectiveType Type);
 
+	/** 강화 선택 단계에서만 화톳불의 후보를 보여 준다. */
+	void BeginAugmentSelection(APawn* InteractingPawn);
+	bool IsAugmentSelectionStep() const;
+	void NotifyHealingOrbUsed(const AActor* Orb);
+	void NotifyTutorialRelicAcquired(FName RelicId);
+	void NotifyTutorialRelicEquipped(FName RelicId);
+
 	/** 서버: 마지막 단계(자유 연습)일 때만 튜토리얼을 마치고 허브로 이동 */
 	UFUNCTION(BlueprintCallable, Category = "Tutorial")
 	void FinishTutorialAndTravelToHub();
@@ -40,6 +51,7 @@ public:
 	bool IsFinalStep() const { return Steps.Num() > 0 && CurrentIndex == Steps.Num() - 1; }
 
 protected:
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	/** 클라가 보낸 영웅(?Hero=, 캐릭터 선택 화면에서 고른 것)을 PlayerState에. 없거나 출시 전이면 기본 영웅 */
@@ -69,6 +81,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Tutorial", meta = (ClampMin = "0.0", Units = "s"))
 	float EnemyRespawnSeconds = 3.0f;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Tutorial|Augment", meta = (ClampMin = "1"))
+	int32 AugmentChoiceCount = 3;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Tutorial|Augment", meta = (ClampMin = "1.0", Units = "s"))
+	float AugmentSelectSeconds = 30.0f;
+
 private:
 	struct FTutorialEnemy
 	{
@@ -87,10 +105,31 @@ private:
 	void RespawnEnemy(int32 EnemyIndex);
 	void HandleMonsterDied(FGameplayTag Channel, const struct FWHMonsterDiedMessageStruct& Message);
 
+	/** 레벨에서 BP_WHBonfire로 이름 붙인 화톳불 하나만 기록하고 단계 전까지 치운다. */
+	void RecordPlacedAugmentBonfire();
+	void ApplyAugmentBonfire();
+	void RecordPlacedLessonActors();
+	void ApplyLessonActor();
+
 	TArray<FTutorialEnemy> Enemies;
 	bool bEnemiesRecorded = false;
 	FName ActiveEnemyGroup;
 	FGameplayMessageListenerHandle MonsterDiedListener;
+	TSubclassOf<AWHBonfire> AugmentBonfireClass;
+	FTransform AugmentBonfireTransform;
+	TWeakObjectPtr<AWHBonfire> ActiveAugmentBonfire;
+	bool bAugmentBonfireRecorded = false;
+	TSubclassOf<AWHPeaceCorridorOrb> HealingOrbClass;
+	FTransform HealingOrbTransform;
+	TSubclassOf<AWHTreasureChest> ChestClass;
+	FTransform ChestTransform;
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> ChestBaseMesh;
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> ChestLidMesh;
+	TWeakObjectPtr<AWHPeaceCorridorOrb> ActiveHealingOrb;
+	TWeakObjectPtr<AWHTreasureChest> ActiveChest;
+	FName AcquiredTutorialRelicId;
 
 	/** 이 플레이어가 고른 영웅을 Game 번들까지 올려서 돌려준다 (혼자 하는 레벨이라 기다려도 된다) */
 	const UWHHeroData* LoadHeroData(const AController* Controller) const;

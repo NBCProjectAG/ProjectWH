@@ -1,11 +1,9 @@
 #include "WHLockOnComponent.h"
-#include "WH/Monster/Boss/Lich/PhaseTwo/WHLichLifeVessel.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/WidgetComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -14,7 +12,11 @@
 #include "WH/Combat/WHCombatMessageTypes.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
+#include "WH/PCG/Environment/Breakables/WHBreakableProp.h"
 #include "WH/UI/InGame/WHLockOnMarkerWidget.h"
+#include "Components/StaticMeshComponent.h"
+#include "Net/UnrealNetwork.h"
+#include "WH/Characters/WHCharacter.h"
 
 UWHLockOnComponent::UWHLockOnComponent()
 {
@@ -40,7 +42,6 @@ bool UWHLockOnComponent::IsLockableActor(const AActor* Actor)
 		return false;
 	}
 
-	if (const auto* Vessel = Cast<AWHLichLifeVessel>(Actor)) return !Vessel->bBroken;
 	if (const AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(Actor))
 	{
 		return !Monster->IsDead();
@@ -51,6 +52,12 @@ bool UWHLockOnComponent::IsLockableActor(const AActor* Actor)
 		const UAbilitySystemComponent* ASC = Boss->GetAbilitySystemComponent();
 		const FGameplayTag DeadTag = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"), false);
 		return !(ASC && DeadTag.IsValid() && ASC->HasMatchingGameplayTag(DeadTag));
+	}
+
+	// 파괴 가능한 오브젝트(오두막 등): 부서지기 전까지 몬스터처럼 취급 (bBroken은 모두에게 복제)
+	if (const AWHBreakableProp* Prop = Cast<AWHBreakableProp>(Actor))
+	{
+		return !Prop->bBroken;
 	}
 
 	return false;
@@ -114,12 +121,17 @@ void UWHLockOnComponent::SwitchTarget(float Direction)
 
 	if (Best)
 	{
-		SetLockTarget(Best);
+		SetLockTarget(Best, Direction > 0.f ? 1 : -1);
 	}
 }
 
-void UWHLockOnComponent::SetLockTarget(AActor* NewTarget)
+void UWHLockOnComponent::SetLockTarget(AActor* NewTarget, int32 SwitchDirection)
 {
+	AActor* PreviousTarget = LockTarget.Get();
+	if (!PreviousTarget || !NewTarget || PreviousTarget == NewTarget)
+	{
+		SwitchDirection = 0;
+	}
 	LockTarget = NewTarget;
 	bTrackingCamera = false;
 
@@ -138,25 +150,57 @@ void UWHLockOnComponent::SetLockTarget(AActor* NewTarget)
 
 	if (!GetOwner()->HasAuthority())
 	{
-		Server_SetLockTarget(NewTarget);
+		Server_SetLockTarget(NewTarget, SwitchDirection);
 	}
 	else
 	{
-		BroadcastLockOnChanged();
+		OnServerLockTargetChanged();
+		BroadcastLockOnChanged(SwitchDirection);
 	}
 }
 
-void UWHLockOnComponent::Server_SetLockTarget_Implementation(AActor* NewTarget)
+void UWHLockOnComponent::Server_SetLockTarget_Implementation(AActor* NewTarget, int32 SwitchDirection)
 {
+	AActor* PreviousTarget = LockTarget.Get();
 	LockTarget = IsLockableActor(NewTarget) ? NewTarget : nullptr;
-	BroadcastLockOnChanged();
+	if (!PreviousTarget || !LockTarget.IsValid() || PreviousTarget == LockTarget.Get())
+	{
+		SwitchDirection = 0;
+	}
+	OnServerLockTargetChanged();
+	BroadcastLockOnChanged(SwitchDirection);
 }
 
-void UWHLockOnComponent::BroadcastLockOnChanged() const
+void UWHLockOnComponent::OnServerLockTargetChanged()
+{
+	bReplicatedLockedOn = LockTarget.IsValid();
+	if (bReplicatedLockedOn)
+	{
+		if (AWHCharacter* Character = Cast<AWHCharacter>(GetOwner()))
+		{
+			Character->EnterCombatState();
+		}
+	}
+}
+
+bool UWHLockOnComponent::IsLockedOnForAnimation() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	return Pawn && Pawn->GetLocalRole() == ROLE_SimulatedProxy ? bReplicatedLockedOn : IsLockedOn();
+}
+
+void UWHLockOnComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(UWHLockOnComponent, bReplicatedLockedOn, COND_SkipOwner);
+}
+
+void UWHLockOnComponent::BroadcastLockOnChanged(int32 SwitchDirection) const
 {
 	FWHLockOnChangedMessageStruct Message;
 	Message.Owner = GetOwner();
 	Message.Target = LockTarget.Get();
+	Message.SwitchDirection = SwitchDirection;
 	WHMessageTags::Broadcast(this, WHMessageTags::Combat_LockOnChanged, Message);
 }
 
@@ -246,10 +290,16 @@ void UWHLockOnComponent::TrackCamera(float DeltaTime)
 	}
 }
 
-FVector UWHLockOnComponent::GetTargetPoint(const AActor* Target)
+FVector UWHLockOnComponent::GetTargetPoint(const AActor* Target) const
 {
-	if (const auto* Vessel = Cast<AWHLichLifeVessel>(Target); Vessel && Vessel->Crystal)
-		return Vessel->Crystal->Bounds.Origin;
+	// 프롭은 피벗이 바닥일 수 있어 메시 중심을 본다 (가림 판정이 땅에 막히지 않게)
+	if (const AWHBreakableProp* Prop = Cast<AWHBreakableProp>(Target))
+	{
+		if (Prop->PropMesh)
+		{
+			return Prop->PropMesh->Bounds.Origin;
+		}
+	}
 	return Target->GetActorLocation();
 }
 
@@ -382,10 +432,12 @@ void UWHLockOnComponent::ShowMarker(AActor* Target)
 	}
 
 	MarkerComponent->AttachToComponent(Target->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-	if (Target->IsA<AWHLichLifeVessel>())
-		MarkerComponent->SetWorldLocation(GetTargetPoint(Target));
-	else
-		MarkerComponent->SetRelativeLocation(FVector(0.f, 0.f, MarkerHeightOffset));
+	MarkerComponent->SetRelativeLocation(FVector(0.f, 0.f, MarkerHeightOffset));
+	if (Cast<AWHBreakableProp>(Target))
+	{
+		// 프롭은 움직이지 않으니 메시 중심에 한 번 맞춰 둔다
+		MarkerComponent->SetWorldLocation(GetTargetPoint(Target) + FVector(0.f, 0.f, MarkerHeightOffset));
+	}
 	MarkerComponent->SetVisibility(true);
 }
 

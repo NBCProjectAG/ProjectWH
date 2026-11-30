@@ -15,8 +15,8 @@ class UWHDungeonConfigData;
 
 /**
  * 한 층 동안 방 사이 이동을 맡는다 (서버, UWHRunState_Floor가 층마다 만든다). PCG_DUNGEON_INTEGRATION_v2.md §5
- * - 문: 양쪽 방이 모두 클리어됐을 때만 열림. 안 간 방의 문은 열리지 않는다.
- * - 클리어한 방에서 안 간 방 문 앞에 살아 있는 사람이 서면 카운트다운. 전원이 모이거나 시간이 끝나면
+ * - 포탈: 현재 방이 클리어되면 아직 방문하지 않은 방으로 이어지는 포탈만 열린다.
+ * - 포탈 앞에 살아 있는 사람이 서면 카운트다운. 전원이 모이거나 시간이 끝나면
  *   암전 → 살아 있는 전원을 다음 방 입구 안쪽으로 순간이동 → 밝아지면 방 시작. 문 앞이 비면 취소.
  */
 UCLASS()
@@ -46,6 +46,8 @@ public:
 private:
 	/** 층 지도(AWHGameState의 UWHFloorMapComponent)에 이번 층 그래프를 넣는다 */
 	void BuildFloorMap(const ADungeonGenerator* Generator, const UWHFloorModeData* Mode) const;
+	/** 지도에서 미지로 가린 방으로 가는 포탈을 UnknownRoomPortalClass로 바꾼다 (비어 있으면 그대로) */
+	void ReplaceUnknownRoomPortals(ADungeonGenerator* Generator, const UWHFloorModeData* Mode);
 
 	void HandleRoomStateChanged(UWHRoomComponent* Room);
 
@@ -54,7 +56,7 @@ private:
 
 	/** 화톳불 방이 시작됨 = 층 클리어 (AWHGameMode::NotifyBonfireRoomEntered) */
 	void NotifyBonfireRoomReached(const UWHRoomComponent* Room) const;
-	void RefreshDoors();
+	void RefreshPortals();
 
 	/** 이 연결로 다음 방에 갈 수 있으면 갈 방을 돌려준다 */
 	UWHRoomComponent* GetAdvanceTarget(const FDungeonConnectionStruct& Connection) const;
@@ -78,6 +80,7 @@ private:
 
 	TArray<TWeakObjectPtr<UWHRoomComponent>> Rooms;
 	TArray<TWeakObjectPtr<ADungeonRoomBase>> NodeRooms;
+	TWeakObjectPtr<AActor> CurrentRoom;
 
 	float CountdownSeconds = 20.0f;
 	float FadeSeconds = 0.3f;

@@ -1,4 +1,5 @@
 #include "WHCharacterAttributeSet.h"
+#include "Components/StaticMeshComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "GameplayEffectExtension.h"
 #include "WH/Characters/WHCharacter.h"
@@ -7,6 +8,7 @@
 #include "WH/Core/WHPlayerController.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
+#include "WH/PCG/Environment/Breakables/WHBreakableProp.h"
 #include "WH/PCG/RoomTraps/WHRoomTrapBase.h"
 
 UWHCharacterAttributeSet::UWHCharacterAttributeSet()
@@ -314,7 +316,13 @@ void UWHCharacterAttributeSet::SendCombatText(const FGameplayEffectModCallbackDa
 		return;
 	}
 
-	const FVector HeadLocation = Target->GetActorLocation() + FVector(0.f, 0.f, Target->GetSimpleCollisionHalfHeight());
+	FVector HeadLocation = Target->GetActorLocation() + FVector(0.f, 0.f, Target->GetSimpleCollisionHalfHeight());
+	// 프롭은 피벗이 바닥일 수 있어 메시 바운드 꼭대기에 띄운다 (체력바와 같은 기준)
+	if (const AWHBreakableProp* Prop = Cast<AWHBreakableProp>(Target); Prop && Prop->PropMesh)
+	{
+		const FBoxSphereBounds& Bounds = Prop->PropMesh->Bounds;
+		HeadLocation = Bounds.Origin + FVector(0.f, 0.f, Bounds.BoxExtent.Z);
+	}
 	// 피해는 깎인 만큼이 아니라 들어온 만큼 (막타 초과분 포함), 회복은 실제로 찬 만큼
 	const int32 Damage = FMath::RoundToInt32(-Data.EvaluatedData.Magnitude);
 	const int32 Healed = FMath::RoundToInt32(GetHealth() - HealthBefore);
@@ -336,7 +344,7 @@ void UWHCharacterAttributeSet::SendCombatText(const FGameplayEffectModCallbackDa
 	const UAbilitySystemComponent* SourceASC = Data.EffectSpec.GetContext().GetOriginalInstigatorAbilitySystemComponent();
 	const AWHCharacter* Attacker = SourceASC ? Cast<AWHCharacter>(SourceASC->GetAvatarActor()) : nullptr;
 	AWHPlayerController* AttackerPC = Attacker ? Cast<AWHPlayerController>(Attacker->GetController()) : nullptr;
-	if (AttackerPC && Damage > 0 && Cast<AWHMonsterCharacterBase>(Target))
+	if (AttackerPC && Damage > 0 && (Cast<AWHMonsterCharacterBase>(Target) || Cast<AWHBreakableProp>(Target)))
 	{
 		AttackerPC->Client_ShowCombatText(HeadLocation, Damage,
 			bCritical ? EWHCombatTextType::CriticalDealt : EWHCombatTextType::DamageDealt);

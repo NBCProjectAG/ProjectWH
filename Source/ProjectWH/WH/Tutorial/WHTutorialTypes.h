@@ -20,7 +20,13 @@ enum class EWHTutorialObjectiveType : uint8
 	Skill2Hit,				// 2번 스킬 적중
 	Collapse,				// 별가루 붕괴 발생
 	Dash,					// 대쉬 (연속 대쉬는 한 번씩 센다)
-	PerfectDodge			// 회피 중에 적 공격을 피함 (퍼펙트 회피)
+	PerfectDodge,			// 회피 중에 적 공격을 피함 (퍼펙트 회피)
+	AugmentSelected,		// 화톳불에서 증강 선택이 실제로 적용됨
+	HealingOrbUsed,		// 동굴 회복 오브젝트 상호작용
+	ChestRelicAcquired,	// 상자에서 나온 유물 획득
+	TutorialRelicEquipped,	// 획득한 유물 장착
+	LockOnSwitchRight,	// 휠 위로 오른쪽 적에게 락온 전환
+	LockOnSwitchLeft	// 휠 아래로 왼쪽 적에게 락온 전환
 };
 
 /**
@@ -71,6 +77,9 @@ struct FWHTutorialProgressStruct
 	/** INDEX_NONE이면 튜토리얼이 아님 */
 	UPROPERTY(BlueprintReadOnly, Category = "Tutorial")
 	int32 StepIndex = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Tutorial")
+	EWHTutorialObjectiveType Objective = EWHTutorialObjectiveType::None;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Tutorial")
 	FText StageText;

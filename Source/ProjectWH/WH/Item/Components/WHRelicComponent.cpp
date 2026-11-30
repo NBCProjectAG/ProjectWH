@@ -21,6 +21,7 @@
 #include "WH/Item/Fragments/Relic/WHItemRelicEffectFragment.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/Core/SaveGame/WHRunSaveGame.h"
+#include "WH/Tutorial/WHTutorialGameMode.h"
 
 UWHRelicComponent::UWHRelicComponent()
 {
@@ -378,6 +379,7 @@ void UWHRelicComponent::ServerEquipRelic_Implementation(
 	}
 
 	Relics[RelicIndex].EquippedSlotIndex = TargetEquipSlotIndex;
+	const FName EquippedRelicId = Relics[RelicIndex].DefinitionId;
 
 	UE_LOG(
 		LogTemp,
@@ -388,6 +390,10 @@ void UWHRelicComponent::ServerEquipRelic_Implementation(
 
 	// 아래 호출 중 배열이 변경될 수 있으므로 이후에는 Entry를 사용하지 않습니다.
 	BroadcastRelicsChanged();
+	if (AWHTutorialGameMode* Tutorial = GetWorld()->GetAuthGameMode<AWHTutorialGameMode>())
+	{
+		Tutorial->NotifyTutorialRelicEquipped(EquippedRelicId);
+	}
 }
 
 void UWHRelicComponent::ServerUnequipRelic_Implementation(

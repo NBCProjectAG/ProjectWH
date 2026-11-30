@@ -36,6 +36,11 @@ public:
 
 	bool IsLockedOn() const { return GetLockTarget() != nullptr; }
 
+	/** 애니메이션용 락온 여부. 본인 클라·서버는 실제 대상, 다른 플레이어 화면은 서버가 복제한 값 */
+	bool IsLockedOnForAnimation() const;
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
 	/** 살아 있는 몬스터·보스인지 */
 	static bool IsLockableActor(const AActor* Actor);
 
@@ -95,12 +100,12 @@ protected:
 
 private:
 	UFUNCTION(Server, Reliable)
-	void Server_SetLockTarget(AActor* NewTarget);
+	void Server_SetLockTarget(AActor* NewTarget, int32 SwitchDirection);
 
-	void SetLockTarget(AActor* NewTarget);
+	void SetLockTarget(AActor* NewTarget, int32 SwitchDirection = 0);
 
 	/** 서버: Message.Combat.LockOnChanged (튜토리얼 목표 감지) */
-	void BroadcastLockOnChanged() const;
+	void BroadcastLockOnChanged(int32 SwitchDirection = 0) const;
 
 	/** 화면 정면에서 고르기 (8) */
 	AActor* FindInitialTarget() const;
@@ -123,6 +128,13 @@ private:
 	void HideMarker();
 
 	TWeakObjectPtr<AActor> LockTarget;
+
+	/** 서버 → 다른 플레이어: 락온 중인지 (대상을 바라보며 걷는 애니메이션) */
+	UPROPERTY(Replicated)
+	bool bReplicatedLockedOn = false;
+
+	/** 서버: 대상이 바뀐 뒤 복제 값 갱신, 락온이면 전투 상태로 (지팡이 든 이동) */
+	void OnServerLockTargetChanged();
 
 	/** 대상이 마지막으로 보인 위치·시간 (죽음 자동 전환, 가림 유지) */
 	FVector LastTargetLocation = FVector::ZeroVector;
