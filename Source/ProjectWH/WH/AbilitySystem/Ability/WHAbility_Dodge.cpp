@@ -4,6 +4,7 @@
 #include "AbilitySystemComponent.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Characters/WHMotionData.h"
+#include "WH/Combat/WHLockOnComponent.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Combat/WHCombatSettings.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -58,6 +59,21 @@ UAnimMontage* UWHAbility_Dodge::GetDirectionalMontage(const UWHMotionData& Motio
 	return bRecover ? Motion.DodgeLeftRecoverMontage : Motion.DodgeLeftMontage;
 }
 
+UAnimMontage* UWHAbility_Dodge::GetRollMontage(const UWHMotionData& Motion, float DodgeYaw, float BodyYaw)
+{
+	// 몸 기준 각도: 0 = 앞, +90 = 오른쪽, ±180 = 뒤. 정뒤 구르기는 없어 뒤쪽은 왼뒤·오른뒤로 나눈다
+	const float Relative = FRotator::NormalizeAxis(DodgeYaw - BodyYaw);
+	if (FMath::Abs(Relative) <= 45.0f)
+	{
+		return Motion.RollForwardMontage;
+	}
+	if (FMath::Abs(Relative) < 135.0f)
+	{
+		return Relative > 0.0f ? Motion.RollRightMontage : Motion.RollLeftMontage;
+	}
+	return Relative > 0.0f ? Motion.RollBackRightMontage : Motion.RollBackLeftMontage;
+}
+
 void UWHAbility_Dodge::ActivateAbility(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
@@ -96,8 +112,11 @@ void UWHAbility_Dodge::ActivateAbility(
 	// 방향 데이터가 없으면 뒤로 피한다 (이동 입력 없이 누른 것과 같다). 루트 모션 중엔 몸이 돌지 않는다
 	const float BodyYaw = Character->GetActorRotation().Yaw;
 	const float DodgeYaw = TriggerEventData ? GetYawFromTargetData(TriggerEventData->TargetData, BodyYaw + 180.0f) : BodyYaw + 180.0f;
-	UAnimMontage* MontageToPlay = GetDirectionalMontage(*Motion, DodgeYaw, BodyYaw, false);
-	RecoverMontage = GetDirectionalMontage(*Motion, DodgeYaw, BodyYaw, true);
+	// 락온 중엔 대상을 본 채 구른다 (서버는 본인 클라가 보낸 대상으로 같은 판단)
+	const UWHLockOnComponent* LockOn = Character->GetLockOnComponent();
+	const bool bRoll = LockOn && LockOn->IsLockedOn();
+	UAnimMontage* MontageToPlay = bRoll ? GetRollMontage(*Motion, DodgeYaw, BodyYaw) : GetDirectionalMontage(*Motion, DodgeYaw, BodyYaw, false);
+	RecoverMontage = bRoll ? nullptr : GetDirectionalMontage(*Motion, DodgeYaw, BodyYaw, true);
 
 	if (MontageToPlay)
 	{
@@ -122,7 +141,7 @@ void UWHAbility_Dodge::ActivateAbility(
 		if (ActorInfo->IsLocallyControlled())
 		{
 			Character->GetWorldTimerManager().SetTimer(
-				RunExitTimerHandle, this, &UWHAbility_Dodge::CheckRunExit, 1.0f / 30.0f, true, Motion->RunExitStartTime);
+				RunExitTimerHandle, this, &UWHAbility_Dodge::CheckRunExit, 1.0f / 30.0f, true, bRoll ? Motion->RollRunExitStartTime : Motion->RunExitStartTime);
 		}
 	}
 	else

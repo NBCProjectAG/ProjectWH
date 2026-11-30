@@ -596,8 +596,9 @@ void AWHCharacter::ReactToHit(const FGameplayEffectContextHandle& Context, float
 void AWHCharacter::ExitCombatState()
 {
 	// 전투 중 질주를 이어 가면 풀지 않는다. 질주가 끝난 뒤부터 다시 센다
+	// 락온 중에도 풀지 않는다 (지팡이를 든 채 대상을 보며 이동)
 	const UWHCharacterMovementComponent* WHMove = Cast<UWHCharacterMovementComponent>(GetCharacterMovement());
-	if (WHMove && WHMove->IsSprinting())
+	if ((WHMove && WHMove->IsSprinting()) || (LockOnComponent && LockOnComponent->IsLockedOn()))
 	{
 		GetWorldTimerManager().SetTimer(CombatStateTimerHandle, this, &AWHCharacter::ExitCombatState, CombatStateDuration, false);
 		return;

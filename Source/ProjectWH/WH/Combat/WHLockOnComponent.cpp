@@ -15,6 +15,8 @@
 #include "WH/PCG/Environment/Breakables/WHBreakableProp.h"
 #include "WH/UI/InGame/WHLockOnMarkerWidget.h"
 #include "Components/StaticMeshComponent.h"
+#include "Net/UnrealNetwork.h"
+#include "WH/Characters/WHCharacter.h"
 
 UWHLockOnComponent::UWHLockOnComponent()
 {
@@ -152,6 +154,7 @@ void UWHLockOnComponent::SetLockTarget(AActor* NewTarget, int32 SwitchDirection)
 	}
 	else
 	{
+		OnServerLockTargetChanged();
 		BroadcastLockOnChanged(SwitchDirection);
 	}
 }
@@ -164,7 +167,32 @@ void UWHLockOnComponent::Server_SetLockTarget_Implementation(AActor* NewTarget, 
 	{
 		SwitchDirection = 0;
 	}
+	OnServerLockTargetChanged();
 	BroadcastLockOnChanged(SwitchDirection);
+}
+
+void UWHLockOnComponent::OnServerLockTargetChanged()
+{
+	bReplicatedLockedOn = LockTarget.IsValid();
+	if (bReplicatedLockedOn)
+	{
+		if (AWHCharacter* Character = Cast<AWHCharacter>(GetOwner()))
+		{
+			Character->EnterCombatState();
+		}
+	}
+}
+
+bool UWHLockOnComponent::IsLockedOnForAnimation() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	return Pawn && Pawn->GetLocalRole() == ROLE_SimulatedProxy ? bReplicatedLockedOn : IsLockedOn();
+}
+
+void UWHLockOnComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(UWHLockOnComponent, bReplicatedLockedOn, COND_SkipOwner);
 }
 
 void UWHLockOnComponent::BroadcastLockOnChanged(int32 SwitchDirection) const
