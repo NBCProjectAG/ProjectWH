@@ -26,6 +26,9 @@ public:
 	bool HasSprintCarry() const { return bSprintCarry; }
 
 	virtual float GetMaxSpeed() const override;
+
+	/** 락온 중(질주·대쉬 제외)이라 이동 방향 대신 대상을 바라보는지 */
+	bool IsLockOnStrafing() const;
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 
@@ -34,7 +37,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Movement", meta = (ClampMin = "1.0"))
 	float SprintSpeedMultiplier = 1.55f;
 
+	/** 락온 이동(질주·대쉬 제외) 최고 속도 (cm/s). 조그 애니 속도 × 보폭 최대 배율 안에서 발이 안 미끄러진다. 0이면 평소 속도 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Movement", meta = (ClampMin = "0.0"))
+	float LockOnMaxWalkSpeed = 0.f;
 	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
+
+	/** 락온 중엔 대상 쪽을 본다. 이동 계산 안에서 돌려 본인 클라·서버가 같은 회전을 낸다 */
+	virtual FRotator ComputeOrientToMovementRotation(const FRotator& CurrentRotation, float DeltaTime, FRotator& DeltaRotation) const override;
 
 	/** 근접 중 보정 없이 받아 주는 한 번의 오차 (cm) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Network", meta = (ClampMin = "0.0"))
@@ -50,6 +59,12 @@ protected:
 private:
 	bool bWantsToSprint = false;
 	bool bSprintCarry = false;
+	/** 지난 이동에서 락온 중인데 질주·대쉬로 진행 방향을 보고 있었는지 */
+	bool bPrevLockOnFreeFacing = false;
+	/** 락온 중 질주·대쉬가 끝난 뒤 다음 이동 입력까지 대상 쪽으로 돌지 않는다 */
+	bool bHoldFacingAfterSprint = false;
+
+	bool IsLockedOn() const;
 	bool bMeleeLenientCorrection = false;
 	float MeleeErrorBudgetLeft = 0.f;
 };

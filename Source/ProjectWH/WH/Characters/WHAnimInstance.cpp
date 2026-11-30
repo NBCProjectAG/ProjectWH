@@ -1,5 +1,6 @@
 #include "WHAnimInstance.h"
 #include "WHCharacter.h"
+#include "WH/Combat/WHLockOnComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -35,6 +36,24 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Character);
 	bCombat = ASC && ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Combat"), false));
+
+	// 락온 이동: 방향은 입력(가속) 쪽, 다른 플레이어 화면은 속도 쪽. 멈춰 가면 마지막 방향을 유지한다
+	const AWHCharacter* WHCharacter = Cast<AWHCharacter>(Character);
+	const UWHLockOnComponent* LockOn = WHCharacter ? WHCharacter->GetLockOnComponent() : nullptr;
+	bLockOnStrafe = LockOn && LockOn->IsLockedOnForAnimation() && !bSprinting;	const FVector Accel = Movement->GetCurrentAcceleration();
+	const FVector MoveVector = !Accel.IsNearlyZero() ? Accel : (Velocity.Size2D() > 5.f ? Velocity : FVector::ZeroVector);
+	if (!MoveVector.IsNearlyZero())
+	{
+		MoveDirection = FRotator::NormalizeAxis(MoveVector.Rotation().Yaw - Character->GetActorRotation().Yaw);
+		if (FMath::Abs(MoveDirection) > StrafeBackwardEnterAngle)
+		{
+			bStrafeBackward = true;
+		}
+		else if (FMath::Abs(MoveDirection) < StrafeBackwardExitAngle)
+		{
+			bStrafeBackward = false;
+		}
+	}
 
 	bFalling = Movement->IsFalling();
 	bJumped = Character->JumpCurrentCount > 0;
@@ -79,7 +98,6 @@ void UWHAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	bStartDone = FallTime > (bSprintJump ? NonCombatSprintJumpStartDuration : NonCombatJumpStartDuration);
 	// 이동 입력 중이면 발이 닿자마자 달리기로, 높은 착지는 이동이 풀릴 때까지 착지 모션 유지
 	// 착지 → 질주는 모션 끝(= 질주 루프 처음)까지 쓰고, 입력을 떼면 바로 끊는다
-	const AWHCharacter* WHCharacter = Cast<AWHCharacter>(Character);
 	const float LandTime = NonCombatLandDuration;
 	const bool bLandDone = bSprintLand
 		? LandTimer > (bJumpMirror ? NonCombatSprintLandDuration.Y : NonCombatSprintLandDuration.X) || !bHasAcceleration
@@ -100,6 +118,13 @@ void UWHAnimInstance::UpdateNonCombatStop(float DeltaSeconds, const ACharacter* 
 	const bool bJustReleased = bPrevHasAcceleration && !bHasAcceleration;
 	const bool bJustPressed = !bPrevHasAcceleration && bHasAcceleration;
 	bPrevHasAcceleration = bHasAcceleration;
+
+	// 락온 이동은 자체 정지 모션(락온 상태 머신)을 쓴다. 단 질주를 멈출 땐 락온이 아닐 때처럼 질주 정지 모션을 튼다
+	// (몽타주 루트 모션 동안엔 몸이 대상 쪽으로 돌지 않아 감속하며 미끄러지지 않는다)
+	if (bLockOnStrafe && !bSprinting && !bPrevSprinting)
+	{
+		return;
+	}
 
 	// 서버와 조종하는 클라이언트만 튼다. 다른 플레이어 화면은 루트 모션 몽타주 복제로 따라온다
 	if (Character->GetLocalRole() == ROLE_SimulatedProxy || !NonCombatStopMontage || !NonCombatStopMirrorMontage)
@@ -285,15 +310,21 @@ void UWHAnimInstance::UpdateStride(float DeltaSeconds, float GroundSpeed)
 	float TargetPlayRate = 1.f;
 	float TargetStride = 1.f;
 	// 달리기 루프 중에만 맞춘다. 정지·착지·몽타주는 원래 모션 그대로
-	const float AnimSpeed = bSprinting ? NonCombatSprintAnimSpeed : NonCombatRunAnimSpeed;
+	// 락온 조그는 재생 속도를 건드리지 않고(배속처럼 보임) 보폭만 이동 방향으로 늘린다
+	const float AnimSpeed = bLockOnStrafe ? LockOnJogAnimSpeed : (bSprinting ? NonCombatSprintAnimSpeed : NonCombatRunAnimSpeed);
 	if (bOnGround && bHasAcceleration && !IsAnyMontagePlaying() && AnimSpeed > 0.f && GroundSpeed > KINDA_SMALL_NUMBER)
 	{
 		const float Ratio = GroundSpeed / AnimSpeed;
-		TargetPlayRate = FMath::Clamp(FMath::Sqrt(Ratio), RunPlayRateRange.X, RunPlayRateRange.Y);
+		TargetPlayRate = bLockOnStrafe ? 1.f : FMath::Clamp(FMath::Sqrt(Ratio), RunPlayRateRange.X, RunPlayRateRange.Y);
 		TargetStride = FMath::Clamp(Ratio / TargetPlayRate, StrideScaleRange.X, StrideScaleRange.Y);
 	}
 	RunPlayRate = FMath::FInterpTo(RunPlayRate, TargetPlayRate, DeltaSeconds, StrideInterpSpeed);
 	StrideScale = FMath::FInterpTo(StrideScale, TargetStride, DeltaSeconds, StrideInterpSpeed);
+
+	// 몸 기준 MoveDirection(0 앞, +90 오른쪽) → 컴포넌트 공간 (+Y 앞, +X 왼쪽: 조그 L 루트가 +X)
+	const float DirRad = FMath::DegreesToRadians(MoveDirection);
+	const FVector TargetDirection = bLockOnStrafe ? FVector(-FMath::Sin(DirRad), FMath::Cos(DirRad), 0.f) : FVector(0.f, 1.f, 0.f);
+	StrideDirection = FMath::VInterpTo(StrideDirection, TargetDirection, DeltaSeconds, StrideInterpSpeed).GetSafeNormal(KINDA_SMALL_NUMBER, TargetDirection);
 }
 
 void UWHAnimInstance::UpdateFootIK(float DeltaSeconds, const ACharacter* Character)

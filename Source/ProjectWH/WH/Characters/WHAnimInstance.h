@@ -49,6 +49,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
 	float StrideScale = 1.f;
 
+	/** 스트라이드 워핑 방향 (컴포넌트 공간, +Y = 앞). 평소엔 앞, 락온 중엔 이동 방향 (옆·뒷걸음 보폭) */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
+	FVector StrideDirection = FVector(0.f, 1.f, 0.f);
+
 	/** 맨손 달리기 루프의 루트 이동 속도(cm/s). 전투·비전투 달리기는 같은 루프를 속도에 맞춰 돌린다 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Locomotion")
 	float NonCombatRunAnimSpeed = 320.f;
@@ -162,6 +166,30 @@ public:
 	/** 전투 자세(State.Combat). 대기 WZ ↔ BM 전환 */
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Locomotion")
 	bool bCombat = false;
+
+	/** 락온 중(질주 제외): 대상을 본 채 조그 (뒷걸음·게걸음) */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|LockOn")
+	bool bLockOnStrafe = false;
+
+	/** 몸 기준 이동 방향 (도, 0 앞, +90 오른쪽, ±180 뒤). 멈추면 마지막 방향 유지 (정지 모션 방향) */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|LockOn")
+	float MoveDirection = 0.f;
+
+	/** 옆걸음을 엉덩이를 뒤로 튼 세트(BL·BR)로. 뒤쪽으로 가면 켜지고 앞쪽으로 오면 꺼진다 (사이는 유지) */
+	UPROPERTY(BlueprintReadOnly, Category = "WH|LockOn")
+	bool bStrafeBackward = false;
+
+	/** 조그 루프 애니의 루트 이동 속도 (cm/s). 락온 중엔 재생 속도는 그대로 두고 보폭만 이동 속도에 맞춘다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|LockOn", meta = (ClampMin = "1.0"))
+	float LockOnJogAnimSpeed = 248.f;
+
+	/** |MoveDirection|이 이 각도를 넘으면 뒤 세트로 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|LockOn")
+	float StrafeBackwardEnterAngle = 110.f;
+
+	/** |MoveDirection|이 이 각도보다 작으면 앞 세트로 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|LockOn")
+	float StrafeBackwardExitAngle = 70.f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Jump")
 	bool bFalling = false;

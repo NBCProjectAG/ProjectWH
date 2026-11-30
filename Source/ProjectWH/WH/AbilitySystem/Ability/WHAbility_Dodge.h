@@ -48,6 +48,9 @@ protected:
 	 */
 	static UAnimMontage* GetDirectionalMontage(const UWHMotionData& Motion, float DodgeYaw, float BodyYaw, bool bRecover);
 
+	/** 락온 중 구르기 몽타주 (몸은 대상을 보고 있다). 앞 ±45°, 좌우 ~135°, 그 뒤는 왼뒤·오른뒤 */
+	static UAnimMontage* GetRollMontage(const UWHMotionData& Motion, float DodgeYaw, float BodyYaw);
+
 	/** Buff effect applied to player upon successful Perfect Dodge */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Dodge")
 	TSubclassOf<UGameplayEffect> PerfectDodgeBuffClass;
