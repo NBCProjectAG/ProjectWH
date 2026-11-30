@@ -16,7 +16,7 @@
 namespace
 {
 constexpr float StrikeRadius = 25.f;
-constexpr float Lead = .52f;
+constexpr float LightningWarningLeadSeconds = .52f;
 constexpr float LockLead = .50f;
 constexpr float FinaleLead = 1.f;
 constexpr float StrikeSpread = .37f;
@@ -318,7 +318,7 @@ void AWHLichRainFinale::RenderStorm(float Age)
             {
                 const float Elapsed=Since-StrikeDelay(StormSeed,StormVolley,K);
                 const uint64 Bit=uint64(1)<<K;
-                if (Elapsed>=-Lead && Elapsed<0)
+                if (Elapsed>=-LightningWarningLeadSeconds && Elapsed<0)
                 {
                     WarningsNow|=Bit;
                     if (K == Count-1 && HeardVolley != StormVolley && Beat == ELichRainBeat::Rain &&

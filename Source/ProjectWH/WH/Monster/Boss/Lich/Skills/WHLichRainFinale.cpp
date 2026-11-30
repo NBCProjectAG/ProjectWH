@@ -1,8 +1,8 @@
+#include "WHLichRainFinale.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundConcurrency.h"
-#include "WHLichRainFinale.h"
 #include "WHLichOrb.h"
 #include "WH/Monster/Boss/Lich/Movement/WHLichFacing.h"
 #include "WH/Monster/Boss/Lich/AI/WHLichCombatAI.h"
@@ -30,7 +30,7 @@
 
 namespace
 {
-constexpr float Warn=1.2f, Lock=.6f, Fire=2.f;
+constexpr float Warn=1.2f, BeamAimLockSeconds=.6f, Fire=2.f;
 constexpr float MouthLength = 78.f;
 constexpr float StreamRadius = 42.f;
 constexpr float ShellLifetime = .23f;
@@ -370,7 +370,7 @@ void AWHLichRainFinale::UpdateAuthority(float Age)
         }
         BeamEnd = bHit ? Wall.ImpactPoint : Far;
         GroundHitNormal = bHit && Wall.ImpactNormal.Z > .55f ? Wall.ImpactNormal : FVector::ZeroVector;
-        if(Age>=RainSeconds-Lock){Beat=ELichRainBeat::Locked;ForceNetUpdate();}
+        if(Age>=RainSeconds-BeamAimLockSeconds){Beat=ELichRainBeat::Locked;ForceNetUpdate();}
     }
     if(Beat==ELichRainBeat::Locked && Age>=RainSeconds)
     {
