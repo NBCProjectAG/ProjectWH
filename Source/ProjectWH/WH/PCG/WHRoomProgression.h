@@ -69,6 +69,7 @@ private:
 	/** 연결 입구에서 Target 방 안쪽으로 들어가 좌우로 나란히 세운다 */
 	void PlaceInsideRoom(const FDungeonConnectionStruct& Connection, const UWHRoomComponent* Target, const TArray<AWHCharacter*>& Characters) const;
 	void TeleportIntoTarget();
+	void BeginArrivalFadeIn();
 	void FinishAdvance();
 	void ReleaseAdvancingPlayers(bool bClearFade);
 
@@ -84,6 +85,7 @@ private:
 
 	float CountdownSeconds = 20.0f;
 	float FadeSeconds = 0.3f;
+	float ArrivalHoldSeconds = 0.25f;
 
 	int32 CountdownConnection = INDEX_NONE;
 	float AdvanceEndTimeSeconds = -1.0f;

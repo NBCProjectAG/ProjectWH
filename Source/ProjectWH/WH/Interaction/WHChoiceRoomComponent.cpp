@@ -340,12 +340,17 @@ bool UWHChoiceRoomComponent::PlaceExistingPortals(const FTransform& PortalTransf
 	return false;
 }
 
+bool UWHChoiceRoomComponent::CanCompleteRoom(int32 SlotIndex) const
+{
+	return GetOwner() && GetOwner()->HasAuthority() && !bExitPortalsPlaced
+		&& OpenedRooms.IsValidIndex(SlotIndex) && OpenedRooms[SlotIndex]
+		&& AssignedTypes[SlotIndex] == EWHChoiceRoomType::Clear
+		&& SelectedSlot == INDEX_NONE;
+}
+
 bool UWHChoiceRoomComponent::CompleteRoom(int32 SlotIndex)
 {
-	if (!GetOwner() || !GetOwner()->HasAuthority() || bExitPortalsPlaced
-		|| !OpenedRooms.IsValidIndex(SlotIndex) || !OpenedRooms[SlotIndex]
-		|| AssignedTypes[SlotIndex] != EWHChoiceRoomType::Clear
-		|| SelectedSlot != INDEX_NONE)
+	if (!CanCompleteRoom(SlotIndex))
 	{
 		return false;
 	}

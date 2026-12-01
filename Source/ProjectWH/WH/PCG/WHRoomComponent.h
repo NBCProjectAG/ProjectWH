@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Engine/TimerHandle.h"
 #include "GameplayTagContainer.h"
 #include "WHRoomCompletionTypes.h"
 #include "WHRoomTypes.h"
@@ -118,8 +119,8 @@ public:
 	/** Server: register a child choice actor so Kill All waits until a choice is made. */
 	void RegisterSpawnerChoice(AWHRoomSpawnerChoice* Choice);
 
-	/** Server: select once and start every matching spawner on this room. */
-	bool TrySelectSpawnerGroup(int32 SpawnerNumber);
+	/** Server: select once and start the matching spawners after the specified delay. */
+	bool TrySelectSpawnerGroup(int32 SpawnerNumber, float StartDelay = 0.f);
 
 	bool HasPendingSpawnerChoice() const;
 	int32 GetSelectedSpawnerNumber() const { return SelectedSpawnerNumber; }
@@ -216,6 +217,8 @@ private:
 	void BroadcastRoomMessage(FGameplayTag Channel) const;
 	void FinishRoom(EWHRoomCompletionResultType Result, bool bDespawnLivingMonsters);
 	void NotifyCombatStarted();
+	void StartSelectedSpawnerGroup(int32 SpawnerNumber);
+	void CancelSpawnerGroupStart();
 
 	/** 이 방에 한 번이라도 들어온 플레이어 */
 	TSet<TWeakObjectPtr<APlayerState>> VisitedPlayers;
@@ -226,6 +229,7 @@ private:
 	TArray<TWeakObjectPtr<AActor>> Monsters;
 	TArray<TWeakObjectPtr<AActor>> RoomActors;
 	TArray<TWeakObjectPtr<AWHRoomSpawnerChoice>> SpawnerChoices;
+	FTimerHandle SpawnerGroupStartTimer;
 	int32 SelectedSpawnerNumber = 0;
 	bool bCombatStarted = false;
 	bool bRoomStartRequested = false;

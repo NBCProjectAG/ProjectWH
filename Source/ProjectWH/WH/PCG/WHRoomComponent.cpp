@@ -16,10 +16,23 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "NiagaraComponent.h"
+#include "TimerManager.h"
 
 namespace
 {
+	template <typename T>
+	TInlineComponentArray<T*> GetMatchingSpawners(AActor* RoomActor, int32 SpawnerNumber)
+	{
+		TInlineComponentArray<T*> Spawners(RoomActor);
+		Spawners.RemoveAll([SpawnerNumber](const T* Spawner)
+		{
+			return !IsValid(Spawner) || Spawner->GetSpawnerNumber() != SpawnerNumber;
+		});
+		return Spawners;
+	}
+
 	bool IsRoomMonsterAlive(const AActor* Monster)
 	{
 		if (!IsValid(Monster))
@@ -156,6 +169,7 @@ void UWHRoomComponent::SetCaveTorchEffectsActive(AActor* RoomActor, bool bActive
 
 void UWHRoomComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	CancelSpawnerGroupStart();
 	if (ClearRule && RoomState == EWHRoomStateType::Active)
 	{
 		ClearRule->EndRule();
@@ -176,6 +190,7 @@ void UWHRoomComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void UWHRoomComponent::InitRoom(const TArray<AActor*>& InMonsters)
 {
+	CancelSpawnerGroupStart();
 	bInitialized = true;
 	bRoomStartRequested = false;
 	bStartTriggerActivated = false;
@@ -300,6 +315,7 @@ void UWHRoomComponent::FinishRoom(EWHRoomCompletionResultType Result, bool bDesp
 	}
 
 	RoomState = EWHRoomStateType::Cleared;
+	CancelSpawnerGroupStart();
 	CompletionResult = Result;
 	if (ClearRule)
 	{
@@ -361,6 +377,11 @@ void UWHRoomComponent::RegisterSpawnerChoice(AWHRoomSpawnerChoice* Choice)
 
 bool UWHRoomComponent::HasPendingSpawnerChoice() const
 {
+	if (const UWorld* World = GetWorld();
+		World && World->GetTimerManager().TimerExists(SpawnerGroupStartTimer))
+	{
+		return true;
+	}
 	if (SelectedSpawnerNumber > 0)
 	{
 		return false;
@@ -416,7 +437,7 @@ void UWHRoomComponent::SetCompletionButtonsEnabled(EWHRoomCompletionResultType R
 	}
 }
 
-bool UWHRoomComponent::TrySelectSpawnerGroup(int32 SpawnerNumber)
+bool UWHRoomComponent::TrySelectSpawnerGroup(int32 SpawnerNumber, float StartDelay)
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority() || RoomState != EWHRoomStateType::Active
 		|| SpawnerNumber <= 0 || SelectedSpawnerNumber != 0)
@@ -424,26 +445,8 @@ bool UWHRoomComponent::TrySelectSpawnerGroup(int32 SpawnerNumber)
 		return false;
 	}
 
-	TArray<UWHRoomMonsterSpawnerComponent*> Spawners;
-	GetOwner()->GetComponents<UWHRoomMonsterSpawnerComponent>(Spawners);
-	TArray<UWHRoomMonsterSpawnerComponent*> MatchingSpawners;
-	for (UWHRoomMonsterSpawnerComponent* Spawner : Spawners)
-	{
-		if (IsValid(Spawner) && Spawner->GetSpawnerNumber() == SpawnerNumber)
-		{
-			MatchingSpawners.Add(Spawner);
-		}
-	}
-	TArray<UWHRoomSpotMonsterSpawnerComponent*> SpotSpawners;
-	GetOwner()->GetComponents<UWHRoomSpotMonsterSpawnerComponent>(SpotSpawners);
-	TArray<UWHRoomSpotMonsterSpawnerComponent*> MatchingSpotSpawners;
-	for (UWHRoomSpotMonsterSpawnerComponent* Spawner : SpotSpawners)
-	{
-		if (IsValid(Spawner) && Spawner->GetSpawnerNumber() == SpawnerNumber)
-		{
-			MatchingSpotSpawners.Add(Spawner);
-		}
-	}
+	const auto MatchingSpawners = GetMatchingSpawners<UWHRoomMonsterSpawnerComponent>(GetOwner(), SpawnerNumber);
+	const auto MatchingSpotSpawners = GetMatchingSpawners<UWHRoomSpotMonsterSpawnerComponent>(GetOwner(), SpawnerNumber);
 	if (MatchingSpawners.IsEmpty() && MatchingSpotSpawners.IsEmpty())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[WHRoom] %s has no spawner for choice number %d"),
@@ -465,16 +468,46 @@ bool UWHRoomComponent::TrySelectSpawnerGroup(int32 SpawnerNumber)
 	}
 
 	SelectedSpawnerNumber = SpawnerNumber;
-	OnRoomSpawnerGroupSelected.Broadcast(this, SpawnerNumber);
-	for (UWHRoomMonsterSpawnerComponent* Spawner : MatchingSpawners)
+	const bool bDelayStart = StartDelay > 0.f;
+	if (bDelayStart)
 	{
-		Spawner->StartSpawning();
+		GetWorld()->GetTimerManager().SetTimer(SpawnerGroupStartTimer,
+			FTimerDelegate::CreateUObject(this, &UWHRoomComponent::StartSelectedSpawnerGroup, SpawnerNumber),
+			StartDelay, false);
 	}
-	for (UWHRoomSpotMonsterSpawnerComponent* Spawner : MatchingSpotSpawners)
+	OnRoomSpawnerGroupSelected.Broadcast(this, SpawnerNumber);
+	if (!bDelayStart)
 	{
-		Spawner->StartSpawning();
+		StartSelectedSpawnerGroup(SpawnerNumber);
 	}
 	return true;
+}
+
+void UWHRoomComponent::StartSelectedSpawnerGroup(int32 SpawnerNumber)
+{
+	AActor* Owner = GetOwner();
+	if (!IsValid(Owner) || !Owner->HasAuthority() || RoomState != EWHRoomStateType::Active
+		|| SelectedSpawnerNumber != SpawnerNumber)
+	{
+		return;
+	}
+
+	for (UWHRoomMonsterSpawnerComponent* Spawner : GetMatchingSpawners<UWHRoomMonsterSpawnerComponent>(Owner, SpawnerNumber))
+	{
+		Spawner->StartSpawning();
+	}
+	for (UWHRoomSpotMonsterSpawnerComponent* Spawner : GetMatchingSpawners<UWHRoomSpotMonsterSpawnerComponent>(Owner, SpawnerNumber))
+	{
+		Spawner->StartSpawning();
+	}
+}
+
+void UWHRoomComponent::CancelSpawnerGroupStart()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(SpawnerGroupStartTimer);
+	}
 }
 
 TArray<AActor*> UWHRoomComponent::GetRoomMonsters() const

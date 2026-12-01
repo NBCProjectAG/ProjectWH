@@ -317,16 +317,7 @@ void UWHRoomCurseComponent::StartEncounter()
     if (Room->GetRoomState()==EWHRoomStateType::Unvisited) { Room->ConfigureManualClearRule();Room->StartRoom(); }
     if (Room->GetRoomState()!=EWHRoomStateType::Active) return;
     EnsureCurseGranter();ShamanDead.Init(false,Groups.Num());LivingEscorts.Init(0,Groups.Num());
-    if (bPauseWorldForEntry)
-    {
-        APlayerController* Participant=nullptr;
-        for (auto* Player:Room->GetPlayersInRoom()) if (auto* PC=Player?Cast<APlayerController>(Player->GetOwner()):nullptr;IsValid(PC)) { Participant=PC;break; }
-        auto* Mode=GetWorld()->GetAuthGameMode();
-        bOwnsPause=Mode && Participant && Mode->SetPause(Participant,FCanUnpause::CreateUObject(this,&ThisClass::CanReleaseIntroPause));
-        if (!bOwnsPause) { CurseGranter->RemoveAllCurses();State=EWHCurseRoomState::ConfigurationError;ConfigurationError=TEXT("World pause rejected by GameMode");return; }
-        PauseGameMode=Mode;
-        GetWorld()->GetWorldSettings()->ForceNetUpdate();
-    }
+    // 입장 시 월드 일시정지는 사용하지 않는다(bPauseWorldForEntry 무시). 안내창은 전투 중 계속 표시된다.
     if (bSpawnConfiguredMembers)
     {
         // 한 프레임에 몰아서 생성하면 입장 시 프레임이 멈추므로, 이후 Tick에서 나눠 생성한다.
@@ -375,7 +366,7 @@ void UWHRoomCurseComponent::CompleteEncounterStart()
         Assignments.Add(Assignment);AssignedPawns.AddDefaulted();ApplyAssignment(Assignments.Num()-1);
     }
     PauseStartedReal=FPlatformTime::Seconds();
-    if (bEnableEntryPresentation || bPauseWorldForEntry) State=EWHCurseRoomState::Intro;else BeginCombat();
+    BeginCombat();
     GetOwner()->ForceNetUpdate();
     UE_LOG(LogWHCurseRoom,Log,TEXT("Started configured encounter: %d members, %d groups, %d participants"),Members.Num(),Groups.Num(),Assignments.Num());
 }
@@ -614,25 +605,30 @@ void UWHRoomCurseComponent::UpdateLocalPresentation()
         auto* PC=It->Get();if (!PC || !PC->IsLocalController()) continue;
         const auto* Assignment=Assignments.FindByPredicate([&](const FWHCurseAssignment& A){return A.Player==PC->PlayerState;});
         auto* Widget=LocalWidgets.FindRef(PC).Get();
-        if (bEnableEntryPresentation && State==EWHCurseRoomState::Intro && Assignment && IntroWidgetClass)
-        {
-            if (!Widget)
-            {
-                Widget=CreateWidget<UWHCurseIntroWidget>(PC,IntroWidgetClass);if (!Widget) continue;
-                Widget->AddToViewport(200);Widget->SetAlignmentInViewport(FVector2D(.5,.5));
-                int32 Width=1280,Height=720;PC->GetViewportSize(Width,Height);
-                Widget->SetPositionInViewport(FVector2D(Width*.5f,180.f),false);LocalWidgets.Add(PC,Widget);
-            }
-            TArray<FWHCursePresentationStruct> Entries;
+        // 전투 중(클리어 전까지) 계속 표시한다. 주술사 처치로 풀린 저주 줄은 빠지고, 남은 저주가 없으면 닫는다.
+        TArray<FWHCursePresentationStruct> Entries;uint32 Signature=0;
+        if (Assignment && State==EWHCurseRoomState::Combat)
             for (const auto& Selection:Assignment->Curses) if (Selection.bActive && Groups.IsValidIndex(Selection.Group))
             {
+                Signature=HashCombine(Signature,GetTypeHash(Selection.Group*32+int32(Selection.Kind)+1));
                 FWHCursePresentationStruct Entry;
                 const float Reduction=Selection.Kind==EWHCurseKind::Slow?SlowReduction:Selection.Kind==EWHCurseKind::AttackDown?AttackReduction:DefenseReduction;
                 Entry.Description=Describe(Selection.Kind,Reduction);Entry.Icon=IconFor(Selection.Kind);Entry.Color=Groups[Selection.Group].DisplayColor;Entries.Add(Entry);
             }
-            Widget->SetDesiredSizeInViewport(FVector2D(680,110+60*Entries.Num()));Widget->PresentCurses(IntroHeading,Entries);
+        if (bEnableEntryPresentation && IntroWidgetClass && !Entries.IsEmpty())
+        {
+            if (!Widget)
+            {
+                Widget=CreateWidget<UWHCurseIntroWidget>(PC,IntroWidgetClass);if (!Widget) continue;
+                // 좌측 상단 고정(슬레이트 단위 오프셋).
+                Widget->AddToViewport(200);Widget->SetAlignmentInViewport(FVector2D::ZeroVector);
+                Widget->SetPositionInViewport(FVector2D(32.f,32.f),false);LocalWidgets.Add(PC,Widget);LocalSignatures.Remove(PC);
+            }
+            // 계속 떠 있으므로 내용이 바뀔 때만 다시 그린다.
+            if (const uint32* Last=LocalSignatures.Find(PC);!Last || *Last!=Signature)
+            { Widget->SetDesiredSizeInViewport(FVector2D(680,110+60*Entries.Num()));Widget->PresentCurses(IntroHeading,Entries);LocalSignatures.Add(PC,Signature); }
         }
-        else if (Widget) { Widget->RemoveFromParent();LocalWidgets.Remove(PC); }
+        else if (Widget) { Widget->RemoveFromParent();LocalWidgets.Remove(PC);LocalSignatures.Remove(PC); }
     }
 }
 void UWHRoomCurseComponent::EndPlay(const EEndPlayReason::Type Reason)
@@ -644,5 +640,5 @@ void UWHRoomCurseComponent::EndPlay(const EEndPlayReason::Type Reason)
         { if (Member.Protection.IsValid()) ASC->RemoveActiveGameplayEffect(Member.Protection);if (Member.Enrage.IsValid()) ASC->RemoveActiveGameplayEffect(Member.Enrage); }
     }
     for (auto& Pair:LocalWidgets) if (auto* Widget=Pair.Value.Get()) Widget->RemoveFromParent();
-    LocalWidgets.Reset();Super::EndPlay(Reason);
+    LocalWidgets.Reset();LocalSignatures.Reset();Super::EndPlay(Reason);
 }

@@ -31,6 +31,11 @@ int32 AWHGameMode::GetTotalFloors() const
 	return ActiveDungeonConfig ? ActiveDungeonConfig->GetTotalFloors() : 0;
 }
 
+bool AWHGameMode::ShouldStartRunFlow() const
+{
+	return bStartRunFlow && (GetNetMode() == NM_DedicatedServer || bSoloRun);
+}
+
 void AWHGameMode::ChangeRunPhase(TSubclassOf<UWHRunStateBase> NewPhaseStateClass)
 {
 	if (AWHGameState* WHGameState = GetGameState<AWHGameState>())
@@ -53,7 +58,6 @@ void AWHGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	bSoloRun = GetNetMode() == NM_Standalone && UGameplayStatics::HasOption(Options, TEXT("Solo"));
-	ActiveDungeonConfig = DungeonConfigOverride ? DungeonConfigOverride.Get() : GetDefault<UWHDungeonSettings>()->DungeonConfig.LoadSynchronous();
 
 	if (bSoloRun && UGameplayStatics::HasOption(Options, TEXT("Resume")))
 	{
@@ -80,11 +84,19 @@ void AWHGameMode::InitGameState()
 
 void AWHGameMode::StartPlay()
 {
-	Super::StartPlay();
-
 	// Hub 등 로컬 레벨도 이 GameMode를 쓰므로, 런은 데디서버나 솔로 런(?Solo)에서만 시작한다.
 	// (에디터 PIE "Play As Client"도 데디서버로 뜨므로 그대로 테스트 가능)
-	if (bStartRunFlow && (GetNetMode() == NM_DedicatedServer || bSoloRun))
+	// 던전 설정은 층 모드 → 방 BP → 몬스터까지 하드 참조라 런을 돌릴 때만 올린다.
+	// 넷 모드가 확정된 여기서 판정한다 (PIE 데디서버는 InitGame 시점에 아직 넷 드라이버가 없을 수 있다).
+	const bool bRunFlow = ShouldStartRunFlow();
+	if (bRunFlow)
+	{
+		ActiveDungeonConfig = DungeonConfigOverride ? DungeonConfigOverride.Get() : GetDefault<UWHDungeonSettings>()->DungeonConfig.LoadSynchronous();
+	}
+
+	Super::StartPlay();
+
+	if (bRunFlow)
 	{
 		ChangeRunPhase(UWHRunState_Staging::StaticClass());
 	}

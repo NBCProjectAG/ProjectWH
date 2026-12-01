@@ -161,6 +161,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") bool bCleanupMonsterAttacksOnClear = false;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Flow") bool bReapplyCursesWhileActive = false;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Intro") bool bEnableEntryPresentation = false;
+    /** 현재 사용하지 않음: 입장 시 일시정지 없이 바로 전투를 시작한다. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Intro") bool bPauseWorldForEntry = false;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Intro", meta=(ClampMin="0.1")) float IntroSeconds = 2.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Curse|Intro") FText IntroHeading;
@@ -246,6 +247,7 @@ private:
     TArray<FLeaderSummon> ActiveSummons;
     TArray<TWeakObjectPtr<AWHCharacter>> AssignedPawns;
     TMap<TWeakObjectPtr<APlayerController>,TWeakObjectPtr<UWHCurseIntroWidget>> LocalWidgets;
+    TMap<TWeakObjectPtr<APlayerController>,uint32> LocalSignatures;
     TWeakObjectPtr<AGameModeBase> PauseGameMode;
     double PauseStartedReal = 0.;
     double NextCheckReal = 0.;

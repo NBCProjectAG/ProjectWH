@@ -31,6 +31,8 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual float GetSpawnerStartDelay() const { return 0.f; }
+	virtual void OnChoiceUsed() {}
 
 	/** For a separately placed actor. Child Actors find their parent room automatically. */
 	UPROPERTY(EditInstanceOnly, Category = "WH|Room|Choice")

@@ -122,6 +122,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Progression", meta = (ClampMin = "0.0"))
 	float RoomTransitionFadeSeconds = 0.3f;
 
+	/** 순간이동 후 방을 시작하고 화면이 밝아지기 전까지 암전을 유지하는 시간 (몬스터 스폰·복제 여유) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Progression", meta = (ClampMin = "0.0", Units = "s"))
+	float RoomArrivalHoldSeconds = 0.25f;
+
 	// ── 층 전환 컷신 ──
 
 	/** 화톳불 방 포탈로 들어가는 컷신 (AWHBonfirePortal 기준). 끝나면 다음 층 생성 */
