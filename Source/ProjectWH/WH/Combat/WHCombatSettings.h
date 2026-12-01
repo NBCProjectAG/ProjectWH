@@ -11,6 +11,16 @@ class UDataTable;
 class UGameplayEffect;
 class USoundBase;
 
+/** 맞는 소리 한 종류의 소리들. 맞을 때마다 하나를 무작위로 고른다 */
+USTRUCT(BlueprintType)
+struct FWHHitSoundSetStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Sound")
+	TArray<TSoftObjectPtr<USoundBase>> Sounds;
+};
+
 /**
  * 프로젝트 설정 → Game → WH Combat. 전투 공통 연출 규칙.
  * 화면 흔들림은 5단계로 미리 정해 두고, 스킬·투사체 BP는 "몇 단계"만 고른다 (0 = 안 흔듦).
@@ -27,9 +37,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Sound")
 	TSoftObjectPtr<USoundBase> HitDealtSound;
 
-	/** 타격 표 줄의 맞는 소리 종류별 소리. 표에 없는 종류·빈 종류는 HitDealtSound */
+	/** 타격 표 줄의 맞는 소리 종류별 소리 (여러 개면 맞을 때마다 하나를 무작위로). 표에 없는 종류·빈 종류는 HitDealtSound */
 	UPROPERTY(Config, EditAnywhere, Category = "Sound", meta = (Categories = "Damage.HitSound"))
-	TMap<FGameplayTag, TSoftObjectPtr<USoundBase>> HitSounds;
+	TMap<FGameplayTag, FWHHitSoundSetStruct> HitSounds;
 
 	/** 모든 단계가 같이 쓰는 흔들림. 단계는 세기(배율)만 다르다 */
 	UPROPERTY(Config, EditAnywhere, Category = "Camera Shake")

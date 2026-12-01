@@ -11,6 +11,16 @@
 class ALevelSequenceActor;
 class ULevelSequencePlayer;
 
+/** 맞는 소리 한 종류의 올려 쥔 소리들 (WH Combat HitSounds 또는 기본 HitDealtSound) */
+USTRUCT()
+struct FWHLoadedHitSoundsStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class USoundBase>> Sounds;
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnBonfireCutsceneDelegate, EWHBonfireCutsceneType, Type);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnQuickSlotMenuRequestedDelegate);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FWHOnQuickSlotItemUsedDelegate);
@@ -179,7 +189,7 @@ private:
 
 	/** 맞는 소리 종류별로 처음 맞혔을 때 올려 쥔다 (빈 태그 = 기본 소리) */
 	UPROPERTY(Transient)
-	TMap<FGameplayTag, TObjectPtr<class USoundBase>> LoadedHitSounds;
+	TMap<FGameplayTag, FWHLoadedHitSoundsStruct> LoadedHitSounds;
 
 	void PlayCutscene(EWHBonfireCutsceneType Type, ULevelSequence* Sequence, const FTransform& Origin);
 

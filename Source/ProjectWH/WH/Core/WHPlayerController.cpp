@@ -264,14 +264,27 @@ void AWHPlayerController::Client_ShowCombatText_Implementation(FVector_NetQuanti
 
 	if (Type == EWHCombatTextType::DamageDealt || Type == EWHCombatTextType::CriticalDealt)
 	{
-		TObjectPtr<USoundBase>* HitSound = LoadedHitSounds.Find(HitSoundTag);
-		if (!HitSound)
+		FWHLoadedHitSoundsStruct* Loaded = LoadedHitSounds.Find(HitSoundTag);
+		if (!Loaded)
 		{
+			Loaded = &LoadedHitSounds.Add(HitSoundTag);
 			const UWHCombatSettings* Settings = GetDefault<UWHCombatSettings>();
-			const TSoftObjectPtr<USoundBase>* TagSound = Settings->HitSounds.Find(HitSoundTag);
-			HitSound = &LoadedHitSounds.Add(HitSoundTag, (TagSound && !TagSound->IsNull() ? *TagSound : Settings->HitDealtSound).LoadSynchronous());
+			if (const FWHHitSoundSetStruct* Set = Settings->HitSounds.Find(HitSoundTag))
+			{
+				for (const TSoftObjectPtr<USoundBase>& Sound : Set->Sounds)
+				{
+					if (USoundBase* LoadedSound = Sound.LoadSynchronous())
+					{
+						Loaded->Sounds.Add(LoadedSound);
+					}
+				}
+			}
+			if (Loaded->Sounds.IsEmpty())
+			{
+				Loaded->Sounds.Add(Settings->HitDealtSound.LoadSynchronous());
+			}
 		}
-		UGameplayStatics::PlaySound2D(this, *HitSound);
+		UGameplayStatics::PlaySound2D(this, Loaded->Sounds[FMath::RandRange(0, Loaded->Sounds.Num() - 1)]);
 	}
 }
 
