@@ -173,6 +173,9 @@ private:
 	UWHRunStateBase* GetCurrentRunState() const;
 	void HandleAllPlayersLoaded();
 
+	/** 이 맵에서 런(층 생성/페이즈)을 돌리는가: 데디서버나 솔로 런. 허브 같은 로컬 레벨은 아니다 */
+	bool ShouldStartRunFlow() const;
+
 	/** 사망자는 살아있는 팀원을, 생존자는 자기 캐릭터를 보도록 카메라 대상을 맞춘다 */
 	void UpdateSpectatorViewTargets();
 

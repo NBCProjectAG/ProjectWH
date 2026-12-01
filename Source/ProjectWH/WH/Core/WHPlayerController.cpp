@@ -26,6 +26,43 @@
 #include "Net/UnrealNetwork.h"
 #include "Kismet/GameplayStatics.h"
 #include "WH/Combat/WHCombatSettings.h"
+#include "WH/World/WHHubEnvironmentTransition.h"
+
+void AWHPlayerController::Client_BeginHubEnvironmentFade_Implementation(
+	AWHHubEnvironmentTransition* Transition, uint32 Sequence, bool bRuined)
+{
+	if (IsValid(Transition))
+	{
+		Transition->BeginRemotePlayerFade(*this, Sequence, bRuined);
+	}
+}
+
+void AWHPlayerController::Server_ConfirmHubEnvironmentFade_Implementation(
+	AWHHubEnvironmentTransition* Transition, uint32 Sequence)
+{
+	if (IsValid(Transition))
+	{
+		Transition->ConfirmRemotePlayerFade(*this, Sequence);
+	}
+}
+
+void AWHPlayerController::Client_RevealHubEnvironment_Implementation(
+	AWHHubEnvironmentTransition* Transition, uint32 Sequence, bool bRuined)
+{
+	if (IsValid(Transition))
+	{
+		Transition->WaitForRemotePlayerReveal(*this, Sequence, bRuined);
+	}
+}
+
+void AWHPlayerController::Server_ConfirmHubEnvironmentReady_Implementation(
+	AWHHubEnvironmentTransition* Transition, uint32 Sequence)
+{
+	if (IsValid(Transition))
+	{
+		Transition->ConfirmRemotePlayerReady(*this, Sequence);
+	}
+}
 
 AWHPlayerController::AWHPlayerController()
 {

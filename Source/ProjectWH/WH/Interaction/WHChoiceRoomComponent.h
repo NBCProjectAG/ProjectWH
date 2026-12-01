@@ -49,6 +49,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	void OpenRoom(int32 SlotIndex);
+	bool CanCompleteRoom(int32 SlotIndex) const;
 	bool CompleteRoom(int32 SlotIndex);
 
 protected:

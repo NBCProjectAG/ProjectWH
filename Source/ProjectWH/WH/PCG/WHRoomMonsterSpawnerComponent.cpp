@@ -7,6 +7,8 @@
 #include "Rooms/DungeonRoomBase.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "AbilitySystemComponent.h"
+#include "AIController.h"
+#include "BrainComponent.h"
 #include "TimerManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
@@ -207,7 +209,10 @@ void UWHRoomMonsterSpawnerComponent::StartSpawning()
 	CompletedWaveCount = 0;
 	if (bSpawning)
 	{
+		// 첫 웨이브만 AI를 잠시 멈춘다 (입구가 막혀 나중에 재시도로 나오는 몬스터는 제외)
+		bHoldingFirstWaveAI = true;
 		SpawnSequenceWave();
+		bHoldingFirstWaveAI = false;
 	}
 	if (bSpawning && CanSpawn())
 	{
@@ -288,6 +293,7 @@ AWHMonsterCharacterBase* UWHRoomMonsterSpawnerComponent::TrySpawnFromEntrances(T
 	for (int32 Offset = 0; Offset < Exits.Num(); ++Offset)
 		if (AWHMonsterCharacterBase* Monster = Exits[(FirstExit + Offset) % Exits.Num()]->SpawnMonster(MonsterClass))
 		{
+			if (bHoldingFirstWaveAI) HoldMonsterAI(Monster, FirstWaveAIDelaySeconds);
 			SpawnedMonsters.Add(Monster);
 			RoomComponent->RegisterRoomMonster(Monster);
 			return Monster;
@@ -414,6 +420,7 @@ int32 UWHRoomMonsterSpawnerComponent::SpawnWave()
 				Cast<AWHMonsterCharacterBase>(GetWorld()->SpawnActor<AActor>(MonsterClass,FTransform(FRotator(0.f, Yaw, 0.f),SpawnLocation)));
 			if (Monster)
 			{
+				if (bHoldingFirstWaveAI) HoldMonsterAI(Monster, FirstWaveAIDelaySeconds);
 				SpawnedMonsters.Add(Monster);
 				RoomComponent->RegisterRoomMonster(Monster);
 				++SpawnedCount;
@@ -423,6 +430,32 @@ int32 UWHRoomMonsterSpawnerComponent::SpawnWave()
 		}
 	}
 	return SpawnedCount;
+}
+
+void UWHRoomMonsterSpawnerComponent::HoldMonsterAI(AWHMonsterCharacterBase* Monster, float Seconds)
+{
+	if (Seconds <= 0.f || !IsValid(Monster) || !Monster->HasAuthority())
+	{
+		return;
+	}
+
+	// AutoPossessAI로 SpawnActor 안에서 이미 빙의·BT 시작이 끝난 상태
+	AAIController* AI = Cast<AAIController>(Monster->GetController());
+	UBrainComponent* Brain = AI ? AI->GetBrainComponent() : nullptr;
+	if (!Brain)
+	{
+		return;
+	}
+
+	static const FString HoldReason = TEXT("WHRoomArrival");
+	Brain->PauseLogic(HoldReason);
+	AI->StopMovement();
+
+	FTimerHandle ResumeHandle;
+	Monster->GetWorldTimerManager().SetTimer(ResumeHandle, FTimerDelegate::CreateWeakLambda(Brain, [Brain]()
+	{
+		Brain->ResumeLogic(HoldReason);
+	}), Seconds, false);
 }
 
 void UWHRoomMonsterSpawnerComponent::StopSpawning()

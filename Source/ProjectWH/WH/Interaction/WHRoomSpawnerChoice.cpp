@@ -121,8 +121,9 @@ void AWHRoomSpawnerChoice::TryUse(APawn* InteractingPawn)
 		return;
 	}
 
-	if (Room->TrySelectSpawnerGroup(SpawnerNumber))
+	if (Room->TrySelectSpawnerGroup(SpawnerNumber, GetSpawnerStartDelay()))
 	{
 		Room->SetCompletionButtonsEnabled(EWHRoomCompletionResultType::GiveUp, false);
+		OnChoiceUsed();
 	}
 }

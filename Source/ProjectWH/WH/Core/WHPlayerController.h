@@ -9,6 +9,7 @@
 #include "WHPlayerController.generated.h"
 
 class ALevelSequenceActor;
+class AWHHubEnvironmentTransition;
 class ULevelSequencePlayer;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FWHOnBonfireCutsceneDelegate, EWHBonfireCutsceneType, Type);
@@ -86,6 +87,18 @@ public:
 	/** 허브 파티 오브젝트와 상호작용 → 이 화면에 파티 창 (방 목록 / 만들기 / 참가) (Message.Party.BoardOpened) */
 	UFUNCTION(Client, Reliable)
 	void Client_OpenPartyBoard();
+
+	UFUNCTION(Client, Reliable)
+	void Client_BeginHubEnvironmentFade(AWHHubEnvironmentTransition* Transition, uint32 Sequence, bool bRuined);
+
+	UFUNCTION(Server, Reliable)
+	void Server_ConfirmHubEnvironmentFade(AWHHubEnvironmentTransition* Transition, uint32 Sequence);
+
+	UFUNCTION(Client, Reliable)
+	void Client_RevealHubEnvironment(AWHHubEnvironmentTransition* Transition, uint32 Sequence, bool bRuined);
+
+	UFUNCTION(Server, Reliable)
+	void Server_ConfirmHubEnvironmentReady(AWHHubEnvironmentTransition* Transition, uint32 Sequence);
 
 	/** 층 이동 로딩화면 덮기 / 걷기 (UWHRunState_Floor가 층 생성 시작·완료 때 호출). 이 클라 화면에서만 */
 	UFUNCTION(Client, Reliable)

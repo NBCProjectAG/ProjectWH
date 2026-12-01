@@ -114,6 +114,13 @@ public:
 		meta = (EditCondition = "SpawnRotationMode == EWHMonsterSpawnRotationMode::RoomRelative", UIMin = "-180.0", UIMax = "180.0"))
 	float SpawnYaw = 0.f;
 
+	/** 첫 웨이브 몬스터의 AI를 이 시간만큼 멈춘다. 방 이동 암전(도착 대기 + 페이드인) 동안 먼저 움직이지 않게 한다. 0이면 끄기 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spawner|Wave", meta = (ClampMin = "0.0", Units = "s"))
+	float FirstWaveAIDelaySeconds = 0.6f;
+
+	/** 서버: 몬스터의 AI 로직과 이동을 Seconds 동안 멈췄다가 다시 켠다. 스폰 직후(자동 빙의 후) 호출 */
+	static void HoldMonsterAI(AWHMonsterCharacterBase* Monster, float Seconds);
+
 	/** Server: spawn now, then repeat if RepeatInterval > 0. Can be called by a room gimmick. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Spawner")
 	void StartSpawning();
@@ -167,6 +174,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TSubclassOf<AWHMonsterCharacterBase>> PendingEntranceSpawns;
 	int32 CompletedWaveCount = 0;
+	bool bHoldingFirstWaveAI = false;
 	bool bHasStarted = false;
 	bool bSpawning = false;
 	bool bSourceSpawnFailed = false;

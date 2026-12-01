@@ -31,6 +31,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spot Spawner")
 	FName SpawnGroup = NAME_None;
 
+	/** 스폰한 몬스터의 AI를 이 시간만큼 멈춘다. 방 이동 암전(도착 대기 + 페이드인) 동안 먼저 움직이지 않게 한다. 0이면 끄기 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Spot Spawner", meta = (ClampMin = "0.0", Units = "s"))
+	float FirstWaveAIDelaySeconds = 0.6f;
+
 	/** Server: spawn the configured monsters once while the room is active. Returns the number spawned. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "WH|Spot Spawner")
 	int32 StartSpawning();

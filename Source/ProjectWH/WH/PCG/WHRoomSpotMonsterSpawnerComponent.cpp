@@ -1,6 +1,7 @@
 #include "WHRoomSpotMonsterSpawnerComponent.h"
 
 #include "WHMonsterSpawnSpotComponent.h"
+#include "WHRoomMonsterSpawnerComponent.h"
 #include "WHRoomComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "Components/CapsuleComponent.h"
@@ -149,6 +150,8 @@ int32 UWHRoomSpotMonsterSpawnerComponent::StartSpawning()
 			}
 			continue;
 		}
+		// 스팟 스포너는 한 번만 스폰하므로 전부 첫 웨이브
+		UWHRoomMonsterSpawnerComponent::HoldMonsterAI(Monster, FirstWaveAIDelaySeconds);
 		RoomComponent->RegisterRoomMonster(Monster);
 		++SpawnedCount;
 	}

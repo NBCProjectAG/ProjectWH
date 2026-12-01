@@ -41,6 +41,7 @@ void UWHRoomProgression::Start(ADungeonGenerator* Generator, const UWHFloorModeD
 {
 	CountdownSeconds = Config->RoomAdvanceCountdownSeconds;
 	FadeSeconds = Config->RoomTransitionFadeSeconds;
+	ArrivalHoldSeconds = Config->RoomArrivalHoldSeconds;
 	Connections = Generator->GetConnections();
 	CurrentRoom = Generator->GetStartRoom();
 	for (ADungeonRoomBase* NodeRoom : Generator->GetRooms()) NodeRooms.Add(NodeRoom);
@@ -462,7 +463,7 @@ bool UWHRoomProgression::StartAtBonfireRoom()
 void UWHRoomProgression::TeleportIntoTarget()
 {
 	const FDungeonConnectionStruct& Connection = Connections[AdvancingConnection];
-	const UWHRoomComponent* Target = AdvanceTarget.Get();
+	UWHRoomComponent* Target = AdvanceTarget.Get();
 	if (!Target)
 	{
 		ReleaseAdvancingPlayers(true);
@@ -490,9 +491,28 @@ void UWHRoomProgression::TeleportIntoTarget()
 		}
 	}
 
-	for (const AWHCharacter* Character : Characters)
+	// 화면이 까만 동안 방을 시작해 몬스터가 스폰되는 모습을 가린다.
+	// 화톳불 방은 시작하면 층 전환이 이어지므로 기존대로 화면이 밝아진 뒤(FinishAdvance) 시작한다.
+	if (Target->GetRoomType() != EWHRoomType::Bonfire)
 	{
-		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+		Target->StartRoom();
+		// 방 시작으로 층이 끝나 Stop()이 불렸다면 이동 정리는 이미 끝났다
+		if (AdvancingConnection == INDEX_NONE)
+		{
+			return;
+		}
+	}
+
+	// 스폰된 몬스터가 클라이언트에 복제될 시간을 두고 밝힌다
+	GetWorld()->GetTimerManager().SetTimer(AdvanceTimerHandle, this, &UWHRoomProgression::BeginArrivalFadeIn, FMath::Max(ArrivalHoldSeconds, KINDA_SMALL_NUMBER), false);
+}
+
+void UWHRoomProgression::BeginArrivalFadeIn()
+{
+	for (const TWeakObjectPtr<AWHCharacter>& WeakCharacter : AdvancingCharacters)
+	{
+		const AWHCharacter* Character = WeakCharacter.Get();
+		if (APlayerController* PC = Character ? Cast<APlayerController>(Character->GetController()) : nullptr)
 		{
 			PC->ClientSetCameraFade(true, FColor::Black, FVector2D(1.f, 0.f), FadeSeconds, false, false);
 		}
@@ -506,7 +526,7 @@ void UWHRoomProgression::FinishAdvance()
 	ReleaseAdvancingPlayers(false);
 	AdvancingConnection = INDEX_NONE;
 
-	// 화면이 밝아지는 순간 방 시작
+	// 일반 방은 암전 중에 이미 시작했다(StartRoom은 중복 호출 시 무시). 화톳불 방은 화면이 밝아지는 지금 시작
 	if (UWHRoomComponent* Target = AdvanceTarget.Get())
 	{
 		Target->StartRoom();
