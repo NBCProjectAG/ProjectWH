@@ -1,6 +1,9 @@
 #include "WHLichCombatAI.h"
+#include "WH/Monster/Boss/Lich/PhaseTwo/WHLichCocoon.h"
 #include "WH/Monster/Boss/Lich/Skills/WHLichSpear.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimSequence.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 #include "WH/Monster/Boss/Lich/PhaseTwo/WHLichLifeVessel.h"
@@ -104,6 +107,10 @@ UWHLichCombatAI::UWHLichCombatAI()
     PrimaryComponentTick.bCanEverTick = true;
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere"));
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Violet(TEXT("/Game/WH/Monster/VFX/Lich/LifeVessel/M_LichVesselShield"));
+    static ConstructorHelpers::FObjectFinder<USkeletalMesh> Reaper(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/SK_AbyssalReaper"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Idle(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/A_ReaperIdle"));
+    ReaperMesh = Reaper.Object;
+    ReaperIdle = Idle.Object;
     ShieldMesh = Sphere.Object;
     ShieldMaterial = Violet.Object;
 }
@@ -163,7 +170,7 @@ bool UWHLichCombatAI::Plan()
 {
     if (IsChangingPhase()) return false;
     auto* Boss=Cast<AWHMonsterCharacterBase>(GetOwner());
-    if (!Boss || Boss->IsDead() || !Spells || !Spells->CanChooseSpell())
+    if (!Boss || Boss->IsDead() || !Spells || Spells->IsHeavyStaggerActive())
     {
         StopCombat();
         return false;
@@ -175,6 +182,8 @@ bool UWHLichCombatAI::Plan()
         ActiveSkill=nullptr;
         ExtraRecovery=Now+Spells->Cooldown;
     }
+    // Readiness gates the next decision, not the lifetime of an action in progress.
+    if (!Spells->CanChooseSpell()) { StopCombat(); return false; }
     if (Now<ExtraRecovery) return false;
 
     TArray<APawn*,TInlineAllocator<4>> Players;
@@ -369,6 +378,7 @@ void UWHLichCombatAI::SpawnLifeVessels(const FVector& Center)
                 Spot.Z = Hit.ImpactPoint.Z;
             if (auto* Vessel = GetWorld()->SpawnActor<AWHLichLifeVessel>(LifeVesselClass, Spot, Facing, Params))
             {
+                if (bFinalRitualAttempted) Vessel->UseFinalRitualColors();
                 LifeVessels.Add(Vessel);
                 Vessel->OnBroken.AddDynamic(this, &ThisClass::OnVesselBroken);
             }
@@ -396,14 +406,30 @@ void UWHLichCombatAI::ChangeVesselHealthPercent(float Percent)
 void UWHLichCombatAI::OnVesselBroken(AWHBreakableProp* Vessel)
 {
     Vessel->OnBroken.RemoveDynamic(this, &ThisClass::OnVesselBroken);
-    if (!LifeVessels.ContainsByPredicate([](const auto& V){ return V.IsValid() && !V->bBroken && V->CurrentHealth > 0.f; }))
+    const bool bLastVessel = !LifeVessels.ContainsByPredicate([](const auto& V){ return V.IsValid() && !V->bBroken && V->CurrentHealth > 0.f; });
+    if (bLastVessel)
     {
         SetVesselShield(false);
         for (const auto& Remaining : LifeVessels)
             if (Remaining.IsValid()) Remaining->BeginPedestalSink();
     }
-    const float Loss = CombatPhase == ECombatPhase::Three ? ThirdPhaseBreakPercent : VesselBreakPercent;
+    const float Loss = bFinalRitualAttempted ? ThirdPhaseBreakPercent : VesselBreakPercent;
     ChangeVesselHealthPercent(-FMath::Max(0.f, Loss));
+    if (bLastVessel && bFinalRitualAttempted)
+    {
+        const auto* Boss = CastChecked<AWHMonsterCharacterBase>(GetOwner());
+        if (const auto* ASC = Boss->GetAbilitySystemComponent())
+        {
+            const float Health = ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute());
+            const float Maximum = ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
+            if (!Boss->IsDead() && Maximum > 0.f && Health >= Maximum * .5f)
+            {
+                CocoonStart = GetWorld()->GetTimeSeconds();
+                OnRep_CocoonStart();
+                GetOwner()->ForceNetUpdate();
+            }
+        }
+    }
 }
 
 void UWHLichCombatAI::UpdateVesselRitual(float DeltaTime)
@@ -414,6 +440,18 @@ void UWHLichCombatAI::UpdateVesselRitual(float DeltaTime)
     if (Alive == 0)
     {
         SetVesselShield(false);
+        if (CocoonStart != 0.)
+        {
+            const double Age = GetWorld()->GetTimeSeconds() - CocoonStart;
+            if (Age >= AWHLichCocoon::RevealTime && !bReaperForm)
+            {
+                CombatPhase = ECombatPhase::Three;
+                bReaperForm = true;
+                OnRep_ReaperForm();
+                GetOwner()->ForceNetUpdate();
+            }
+            if (Age < AWHLichCocoon::Duration) return;
+        }
         FVector Position = GetOwner()->GetActorLocation();
         if (DescentProgress < 0.f)
         {
@@ -437,7 +475,7 @@ void UWHLichCombatAI::UpdateVesselRitual(float DeltaTime)
         GetOwner()->SetActorLocation(Position, true);
     }
 
-    const bool bFixedHealing = CombatPhase == ECombatPhase::Three;
+    const bool bFixedHealing = bFinalRitualAttempted;
     const float Interval = FMath::Max(.1f, bFixedHealing ? ThirdPhaseHealInterval : VesselHealInterval);
     HealElapsed += DeltaTime;
     if (HealElapsed >= Interval)
@@ -471,7 +509,7 @@ void UWHLichCombatAI::EndPlay(const EEndPlayReason::Type EndPlayReason)
 bool UWHLichCombatAI::UpdateBlink(double Now)
 {
     if (!IsValid(CombatArena)) { BlinkAt=-1.; bPhaseChangePending=false; return false; }
-    if (bVesselRitual || CombatPhase == ECombatPhase::Three || Now<NextBlinkCheck) return false;
+    if (bVesselRitual || bFinalRitualAttempted || Now<NextBlinkCheck) return false;
     auto* Boss=Cast<AWHMonsterCharacterBase>(GetOwner());
     if (!Boss || Boss->IsDead()) { BlinkAt=-1.; bPhaseChangePending=false; return false; }
     if (BlinkAt<0.)
@@ -517,8 +555,12 @@ bool UWHLichCombatAI::UpdateBlink(double Now)
     {
         Boss->GetCharacterMovement()->StopMovementImmediately();
         Boss->ForceNetUpdate();
-        if (CombatPhase == ECombatPhase::Two) ClearLifeVessels();
-        CombatPhase = CombatPhase == ECombatPhase::One ? ECombatPhase::Two : ECombatPhase::Three;
+        if (CombatPhase == ECombatPhase::Two)
+        {
+            ClearLifeVessels();
+            bFinalRitualAttempted = true;
+        }
+        else CombatPhase = ECombatPhase::Two;
         bPhaseChangePending=false;
         HealElapsed = 0.f;
         SpawnLifeVessels(Floor);

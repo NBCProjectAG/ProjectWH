@@ -9,6 +9,7 @@ class PROJECTWH_API AWHLichLifeVessel : public AWHBreakableProp
     GENERATED_BODY()
 public:
     AWHLichLifeVessel();
+    void UseFinalRitualColors();
     void BeginPedestalSink();
     bool IsPedestalSinking() const { return SinkStartTime >= 0.; }
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -19,6 +20,10 @@ private:
     UPROPERTY() TObjectPtr<class UProceduralMeshComponent> LifeCurrent;
     UPROPERTY(ReplicatedUsing=OnRep_SinkStartTime) double SinkStartTime = -1.;
     UFUNCTION() void OnRep_SinkStartTime();
+    UPROPERTY(ReplicatedUsing=ApplyRitualColors) bool bFinalRitualColors = false;
+    UFUNCTION() void ApplyRitualColors();
+    UPROPERTY() TObjectPtr<UMaterialInterface> CrimsonCurrent;
+    UPROPERTY() TObjectPtr<UMaterialInterface> CrimsonShard;
     FVector PedestalStart;
     double SinkDistance = 0.;
     TArray<FVector> Points;

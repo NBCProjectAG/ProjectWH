@@ -28,7 +28,7 @@
 
 namespace
 {
-    constexpr float RainFlightTime=.30f;
+    constexpr float RainFlightTime=.18f;
     constexpr float SpearRiseTime=.45f;
     constexpr float SubmergeTime=.34f;
     constexpr float WaterAfterglow=.42f;

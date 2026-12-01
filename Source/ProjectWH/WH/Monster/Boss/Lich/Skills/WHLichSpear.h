@@ -85,11 +85,11 @@ public:
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="낙하 범위 반경",Units="cm",ClampMin="10"))
     float RainRadius=145.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="창비 추적 속도",Units="cm/s",ClampMin="0"))
-    float RainSpeed=330.f;
+    float RainSpeed=760.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="첫 착탄 전방 거리",ClampMin="0",Units="cm"))
     float RainStartOffset=150.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="초기 접근 속도",ClampMin="1",Units="cm/s"))
-    float RainApproachSpeed=900.f;
+    float RainApproachSpeed=1200.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="창비 피해 간격",Units="s",ClampMin=".1"))
     float RainHitInterval=.5f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="창비 1회 피해",ClampMin="0"))

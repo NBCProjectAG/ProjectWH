@@ -352,6 +352,11 @@ protected:
 
 	// 메시지와 현재 상태 확인의 중복 처리 방지
 	bool bCorpseRemovalStarted = false;
+    UPROPERTY(ReplicatedUsing=OnRep_CorpseDissolveAt) double CorpseDissolveAt = -1.;
+    UFUNCTION() void OnRep_CorpseDissolveAt();
+    FTimerHandle CorpseTimer;
+    void ScheduleCorpseDissolve(float Delay);
+    void StartCorpseDissolve();
 
 	// 디졸브 및 시체 제거까지의 시간
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly,

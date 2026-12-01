@@ -10,6 +10,7 @@ struct FWHScytheCast
     UPROPERTY() double Start = -1.;
     UPROPERTY() FVector_NetQuantize10 Origin = FVector::ZeroVector;
     UPROPERTY() bool bReverse = false;
+    UPROPERTY() uint8 Strike = 0;
     UPROPERTY() float Yaw = 0.f;
 };
 
@@ -29,6 +30,12 @@ public:
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="낫날 재질",ToolTip="소환한 낫의 날 표면에 사용하는 재질입니다.")) TObjectPtr<class UMaterialInterface> BladeMaterial;
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="공중 낫 크기 배율",ToolTip="공중에 소환하는 낫의 기본 크기에 곱하는 값입니다.", ClampMin="0.25", ClampMax="5")) float WeaponScale=2.2f;
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="베기 바닥 경고 재질",ToolTip="베기 전 낫날의 경로를 바닥에 표시하는 재질입니다.")) TObjectPtr<class UMaterialInterface> GroundMaterial;
+    UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="낫날 잔상 시간", ToolTip="낫날이 지나간 자리에 잔상이 남는 시간입니다. 0이면 표시하지 않습니다.", ClampMin="0", Units="s"))
+    float TrailLifetime = .28f;
+    UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="낫 휘두름음"))
+    TObjectPtr<class USoundBase> SwingSound;
+    UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="강화 마지막 베기 추가 예고", ClampMin="0", Units="s"))
+    float FinalHold = .32f;
     virtual bool CanPlanFor_Implementation(APawn* Target) const override;
     virtual bool StartSkill_Implementation(APawn* Target) override;
     virtual bool IsSkillRunning_Implementation() const override {return Cast.Start>=0.;}
@@ -43,12 +50,22 @@ private:
     UPROPERTY(Transient) TObjectPtr<class UWHLichOrbCast> Spells;
 
     TSet<TWeakObjectPtr<AActor>> Struck;
+    TWeakObjectPtr<APawn> ComboTarget;
+    uint8 StrikeCount = 1;
+    float SpawnBearing = 0.f;
+    void BeginStrike(APawn& Target);
+    float CurrentWarning() const { return Warning + (Cast.Strike == 3 ? FinalHold : 0.f); }
+    UPROPERTY() TObjectPtr<class USoundAttenuation> SwingAttenuation;
+    double LastAudibleStrike = -1.;
     double ReadyAt=0.;
     float LastPhase=0.f;
     double Clock() const;
     FTransform WeaponPose(float Phase,float Growth) const;
     UPROPERTY(Transient) TObjectPtr<class UDecalComponent> GroundWarning;
     void ShowGroundWarning();
+    UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Trail;
+    UPROPERTY() TObjectPtr<UMaterialInterface> TrailMaterial;
+    void DrawTrail(float Elapsed);
     void DrawBlade(float Phase,float Growth);
     void HitSweep(float From,float To);
 };

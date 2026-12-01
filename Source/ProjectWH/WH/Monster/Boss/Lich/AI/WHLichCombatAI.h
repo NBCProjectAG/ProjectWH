@@ -96,6 +96,19 @@ private:
     float DescentStartZ = 0.f;
     float DescentProgress = -1.f;
     float HealElapsed = 0.f;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 변신", meta=(DisplayName="변신 메시"))
+    TObjectPtr<class USkeletalMesh> ReaperMesh;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 변신", meta=(DisplayName="부유 대기 모션"))
+    TObjectPtr<class UAnimSequence> ReaperIdle;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 변신", meta=(DisplayName="변신체 높이", Units="cm", ClampMin="1"))
+    float ReaperHeight = 265.f;
+    UPROPERTY(ReplicatedUsing=OnRep_ReaperForm) bool bReaperForm = false;
+    UFUNCTION() void OnRep_ReaperForm();
+    UPROPERTY(Transient) TObjectPtr<class USkeletalMeshComponent> ReaperVisual;
+    // Set only after the final ritual succeeds.
+    UPROPERTY(ReplicatedUsing=OnRep_CocoonStart) double CocoonStart = 0.;
+    UFUNCTION() void OnRep_CocoonStart();
+    bool bFinalRitualAttempted = false;
     bool bVesselRitual = false;
     bool bPhaseChangePending = false;
     TArray<TWeakObjectPtr<class AWHLichLifeVessel>> LifeVessels;

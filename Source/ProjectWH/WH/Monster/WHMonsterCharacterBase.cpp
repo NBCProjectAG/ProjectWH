@@ -130,32 +130,6 @@ void AWHMonsterCharacterBase::BeginPlay()
 				&AWHMonsterCharacterBase::HandleHealthChanged);
 	}
 	
-	// 서버와 클라이언트 모두 루팅 완료 구독
-	AllLootedHandle =
-		UGameplayMessageSubsystem::Get(this)
-		.RegisterListener<FWHLootAllLootedMessageStruct>(
-			WHMessageTags::Loot_AllLooted,
-			[this](
-				FGameplayTag Channel,
-				const FWHLootAllLootedMessageStruct& Message)
-			{
-				HandleAllLooted(Channel, Message);
-			});
-
-	// 구독 전에 완료된 경우 현재 상태로 보완
-	if (const UWHLootComponent* Loot =
-		FindComponentByClass<UWHLootComponent>())
-	{
-		if (Loot->IsAllLooted())
-		{
-			FWHLootAllLootedMessageStruct Message;
-			Message.LootOwner = this;
-
-			HandleAllLooted(
-				WHMessageTags::Loot_AllLooted, Message);
-		}
-	}
-	
 }
 
 UAbilitySystemComponent* AWHMonsterCharacterBase::GetAbilitySystemComponent() const
@@ -234,6 +208,7 @@ void AWHMonsterCharacterBase::GetLifetimeReplicatedProps(
 
 	// 사망 상태를 클라이언트에 전달
 	DOREPLIFETIME(AWHMonsterCharacterBase, bIsDead);
+	DOREPLIFETIME(AWHMonsterCharacterBase, CorpseDissolveAt);
 	DOREPLIFETIME(AWHMonsterCharacterBase, bIsBlocking);
 }
 
@@ -336,7 +311,34 @@ void AWHMonsterCharacterBase::HandleDeath()
 
 void AWHMonsterCharacterBase::BecomeCorpse()
 {
+	if (!HasAuthority() || bIsDead) return;
 	EnterDeadState(false);
+	// 서버와 클라이언트 모두 루팅 완료 구독
+	AllLootedHandle =
+		UGameplayMessageSubsystem::Get(this)
+		.RegisterListener<FWHLootAllLootedMessageStruct>(
+			WHMessageTags::Loot_AllLooted,
+			[this](
+				FGameplayTag Channel,
+				const FWHLootAllLootedMessageStruct& Message)
+			{
+				HandleAllLooted(Channel, Message);
+			});
+
+	// 구독 전에 완료된 경우 현재 상태로 보완
+	if (const UWHLootComponent* Loot =
+		FindComponentByClass<UWHLootComponent>())
+	{
+		if (Loot->IsAllLooted())
+		{
+			FWHLootAllLootedMessageStruct Message;
+			Message.LootOwner = this;
+
+			HandleAllLooted(
+				WHMessageTags::Loot_AllLooted, Message);
+		}
+	}
+	
 }
 
 void AWHMonsterCharacterBase::EnterDeadState(bool bReportNoise)
@@ -348,6 +350,7 @@ void AWHMonsterCharacterBase::EnterDeadState(bool bReportNoise)
 	}
 
 	bIsDead = true;
+	if (bReportNoise) ScheduleCorpseDissolve(3.f);
 	FWHMonsterDiedMessageStruct DiedMessage;
 	DiedMessage.Monster = this;
 	WHMessageTags::Broadcast(this, WHMessageTags::Combat_MonsterDied, DiedMessage);
@@ -829,16 +832,38 @@ void AWHMonsterCharacterBase::HandleAllLooted(
 		return;
 	}
 
-	bCorpseRemovalStarted = true;
+    ScheduleCorpseDissolve(0.f);
+}
 
-	const float Duration =
-		FMath::Max(0.1f, CorpseDissolveDuration);
+void AWHMonsterCharacterBase::ScheduleCorpseDissolve(float Delay)
+{
+    if (!HasAuthority() || CorpseDissolveAt >= 0.) return;
+    FlushNetDormancy();
+    CorpseDissolveAt = GetWorld()->GetTimeSeconds() + Delay;
+    OnRep_CorpseDissolveAt();
+    ForceNetUpdate();
+    SetLifeSpan(Delay + FMath::Max(.1f, CorpseDissolveDuration));
+}
 
-	// 실제 제거는 서버에서 예약
-	if (HasAuthority())
-	{
-		SetLifeSpan(Duration);
-	}
+void AWHMonsterCharacterBase::OnRep_CorpseDissolveAt()
+{
+    if (CorpseDissolveAt < 0. || GetNetMode() == NM_DedicatedServer) return;
+    const auto* State = GetWorld()->GetGameState();
+    const double Now = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    const float Delay = CorpseDissolveAt - Now;
+    if (Delay > 0.f)
+        GetWorldTimerManager().SetTimer(CorpseTimer, this, &ThisClass::StartCorpseDissolve, Delay);
+    else
+        StartCorpseDissolve();
+}
+
+void AWHMonsterCharacterBase::StartCorpseDissolve()
+{
+    if (bCorpseRemovalStarted) return;
+    bCorpseRemovalStarted = true;
+    const auto* State = GetWorld()->GetGameState();
+    const double Now = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    const float Duration = FMath::Max(.01, CorpseDissolveAt + FMath::Max(.1f, CorpseDissolveDuration) - Now);
 
 	// 싱글·방장·클라이언트에서 연출
 	if (GetNetMode() != NM_DedicatedServer)
@@ -849,7 +874,7 @@ void AWHMonsterCharacterBase::HandleAllLooted(
 	}
 
 	UE_LOG(LogTemp, Log,
-		TEXT("[MonsterCorpse] %s all looted. Duration=%.2f Authority=%d"),
+		TEXT("[MonsterCorpse] %s dissolving. Duration=%.2f Authority=%d"),
 		*GetNameSafe(this),
 		Duration,
 		HasAuthority() ? 1 : 0);
