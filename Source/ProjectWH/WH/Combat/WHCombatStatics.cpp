@@ -140,6 +140,10 @@ bool FWHCombatStatics::StampDamageRow(FGameplayEffectSpec& Spec, FName DamageId,
 		Spec.AddDynamicAssetTag(Row->ElementTag);
 	}
 	Spec.AppendDynamicAssetTags(Row->DamageTypeTags);
+	if (Row->HitSoundTag.IsValid())
+	{
+		Spec.AddDynamicAssetTag(Row->HitSoundTag);
+	}
 	return true;
 }
 

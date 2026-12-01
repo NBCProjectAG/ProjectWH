@@ -98,9 +98,12 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_PlayCutscene(EWHBonfireCutsceneType Type, const TSoftObjectPtr<ULevelSequence>& Sequence, const FTransform& Origin);
 
-	/** 머리 위 전투 숫자 (UWHCharacterAttributeSet). 연출이라 Unreliable. 받으면 Message.Combat.TextShown으로 UI에 넘긴다 */
+	/**
+	 * 머리 위 전투 숫자 (UWHCharacterAttributeSet). 연출이라 Unreliable. 받으면 Message.Combat.TextShown으로 UI에 넘긴다.
+	 * 내가 입힌 피해면 HitSoundTag(타격 표 줄의 맞는 소리 종류, 비면 기본) 소리를 낸다
+	 */
 	UFUNCTION(Client, Unreliable)
-	void Client_ShowCombatText(FVector_NetQuantize Location, int32 Amount, EWHCombatTextType Type);
+	void Client_ShowCombatText(FVector_NetQuantize Location, int32 Amount, EWHCombatTextType Type, FGameplayTag HitSoundTag);
 
 	/** 튜토리얼 진행 (AWHTutorialGameMode). 받으면 저장해 두고 Message.Tutorial.ProgressChanged로 UI에 넘긴다 */
 	UFUNCTION(Client, Reliable)
@@ -174,9 +177,9 @@ private:
 	FWHTutorialProgressStruct TutorialProgress;
 	bool bTutorialExitBound = false;
 
-	/** 설정 HitDealtSound를 처음 맞혔을 때 올려 쥔다 */
+	/** 맞는 소리 종류별로 처음 맞혔을 때 올려 쥔다 (빈 태그 = 기본 소리) */
 	UPROPERTY(Transient)
-	TObjectPtr<class USoundBase> HitDealtSound;
+	TMap<FGameplayTag, TObjectPtr<class USoundBase>> LoadedHitSounds;
 
 	void PlayCutscene(EWHBonfireCutsceneType Type, ULevelSequence* Sequence, const FTransform& Origin);
 

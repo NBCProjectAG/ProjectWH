@@ -23,9 +23,13 @@ class PROJECTWH_API UWHCombatSettings : public UDeveloperSettings
 public:
 	virtual FName GetCategoryName() const override { return TEXT("Game"); }
 
-	/** 내 공격이 적에게 맞을 때 나에게만 나는 소리 (전투 숫자와 같은 때, 모든 공격 공통) */
+	/** 내 공격이 적에게 맞을 때 나에게만 나는 기본 소리 (전투 숫자와 같은 때). 종류별 소리는 HitSounds */
 	UPROPERTY(Config, EditAnywhere, Category = "Sound")
 	TSoftObjectPtr<USoundBase> HitDealtSound;
+
+	/** 타격 표 줄의 맞는 소리 종류별 소리. 표에 없는 종류·빈 종류는 HitDealtSound */
+	UPROPERTY(Config, EditAnywhere, Category = "Sound", meta = (Categories = "Damage.HitSound"))
+	TMap<FGameplayTag, TSoftObjectPtr<USoundBase>> HitSounds;
 
 	/** 모든 단계가 같이 쓰는 흔들림. 단계는 세기(배율)만 다르다 */
 	UPROPERTY(Config, EditAnywhere, Category = "Camera Shake")
