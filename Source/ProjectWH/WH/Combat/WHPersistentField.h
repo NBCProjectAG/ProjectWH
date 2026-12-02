@@ -8,6 +8,9 @@
 class USphereComponent;
 class UNiagaraComponent;
 class UGameplayEffect;
+class UAudioComponent;
+class USoundAttenuation;
+class USoundBase;
 
 /**
  * AWHPersistentField
@@ -90,6 +93,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Field", meta = (ClampMin = "0.0", Units = "s"))
 	float VFXFadeOutTime = 1.2f;
 
+	/** 장판이 나타난 순간부터 붙어서 나는 소리. 장판이 끝나면 VFXFadeOutTime 동안 줄어들며 꺼진다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Field|Sound")
+	TObjectPtr<USoundBase> FieldSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Field|Sound")
+	TObjectPtr<USoundAttenuation> FieldSoundAttenuation;
+
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 	FGameplayTagContainer SourceAbilityTags;
 
@@ -98,6 +108,9 @@ protected:
 	FName DamageId;
 
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> FieldAudioComponent;
+
 	FTimerHandle TickTimerHandle;
 	FTimerHandle ActivationTimerHandle;
 };

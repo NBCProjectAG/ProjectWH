@@ -545,7 +545,9 @@ void UWHAbility_BasicAttack::ApplyDamageToTarget(AActor* TargetActor, const FGam
 			{
 				DamageSpec.Data->AddDynamicAssetTag(DamageTypeTag);
 			}
-			FWHCombatStatics::StampDamageRow(*DamageSpec.Data.Get(), MeleeDamageId, GetAvatarActorFromActorInfo());
+			const FName StepDamageId = MeleeComboDamageIds.IsValidIndex(ComboIndex) && !MeleeComboDamageIds[ComboIndex].IsNone()
+				? MeleeComboDamageIds[ComboIndex] : MeleeDamageId;
+			FWHCombatStatics::StampDamageRow(*DamageSpec.Data.Get(), StepDamageId, GetAvatarActorFromActorInfo());
 			TargetASC->ApplyGameplayEffectSpecToSelf(*DamageSpec.Data.Get());
 		}
 	}

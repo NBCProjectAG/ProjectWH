@@ -332,11 +332,11 @@ void UWHCharacterAttributeSet::SendCombatText(const FGameplayEffectModCallbackDa
 		AWHPlayerController* PC = Cast<AWHPlayerController>(Player->GetController());
 		if (PC && Damage > 0)
 		{
-			PC->Client_ShowCombatText(HeadLocation, Damage, EWHCombatTextType::DamageTaken);
+			PC->Client_ShowCombatText(HeadLocation, Damage, EWHCombatTextType::DamageTaken, FGameplayTag());
 		}
 		else if (PC && Healed > 0)
 		{
-			PC->Client_ShowCombatText(HeadLocation, Healed, EWHCombatTextType::Heal);
+			PC->Client_ShowCombatText(HeadLocation, Healed, EWHCombatTextType::Heal, FGameplayTag());
 		}
 		return;
 	}
@@ -346,8 +346,11 @@ void UWHCharacterAttributeSet::SendCombatText(const FGameplayEffectModCallbackDa
 	AWHPlayerController* AttackerPC = Attacker ? Cast<AWHPlayerController>(Attacker->GetController()) : nullptr;
 	if (AttackerPC && Damage > 0 && (Cast<AWHMonsterCharacterBase>(Target) || Cast<AWHBreakableProp>(Target)))
 	{
+		// 타격 표 줄이 피해 스펙에 실어 둔 맞는 소리 종류 (없으면 빈 태그 = 기본 소리)
+		const FGameplayTagContainer HitSoundTags = Data.EffectSpec.GetDynamicAssetTags().Filter(FGameplayTagContainer(WHDamageTags::HitSound));
 		AttackerPC->Client_ShowCombatText(HeadLocation, Damage,
-			bCritical ? EWHCombatTextType::CriticalDealt : EWHCombatTextType::DamageDealt);
+			bCritical ? EWHCombatTextType::CriticalDealt : EWHCombatTextType::DamageDealt,
+			HitSoundTags.IsEmpty() ? FGameplayTag() : HitSoundTags.First());
 	}
 }
 

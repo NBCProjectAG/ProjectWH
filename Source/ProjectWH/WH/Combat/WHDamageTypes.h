@@ -16,6 +16,9 @@ namespace WHDamageTags
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Property_CanCrit);
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Property_IgnoreDefense);
 
+	/** 맞는 소리 종류의 부모. 자식(Damage.HitSound.*)은 태그 설정에서 더하고 소리는 WH Combat 설정에서 고른다 */
+	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(HitSound);
+
 	/** 몬스터 등급. 스폰 때 몬스터에게 붙고, 정예·보스 대상 피해 증가가 이걸로 고른다 */
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Grade_Normal);
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Grade_Elite);
@@ -56,6 +59,10 @@ struct PROJECTWH_API FWHDamageRowStruct : public FTableRowBase
 	/** Hit / DoT / Area / Reflect. 유물 효과의 피해 종류 필터용 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Damage", meta = (Categories = "Damage.Type"))
 	FGameplayTagContainer DamageTypeTags;
+
+	/** 맞혔을 때 나는 소리 종류 (예: 스태프로 때림 = Damage.HitSound.Blunt). 비우면 WH Combat 설정의 기본 소리 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Damage", meta = (Categories = "Damage.HitSound"))
+	FGameplayTag HitSoundTag;
 
 	/** 기획 메모 (게임에 안 나옴) */
 	UPROPERTY(EditAnywhere, Category = "WH|Damage")

@@ -1,6 +1,8 @@
 #include "WHPersistentField.h"
 #include "Components/SphereComponent.h"
 #include "NiagaraComponent.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
@@ -56,11 +58,22 @@ void AWHPersistentField::BeginPlay()
 	// Super::BeginPlay already consumed InitialLifeSpan, so the lifespan has to be set directly.
 	// Damage stops on time, but the actor lingers a little so the main VFX can dissolve instead of popping out.
 	SetLifeSpan(ActivationDelay + FieldDuration + VFXFadeOutTime);
+
+	if (FieldSound && GetNetMode() != NM_DedicatedServer)
+	{
+		FieldAudioComponent = UGameplayStatics::SpawnSoundAttached(FieldSound, RootComponent, NAME_None, FVector::ZeroVector,
+			EAttachLocation::KeepRelativeOffset, true, 1.f, 1.f, 0.f, FieldSoundAttenuation);
+	}
+
 	FTimerHandle EndTimerHandle;
 	GetWorldTimerManager().SetTimer(EndTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
 		GetWorldTimerManager().ClearTimer(TickTimerHandle);
 		VFXComponent->Deactivate();
+		if (FieldAudioComponent)
+		{
+			FieldAudioComponent->FadeOut(VFXFadeOutTime, 0.f);
+		}
 		OnFieldEnded();
 	}), ActivationDelay + FieldDuration, false);
 

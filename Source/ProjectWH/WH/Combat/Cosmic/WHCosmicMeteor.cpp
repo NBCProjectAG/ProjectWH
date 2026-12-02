@@ -1,5 +1,7 @@
 #include "WHCosmicMeteor.h"
+#include "Components/SphereComponent.h"
 #include "GameFramework/ProjectileMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -55,11 +57,44 @@ void AWHCosmicMeteor::BeginPlay()
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, PortalVFX, GetActorLocation(), PortalRotation, FVector(PortalVFXScale));
 	}
 
+	ScheduleFallSound();
+
 	if (HasAuthority())
 	{
 		FTimerHandle FallTimerHandle;
 		GetWorldTimerManager().SetTimer(FallTimerHandle, this, &AWHCosmicMeteor::StartFall, FMath::Max(FallDelay, KINDA_SMALL_NUMBER), false);
 	}
+}
+
+void AWHCosmicMeteor::ScheduleFallSound()
+{
+	if (!FallSound || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// 포털 → 떨어질 곳 (서버가 BeginPlay에서 포털 자리로 옮기고 그쪽을 보게 돌려 둠, 클라는 그 상태로 받는다)
+	const float FallDistance = FVector2D(PortalBackOffset, PortalHeight).Size();
+	FallSoundLocation = GetActorLocation() + GetActorRotation().Vector() * FallDistance;
+
+	// 충돌 구는 중심이 반지름만큼 남았을 때 땅에 닿는다. 비스듬히 떨어지면 그만큼 더 일찍
+	const float SinAngle = FMath::Max(PortalHeight / FMath::Max(FallDistance, 1.0f), 0.1f);
+	const float ContactDistance = FMath::Max(0.0f, FallDistance - CollisionComponent->GetScaledSphereRadius() / SinAngle);
+	const float Lead = FallDelay + ContactDistance / FallSpeed - FallSoundImpactTime;
+
+	if (Lead > 0.0f)
+	{
+		GetWorldTimerManager().SetTimer(FallSoundTimerHandle, FTimerDelegate::CreateUObject(this, &AWHCosmicMeteor::PlayFallSound, 0.0f), Lead, false);
+	}
+	else
+	{
+		PlayFallSound(-Lead);
+	}
+}
+
+void AWHCosmicMeteor::PlayFallSound(float StartTime)
+{
+	UGameplayStatics::PlaySoundAtLocation(this, FallSound, FallSoundLocation, 1.0f, 1.0f, StartTime, FallSoundAttenuation);
 }
 
 void AWHCosmicMeteor::StartFall()
