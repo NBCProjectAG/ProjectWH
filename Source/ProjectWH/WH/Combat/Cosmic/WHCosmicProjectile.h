@@ -6,6 +6,9 @@
 
 class AWHCosmicCollapse;
 class AWHCosmicSatellite;
+class UAudioComponent;
+class USoundAttenuation;
+class USoundBase;
 
 /**
  * AWHCosmicProjectile
@@ -29,6 +32,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void OnServerHitTarget(AActor* Target, const FHitResult& Hit) override;
 	virtual void OnServerImpact(const FHitResult& Hit, AActor* DirectTarget) override;
 
@@ -120,7 +124,40 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Lob", meta = (EditCondition = "bLobToTarget", ClampMin = "0.05", ClampMax = "0.95"))
 	float LobArc = 0.5f;
 
+	/**
+	 * 날아가는 동안 탄에 붙어 나는 소리 (LaunchSound 대신). 던지는 순간 시작하고, 길이가 바닥에 닿기까지 걸리는 시간과 같아지도록
+	 * 재생 속도를 바꾼다. 무언가에 닿으면 바로 멈추고 그때부터 ImpactSound가 이어진다
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Lob|Sound", meta = (EditCondition = "bLobToTarget"))
+	TObjectPtr<USoundBase> LobSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Lob|Sound", meta = (EditCondition = "bLobToTarget"))
+	TObjectPtr<USoundAttenuation> LobSoundAttenuation;
+
+	/** 길이를 맞출 때 재생 속도 한계 (너무 늘이거나 줄이면 소리가 뭉개진다). 넘으면 이 값에서 멈춘다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Lob|Sound", meta = (EditCondition = "bLobToTarget", ClampMin = "0.1"))
+	float LobSoundMinPitch = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Lob|Sound", meta = (EditCondition = "bLobToTarget", ClampMin = "0.1"))
+	float LobSoundMaxPitch = 2.0f;
+
+	/** 닿았을 때 LobSound를 끄는 시간 (뚝 끊기는 잡음 없이) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Lob|Sound", meta = (EditCondition = "bLobToTarget", ClampMin = "0.0", Units = "s"))
+	float LobSoundStopFadeSeconds = 0.05f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> LobAudioComponent;
+
+	virtual void OnImpactCosmetic(const FHitResult& HitResult) override;
+
+	/** 서버가 정한, 던져서 바닥(락온 대상)에 닿기까지 걸리는 시간. 스폰과 함께 보내 모든 머신이 같은 때 소리를 낸다 */
+	UPROPERTY(Replicated)
+	float LobFlightTime = 0.0f;
+
 	void LaunchLob();
+
+	/** LobSound를 LobFlightTime 길이로 맞춰 탄에 붙여 재생한다 */
+	void PlayLobSound();
 
 	// --- 갈라지기 (a 후보 성단탄): 터진 자리에서 작은 탄들이 주변 적에게 하나씩 날아간다
 

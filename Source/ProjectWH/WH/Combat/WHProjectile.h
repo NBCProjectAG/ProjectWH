@@ -196,6 +196,9 @@ protected:
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_OnImpact(const FHitResult& HitResult);
 
+	/** 터질 때 각 머신(데디 서버 제외)의 연출 — 하위 클래스가 덧붙인다 */
+	virtual void OnImpactCosmetic(const FHitResult& HitResult) {}
+
 	/** Blueprint hook for spawning impact VFX / SFX */
 	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Projectile")
 	void OnProjectileImpact(const FHitResult& HitResult);

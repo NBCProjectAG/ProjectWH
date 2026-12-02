@@ -8,6 +8,7 @@
 class AWHCosmicCollapse;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class USoundBase;
 
 /**
  * AWHCosmicWormholeField — 코스믹 조합 f 은하 맥동 (스킬2 칸).
@@ -85,6 +86,10 @@ protected:
 	/** 마지막 조각이 닿은 뒤 마법진이 닫히며 사라지는 시간 (초). 마법진 수명 = 장판 길이 + 이것 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Wormhole|VFX", meta = (ClampMin = "0.0", Units = "s"))
 	float WormholeLingerSeconds = 0.3f;
+
+	/** 타겟마다 머리 위 마법진이 펼쳐질 때 그 자리에서 한 번. 감쇠는 FieldSoundAttenuation */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Wormhole|Sound")
+	TObjectPtr<USoundBase> PortalOpenSound;
 
 	/** 타겟마다 하나, 머리 꼭대기에: 조각이 닿을 때마다 터지는 폭발 (같은 User 파라미터로 발마다 반복) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Wormhole|VFX")

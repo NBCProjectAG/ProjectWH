@@ -7,6 +7,8 @@
 class AWHCosmicCollapse;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class USoundAttenuation;
+class USoundBase;
 
 /**
  * AWHCosmicField
@@ -87,6 +89,20 @@ protected:
 	/** StarHitVFX is switched off after this many seconds and fades out (the pack asset loops forever). */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Stars", meta = (ClampMin = "0.0"))
 	float StarHitVFXDuration = 0.5f;
+
+	/** 별 하나가 떨어지기 시작할 때 그 별 아래 바닥에서 한 번 나는 소리. 너무 많이 겹치지 않게 하는 건 소리 에셋의 동시 재생 설정 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Stars|Sound")
+	TObjectPtr<USoundBase> StarFallSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Stars|Sound")
+	TObjectPtr<USoundAttenuation> StarFallSoundAttenuation;
+
+	/** 별마다 이 범위에서 음높이를 무작위로 고른다 (같은 소리가 겹쳐도 덜 단조롭게) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Stars|Sound", meta = (ClampMin = "0.1"))
+	float StarFallSoundPitchMin = 0.9f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Stars|Sound", meta = (ClampMin = "0.1"))
+	float StarFallSoundPitchMax = 1.1f;
 
 	/** Enemies within this many cm of where a star hit take one hit of the damage GE (+ MassPerStarHit). */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Stars", meta = (ClampMin = "0.0"))
