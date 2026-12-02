@@ -4,6 +4,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Components/SphereComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Net/UnrealNetwork.h"
@@ -188,6 +189,10 @@ void AWHCosmicWormholeField::SyncWormholes()
 			Portal->SetVariableFloat(WormholeLifetimeParameter, FieldDuration + WormholeLingerSeconds);
 			Portal->SetVariableFloat(WormholeCloseAgeParameter, FieldDuration + WormholeLingerSeconds);
 			Portal->Activate(true);
+			if (PortalOpenSound)
+			{
+				UGameplayStatics::PlaySoundAtLocation(this, PortalOpenSound, Portal->GetComponentLocation(), 1.0f, 1.0f, 0.0f, FieldSoundAttenuation);
+			}
 			Wormhole.Portal = Portal;
 			Wormhole.PortalStartTime = GetWorld()->GetTimeSeconds();
 		}

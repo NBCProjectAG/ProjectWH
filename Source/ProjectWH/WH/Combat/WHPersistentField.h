@@ -100,6 +100,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Field|Sound")
 	TObjectPtr<USoundAttenuation> FieldSoundAttenuation;
 
+	/** 장판이 나타날 때(시전) 그 자리에서 한 번 나는 소리. 감쇠는 FieldSoundAttenuation */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Field|Sound")
+	TObjectPtr<USoundBase> StartSound;
+
+	/** 장판이 닫힐 때 나는 소리. 소리 안의 CloseSoundHitTime 순간이 장판 끝 + CloseSoundDelay에 오도록 미리 시작한다 (모자라면 앞부분을 건너뜀) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Field|Sound")
+	TObjectPtr<USoundBase> CloseSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Field|Sound", meta = (ClampMin = "0.0", Units = "s"))
+	float CloseSoundHitTime = 0.0f;
+
+	/** 장판 끝에서 닫히는 순간까지 (VFX가 사라지며 닫히는 때) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Field|Sound", meta = (Units = "s"))
+	float CloseSoundDelay = 0.0f;
+
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 	FGameplayTagContainer SourceAbilityTags;
 

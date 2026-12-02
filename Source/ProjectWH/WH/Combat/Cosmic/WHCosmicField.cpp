@@ -7,6 +7,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "WH/Combat/WHCombatSettings.h"
@@ -123,6 +124,11 @@ void AWHCosmicField::SpawnStar()
 		if (GetNetMode() != NM_DedicatedServer)
 		{
 			Star.VFX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, StarVFX, Star.Location, FRotator::ZeroRotator, FVector(StarVFXScale));
+			if (StarFallSound)
+			{
+				UGameplayStatics::PlaySoundAtLocation(this, StarFallSound, GetActorLocation() + FVector(Offset.X, Offset.Y, 0.0f), 1.0f,
+					FMath::FRandRange(StarFallSoundPitchMin, StarFallSoundPitchMax), 0.0f, StarFallSoundAttenuation);
+			}
 		}
 		if (Star.VFX.IsValid())
 		{

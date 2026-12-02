@@ -7,6 +7,7 @@
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
+#include "Kismet/GameplayStatics.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "WH/Combat/WHLockOnComponent.h"
@@ -131,7 +132,7 @@ void AWHCosmicConstellation::ArriveAtEnemy(TWeakObjectPtr<AActor> Enemy)
 		StarLocation = GetHeadLocation(Actor);
 		FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
 			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags, DamageId);
-		Multicast_Hits({ FVector_NetQuantize(StarLocation) });
+		Multicast_Hits({ FVector_NetQuantize(StarLocation) }, false);
 
 		// 새로 이어진 적은 앞서 이어진 별 몫까지 받는다 → 끝나면 별자리의 적 전원 별가루 = 별 수
 		if (StarsBefore > 0)
@@ -253,7 +254,7 @@ void AWHCosmicConstellation::LinkNextPhantom()
 		{
 			Remaining += FMath::Max(FVector::Dist(PhantomLocations[i - 1], PhantomLocations[i]) / TravelSpeed, MinHopSeconds);
 		}
-		Multicast_Star(PhantomLocations[Index], Remaining);
+		Multicast_Star(PhantomLocations[Index], Remaining, Index);
 		AddLinkMass();
 		++PhantomsLinked;
 		LinkNextPhantom();
@@ -288,7 +289,7 @@ void AWHCosmicConstellation::ApplyStrike()
 	}
 	if (!HitLocations.IsEmpty())
 	{
-		Multicast_Hits(HitLocations);
+		Multicast_Hits(HitLocations, true);
 	}
 
 	if (++StrikesDone >= PhantomLocations.Num())
@@ -328,9 +329,18 @@ void AWHCosmicConstellation::Multicast_Streak_Implementation(FVector_NetQuantize
 	}
 }
 
-void AWHCosmicConstellation::Multicast_Star_Implementation(FVector_NetQuantize Location, float Lifetime)
+void AWHCosmicConstellation::Multicast_Star_Implementation(FVector_NetQuantize Location, float Lifetime, int32 PhantomIndex)
 {
-	if (GetNetMode() == NM_DedicatedServer || !StarVFX)
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	if (PhantomChimeSound && !PhantomChimeSemitones.IsEmpty())
+	{
+		const float Semitones = PhantomChimeSemitones[FMath::Clamp(PhantomIndex, 0, PhantomChimeSemitones.Num() - 1)];
+		UGameplayStatics::PlaySoundAtLocation(this, PhantomChimeSound, Location, 1.0f, FMath::Pow(2.0f, Semitones / 12.0f), 0.0f, SoundAttenuation);
+	}
+	if (!StarVFX)
 	{
 		return;
 	}
@@ -342,7 +352,7 @@ void AWHCosmicConstellation::Multicast_Star_Implementation(FVector_NetQuantize L
 	}
 }
 
-void AWHCosmicConstellation::Multicast_Hits_Implementation(const TArray<FVector_NetQuantize>& Locations)
+void AWHCosmicConstellation::Multicast_Hits_Implementation(const TArray<FVector_NetQuantize>& Locations, bool bStrike)
 {
 	if (GetNetMode() == NM_DedicatedServer)
 	{
@@ -357,6 +367,10 @@ void AWHCosmicConstellation::Multicast_Hits_Implementation(const TArray<FVector_
 	}
 	if (!Locations.IsEmpty())
 	{
+		if (bStrike && StrikeSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, StrikeSound, Locations[0], 1.0f, 1.0f, 0.0f, SoundAttenuation);
+		}
 		FWHCombatStatics::PlayCameraShake(this, HitShakeLevel, Locations[0]);
 	}
 }
