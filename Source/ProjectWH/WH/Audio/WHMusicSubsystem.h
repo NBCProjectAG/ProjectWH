@@ -6,6 +6,7 @@
 #include "WHMusicSubsystem.generated.h"
 
 class UAudioComponent;
+class UReverbEffect;
 class USoundBase;
 struct FActorsInitializedParams;
 struct FStreamableHandle;
@@ -18,6 +19,7 @@ struct FWHLoadingMessageStruct;
  * - 로딩화면(맵 이동·층 이동) 동안: 곡을 줄여 두고, 같은 곡이면 끝날 때 원래 크기로.
  *   다른 곡이면 이전 곡은 사라지고 새 곡은 로딩화면이 걷힐 때 시작
  * 로딩화면 밖에서 곡이 바뀌면 크로스페이드. 곡은 레벨 이동에도 끊기지 않는다.
+ * 지역 곡 묶음에 잔향이 있으면 그 지역에 있는 동안 켠다.
  */
 UCLASS()
 class PROJECTWH_API UWHMusicSubsystem : public UGameInstanceSubsystem
@@ -49,6 +51,9 @@ private:
 	void StartRequestedTrack();
 	void FadeOutCurrent(float FadeSeconds);
 
+	/** 지역 잔향을 바꾼다 (없으면 끈다) */
+	void ApplyRegionReverb(UReverbEffect* Reverb);
+
 	FDelegateHandle WorldInitializedHandle;
 	FGameplayMessageListenerHandle LoadingStartedListener;
 	FGameplayMessageListenerHandle LoadingFinishedListener;
@@ -66,4 +71,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> CurrentComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UReverbEffect> CurrentReverb;
 };

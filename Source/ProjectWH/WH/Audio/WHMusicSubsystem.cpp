@@ -7,6 +7,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/ReverbEffect.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "WH/Core/WHGameState.h"
@@ -94,7 +95,9 @@ void UWHMusicSubsystem::Refresh()
 
 	FTimerManager& TimerManager = GetGameInstance()->GetTimerManager();
 	const AWHGameState* GS = World->GetGameState<AWHGameState>();
-	if (const UWHMusicSetData* MusicSet = GS ? GS->GetMusicSet() : nullptr)
+	const UWHMusicSetData* MusicSet = GS ? GS->GetMusicSet() : nullptr;
+	ApplyRegionReverb(MusicSet ? MusicSet->Reverb.Get() : nullptr);
+	if (MusicSet)
 	{
 		const EWHMusicStateType State = GS->GetMusicState();
 		const TSoftObjectPtr<USoundBase> Track = MusicSet->GetTrack(State);
@@ -196,6 +199,27 @@ void UWHMusicSubsystem::StartRequestedTrack()
 	if (CurrentComponent)
 	{
 		CurrentComponent->FadeIn(Settings->CrossfadeSeconds);
+	}
+}
+
+void UWHMusicSubsystem::ApplyRegionReverb(UReverbEffect* Reverb)
+{
+	if (Reverb == CurrentReverb)
+	{
+		return;
+	}
+	CurrentReverb = Reverb;
+
+	static const FName RegionReverbTag(TEXT("WHRegionReverb"));
+	UWorld* World = GetGameInstance()->GetWorld();
+	const float FadeSeconds = GetDefault<UWHAudioSettings>()->RegionReverbFadeSeconds;
+	if (Reverb)
+	{
+		UGameplayStatics::ActivateReverbEffect(World, Reverb, RegionReverbTag, 0.0f, 1.0f, FadeSeconds);
+	}
+	else
+	{
+		UGameplayStatics::DeactivateReverbEffect(World, RegionReverbTag);
 	}
 }
 
