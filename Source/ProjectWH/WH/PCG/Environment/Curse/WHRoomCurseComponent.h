@@ -95,6 +95,8 @@ struct FWHCursePresentationStruct
     UPROPERTY(BlueprintReadOnly) FText Description;
     UPROPERTY(BlueprintReadOnly) TObjectPtr<UTexture2D> Icon;
     UPROPERTY(BlueprintReadOnly) FLinearColor Color = FLinearColor::White;
+    /** 주술사 처치로 풀린 저주: 연하게 + 취소선으로 표시. */
+    UPROPERTY(BlueprintReadOnly) bool bCleared = false;
 };
 /** Replicated, room-specific monster policy. Never alters the shared monster defaults. */
 UCLASS(ClassGroup=(WH), meta=(BlueprintSpawnableComponent))
@@ -117,6 +119,13 @@ private:
     UFUNCTION() void OnRep_Policy();
     UPROPERTY(Replicated) bool bConstrainToBounds = false;
     bool bPoseApplied = false;
+
+    /** 서버 전용: 고정 호위는 제자리에서 방어하다가 근접 사거리 안의 플레이어만 공격한다. */
+    void TickEscortGuard(AWHMonsterCharacterBase* Monster, float Delta);
+    TWeakObjectPtr<AActor> EscortTarget;
+    double EscortTargetSeenTime = 0.0;
+    double EscortNextAttackTime = 0.0;
+    bool bEscortWasAttacking = false;
 };
 
 
@@ -127,9 +136,21 @@ class PROJECTWH_API UWHCurseIntroWidget : public UUserWidget
 {
     GENERATED_BODY()
 public:
+    UWHCurseIntroWidget(const FObjectInitializer& ObjectInitializer);
     void PresentCurses(const FText& Heading, const TArray<FWHCursePresentationStruct>& Entries);
+    /** 안내창 전체 크기 배율(글자·아이콘·여백). 기본 0.8. */
+    static constexpr float PanelScale = .8f;
 protected:
     virtual void NativeOnInitialized() override;
+    /** 튜토리얼 목표창(WBP_WHTutorialObjective)과 같은 바탕·폰트. */
+    UPROPERTY(EditDefaultsOnly, Category="Curse|Style") TObjectPtr<UTexture2D> FrameTexture;
+    UPROPERTY(EditDefaultsOnly, Category="Curse|Style") TObjectPtr<UTexture2D> DividerTexture;
+    UPROPERTY(EditDefaultsOnly, Category="Curse|Style") TObjectPtr<UObject> TitleFont;
+    UPROPERTY(EditDefaultsOnly, Category="Curse|Style") TObjectPtr<UObject> BodyFont;
+    /** 풀린 저주 취소선용 텍스처(단색). 비어 있으면 취소선 없이 연하게만 표시. */
+    UPROPERTY(EditDefaultsOnly, Category="Curse|Style") TObjectPtr<UTexture2D> StrikeTexture;
+    /** 풀린 저주 줄의 불투명도 배율. */
+    UPROPERTY(EditDefaultsOnly, Category="Curse|Style", meta=(ClampMin="0",ClampMax="1")) float ClearedOpacity = .45f;
 private:
     UPROPERTY(Transient) TObjectPtr<UTextBlock> Title;
     UPROPERTY(Transient) TObjectPtr<UVerticalBox> Lines;

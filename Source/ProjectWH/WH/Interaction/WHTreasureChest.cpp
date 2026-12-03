@@ -1,15 +1,34 @@
 #include "WHTreasureChest.h"
 #include "WHLootComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
+#include "UObject/ConstructorHelpers.h"
+#include "WH/PCG/Environment/Escort/WHCartActor.h"
+
+namespace
+{
+	constexpr float OpenGlowDuration = 1.35f;
+	const FName OpenGlowAgeParameter(TEXT("OpenAge"));
+	constexpr TCHAR StandardChestClassPath[] = TEXT("/Game/WH/Interaction/BP_WHTreasureChest.BP_WHTreasureChest_C");
+}
 
 AWHTreasureChest::AWHTreasureChest()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	bReplicates = true;
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> GlowPlane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	OpenGlowPlane = GlowPlane.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GlowMaterial(TEXT(
+		"/Game/WH/Interaction/TreasureChest/M_WHTreasureChest_OpenGlow.M_WHTreasureChest_OpenGlow"));
+	OpenGlowMaterial = GlowMaterial.Object;
 
 	// 캐릭터가 WorldDynamic 충돌체로 상호작용 대상을 찾는다
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
@@ -35,17 +54,90 @@ AWHTreasureChest::AWHTreasureChest()
 void AWHTreasureChest::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!LidMesh || !LidMesh->GetStaticMesh())
+	bool bLidMoving = false;
+	if (LidMesh && LidMesh->GetStaticMesh())
+	{
+		CurrentLidAngle = FMath::FInterpConstantTo(CurrentLidAngle, LidOpenAngle, DeltaSeconds, LidOpenSpeed);
+		LidHinge->SetRelativeRotation(FRotator(0.f, 0.f, CurrentLidAngle));
+		bLidMoving = !FMath::IsNearlyEqual(CurrentLidAngle, LidOpenAngle);
+	}
+	if (OpenGlowInstance)
+	{
+		UpdateOpenGlow(DeltaSeconds);
+	}
+	if (!bLidMoving && !OpenGlowInstance)
 	{
 		SetActorTickEnabled(false);
+	}
+}
+
+void AWHTreasureChest::PlayOpenGlow()
+{
+	// The cart owns its reward chest even when it moves the chest to a separate spawn marker.
+	const bool bCartReward = GetOwner() && GetOwner()->IsA<AWHCartActor>();
+	const bool bStandardChest = GetClass()->GetPathName() == StandardChestClassPath;
+	if ((!bCartReward && !bStandardChest) || !OpenGlowMaterial || !OpenGlowPlane || !Mesh->GetStaticMesh())
+	{
 		return;
 	}
-	CurrentLidAngle = FMath::FInterpConstantTo(CurrentLidAngle, LidOpenAngle, DeltaSeconds, LidOpenSpeed);
-	LidHinge->SetRelativeRotation(FRotator(0.f, 0.f, CurrentLidAngle));
-	if (FMath::IsNearlyEqual(CurrentLidAngle, LidOpenAngle))
+	constexpr double PlaneSize = 100.0;
+	const FBox Bounds = Mesh->GetStaticMesh()->GetBoundingBox();
+	const FVector Size = Bounds.GetSize();
+	const FVector Mouth(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Max.Z);
+	const double Width = 1.1 * FMath::Max(Size.X, Size.Y);
+	const double Height = 2.8 * Size.Z;
+	OpenGlowInstance = UMaterialInstanceDynamic::Create(OpenGlowMaterial, this);
+	OpenGlowAge = 0.f;
+
+	// Angled cards give the rays depth and keep them visible as the camera circles the chest.
+	for (const float Yaw : {0.f, 60.f, 120.f})
 	{
-		SetActorTickEnabled(false);
+		UStaticMeshComponent* Card = NewObject<UStaticMeshComponent>(this);
+		Card->SetMobility(EComponentMobility::Movable);
+		Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Card->SetGenerateOverlapEvents(false);
+		Card->SetCanEverAffectNavigation(false);
+		Card->SetCastShadow(false);
+		Card->SetupAttachment(Mesh);
+		Card->SetStaticMesh(OpenGlowPlane);
+		Card->SetMaterial(0, OpenGlowInstance);
+		Card->SetRelativeTransform(FTransform(FRotator(0.f, Yaw, -90.f),
+			Mouth + FVector(0.f, 0.f, Height * 0.5 - 4.f), FVector(Width / PlaneSize, Height / PlaneSize, 1.0)));
+		Card->RegisterComponent();
+		OpenGlowCards.Add(Card);
 	}
+
+	OpenGlowLight = NewObject<UPointLightComponent>(this);
+	OpenGlowLight->SetupAttachment(Mesh);
+	OpenGlowLight->SetMobility(EComponentMobility::Movable);
+	OpenGlowLight->SetRelativeLocation(Mouth + FVector(0.f, 0.f, 10.f));
+	OpenGlowLight->SetLightColor(FLinearColor(1.f, 0.59f, 0.23f), false);
+	OpenGlowLight->SetIntensityUnits(ELightUnits::Candelas);
+	OpenGlowLight->SetIntensity(0.f);
+	OpenGlowLight->SetAttenuationRadius(180.f);
+	OpenGlowLight->RegisterComponent();
+	SetActorTickEnabled(true);
+}
+
+void AWHTreasureChest::UpdateOpenGlow(float DeltaSeconds)
+{
+	OpenGlowAge += DeltaSeconds;
+	if (OpenGlowAge < OpenGlowDuration)
+	{
+		OpenGlowInstance->SetScalarParameterValue(OpenGlowAgeParameter, OpenGlowAge);
+		const float Rise = FMath::SmoothStep(0.f, 0.16f, OpenGlowAge);
+		const float Decay = 1.f - FMath::SmoothStep(0.19f, OpenGlowDuration, OpenGlowAge);
+		OpenGlowLight->SetIntensity(65.f * Rise * Decay);
+		return;
+	}
+	for (UStaticMeshComponent* Card : OpenGlowCards)
+	{
+		Card->DestroyComponent();
+	}
+	OpenGlowCards.Reset();
+	OpenGlowLight->DestroyComponent();
+	OpenGlowLight = nullptr;
+	OpenGlowInstance = nullptr;
 }
 
 UStaticMesh* AWHTreasureChest::GetBaseMeshAsset() const
@@ -99,10 +191,14 @@ void AWHTreasureChest::OnRep_Opened()
 		if (LidMesh && LidMesh->GetStaticMesh()) SetActorTickEnabled(true);
 	}
 
-	// 이미 열린 상자가 나중에 복제돼 올 때(BeginPlay 전)는 소리를 내지 않는다
-	if (bOpened && OpenSound && HasActorBegunPlay() && GetNetMode() != NM_DedicatedServer)
+	// 이미 열린 상자가 나중에 복제돼 올 때(BeginPlay 전)는 개봉 연출을 재생하지 않는다
+	if (bOpened && HasActorBegunPlay() && GetNetMode() != NM_DedicatedServer)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, OpenSound, GetActorLocation(), 1.f, 1.f, 0.f, OpenSoundAttenuation);
+		if (OpenSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, OpenSound, GetActorLocation(), 1.f, 1.f, 0.f, OpenSoundAttenuation);
+		}
+		PlayOpenGlow();
 	}
 }
 
