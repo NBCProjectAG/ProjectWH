@@ -5,12 +5,15 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 #include "WH/Characters/WHFloatingOrbComponent.h"
 #include "WH/Core/WHPlayerState.h"
@@ -52,6 +55,13 @@ AWHRelicOrb::AWHRelicOrb()
 	AbsorbTrailFX = TrailFX.Object;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> BurstFX(TEXT("/Game/Fab/AstralVFX_SoftTofu/Niagara/ItemPickup/NS_Get_Item_Astral.NS_Get_Item_Astral"));
 	AbsorbBurstFX = BurstFX.Object;
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> FlySound(TEXT("/Game/WH/Audio/SFX/Relic/SW_WH_Relic_AbsorbFly.SW_WH_Relic_AbsorbFly"));
+	AbsorbFlySound = FlySound.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> HitSound(TEXT("/Game/WH/Audio/SFX/Relic/SW_WH_Relic_AbsorbHit.SW_WH_Relic_AbsorbHit"));
+	AbsorbHitSound = HitSound.Object;
+	static ConstructorHelpers::FObjectFinder<USoundAttenuation> SoundAttenuation(TEXT("/Game/WH/Audio/Environment/ATT_WHChestOpen.ATT_WHChestOpen"));
+	AbsorbSoundAttenuation = SoundAttenuation.Object;
 }
 
 void AWHRelicOrb::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -223,6 +233,11 @@ void AWHRelicOrb::OnRep_AbsorbTarget()
 	Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	AbsorbTime = 0.f;
 	AbsorbStart = Mesh->GetComponentLocation();
+	if (AbsorbFlySound)
+	{
+		UGameplayStatics::SpawnSoundAttached(AbsorbFlySound, Mesh, NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset,
+			true, 1.f, 1.f, 0.f, AbsorbSoundAttenuation);
+	}
 }
 
 void AWHRelicOrb::Tick(float DeltaSeconds)
@@ -316,9 +331,18 @@ void AWHRelicOrb::TickAbsorb(float DeltaSeconds)
 			Burst->SetWorldScale3D(FVector(0.25f));
 		}
 		HeroOrb->PlayAbsorbPulse();
+		if (AbsorbHitSound)
+		{
+			UGameplayStatics::SpawnSoundAttached(AbsorbHitSound, HeroOrb, NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset,
+				false, 1.f, 1.f, 0.f, AbsorbSoundAttenuation);
+		}
 	}
 	else if (AbsorbBurstFX)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, AbsorbBurstFX, Target);
+	}
+	if (!HeroOrb && AbsorbHitSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, AbsorbHitSound, Target, 1.f, 1.f, 0.f, AbsorbSoundAttenuation);
 	}
 }
