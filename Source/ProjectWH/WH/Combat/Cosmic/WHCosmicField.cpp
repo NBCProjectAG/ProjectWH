@@ -337,10 +337,6 @@ void AWHCosmicField::OnFieldEnded()
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, BurstVFX, GetActorLocation(), FRotator::ZeroRotator, FVector(BurstVFXScale));
 	}
-	if (GetNetMode() != NM_DedicatedServer && BurstSound)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, BurstSound, GetActorLocation(), 1.0f, 1.0f, 0.0f, FieldSoundAttenuation);
-	}
 
 	if (!HasAuthority())
 	{

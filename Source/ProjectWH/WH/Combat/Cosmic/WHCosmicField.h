@@ -168,10 +168,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (EditCondition = "bBurstOnEnd", ClampMin = "0.01"))
 	float BurstVFXScale = 1.0f;
 
-	/** 끝날 때 터지는 순간 그 자리에서 한 번. 감쇠는 FieldSoundAttenuation */
-	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Sound", meta = (EditCondition = "bBurstOnEnd"))
-	TObjectPtr<USoundBase> BurstSound;
-
 private:
 	struct FFallingStar
 	{
