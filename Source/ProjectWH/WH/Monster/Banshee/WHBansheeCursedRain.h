@@ -85,6 +85,7 @@ public:
     void Initialize(const UWHBansheeCursedRainComponent* Settings, float HandPullSpeed = 0.f);
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Lich|Black Rain") float FirstHandPullSpeed = 0.f;
     // 클라이언트 연출만 사용하는 범위 확인. 이동·회피 상태는 변경하지 않는다.
+    virtual FVector ConstrainHandAnchor(const FVector& Anchor, const FVector& Feet) const;
     bool IsLegWrapActiveFor(ACharacter* Target) const;
     bool IsWrapLifetimeActive() const;
     virtual void Tick(float DeltaSeconds) override;

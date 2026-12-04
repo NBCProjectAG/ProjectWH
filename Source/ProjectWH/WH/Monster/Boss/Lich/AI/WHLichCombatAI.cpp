@@ -1,6 +1,9 @@
 #include "WHLichCombatAI.h"
+#include "WH/Monster/Boss/Lich/PhaseTwo/WHLichCocoon.h"
 #include "WH/Monster/Boss/Lich/Skills/WHLichSpear.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimSequence.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 #include "WH/Monster/Boss/Lich/PhaseTwo/WHLichLifeVessel.h"
@@ -104,6 +107,24 @@ UWHLichCombatAI::UWHLichCombatAI()
     PrimaryComponentTick.bCanEverTick = true;
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere"));
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Violet(TEXT("/Game/WH/Monster/VFX/Lich/LifeVessel/M_LichVesselShield"));
+    static ConstructorHelpers::FObjectFinder<USkeletalMesh> Reaper(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/SK_AbyssalReaper"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Idle(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/A_ReaperIdle"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Slash(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/A_ReaperOrbitSlash"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Return(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/A_ReaperRangedFanCombo"));
+    RisingCut = Return.Object;
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> CloseSlashAsset(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/A_ReaperAirFollowCombo"));
+    CloseSlash = CloseSlashAsset.Object;
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Vertical(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/A_Reaper_Falling_Vertical_V5"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Land(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/A_Reaper_Falling_V5_To_Idle"));
+    FallingSlash = Vertical.Object;
+    FallingRecovery = Land.Object;
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Charge(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/A_Reaper_ChargedSlash_Combat"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Recover(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/A_Reaper_HorizontalSlash_Charge02_ToIdle"));
+    ChargeSlash = Charge.Object;
+    ChargeRecovery = Recover.Object;
+    SweepAnimation = Slash.Object;
+    ReaperMesh = Reaper.Object;
+    ReaperIdle = Idle.Object;
     ShieldMesh = Sphere.Object;
     ShieldMaterial = Violet.Object;
 }
@@ -113,6 +134,7 @@ void UWHLichCombatAI::TickComponent(float DeltaTime, ELevelTick TickType, FActor
     Super::TickComponent(DeltaTime, TickType, TickFunction);
     if (!LifeVessels.IsEmpty() && CastChecked<AWHMonsterCharacterBase>(GetOwner())->IsDead())
         ClearLifeVessels();
+    if (SweepStart >= 0.) { UpdateSweep(); return; }
     if (UpdateBlink(GetWorld()->GetTimeSeconds())) return;
     if (bVesselRitual)
     {
@@ -156,14 +178,27 @@ void UWHLichCombatAI::StopCombat()
     if (Walk) Walk->RequestWalkVelocity(FVector::ZeroVector);
     if (ActiveSkill && ActiveSkill->IsSkillRunning()) ActiveSkill->CancelSkill();
     ActiveSkill=nullptr;
+    if (SweepStart >= 0.) EndSweep();
     Target.Reset();
+}
+
+bool UWHLichCombatAI::TryBeginMarshWave(UWHLichDeadWave& Wave)
+{
+    if (SweepStart>=0. || IsChangingPhase() || (ActiveSkill && ActiveSkill->IsSkillRunning()))
+        return false;
+    if (Walk) Walk->RequestWalkVelocity(FVector::ZeroVector);
+    if (auto* Controller=Cast<AAIController>(CastChecked<ACharacter>(GetOwner())->GetController()))
+        Controller->StopMovement();
+    CastChecked<ACharacter>(GetOwner())->GetCharacterMovement()->StopMovementImmediately();
+    ActiveSkill=&Wave;
+    return true;
 }
 
 bool UWHLichCombatAI::Plan()
 {
-    if (IsChangingPhase()) return false;
+    if (IsChangingPhase() || SweepStart >= 0.) return false;
     auto* Boss=Cast<AWHMonsterCharacterBase>(GetOwner());
-    if (!Boss || Boss->IsDead() || !Spells || !Spells->CanChooseSpell())
+    if (!Boss || Boss->IsDead() || !Spells || Spells->IsHeavyStaggerActive())
     {
         StopCombat();
         return false;
@@ -172,20 +207,36 @@ bool UWHLichCombatAI::Plan()
     if (ActiveSkill)
     {
         if (ActiveSkill->IsSkillRunning()) return false;
+        // The transformed wave already includes its full stationary recovery.
+        ExtraRecovery=Now+(bReaperForm && ActiveSkill->IsA<UWHLichDeadWave>() ? 0.f : Spells->Cooldown);
         ActiveSkill=nullptr;
-        ExtraRecovery=Now+Spells->Cooldown;
     }
+    // Readiness gates the next decision, not the lifetime of an action in progress.
+    if (!Spells->CanChooseSpell()) { StopCombat(); return false; }
     if (Now<ExtraRecovery) return false;
 
     TArray<APawn*,TInlineAllocator<4>> Players;
     const float Detection=FMath::Max(NoticeRange,Spells->CastRange);
+    auto* MarshWave=bReaperForm ? Boss->FindComponentByClass<UWHLichDeadWave>() : nullptr;
+    const auto InChargeArea=[this](const FVector& Point)
+    {
+        if (!CombatArena || !CombatArena->Bounds) return true;
+        const auto* Box=CombatArena->Bounds.Get();
+        const FVector Local=Box->GetComponentTransform().InverseTransformPosition(Point);
+        const FVector Extent=Box->GetUnscaledBoxExtent();
+        return FMath::Abs(Local.X)<=Extent.X && FMath::Abs(Local.Y)<=Extent.Y;
+    };
     const auto Dead=FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"));
     for (auto It=GetWorld()->GetPlayerControllerIterator();It;++It)
     {
         APawn* Pawn=It->Get() ? It->Get()->GetPawn() : nullptr;
         auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn);
         if (IsValid(Pawn) && ASC && !ASC->HasMatchingGameplayTag(Dead)
-            && FVector::DistSquared2D(Pawn->GetActorLocation(),Boss->GetActorLocation())<=FMath::Square(Detection))
+            && (FVector::DistSquared2D(Pawn->GetActorLocation(),Boss->GetActorLocation())<=FMath::Square(Detection)
+                || (bReaperForm && InChargeArea(Pawn->GetActorLocation())
+                    && ((Now>=NextCharge && FVector::DistSquared2D(Pawn->GetActorLocation(),Boss->GetActorLocation())<=FMath::Square(ChargeRange))
+                        || (MarshWave && MarshWave->IsActive() && FVector::DistSquared2D(Pawn->GetActorLocation(),Boss->GetActorLocation())<=FMath::Square(MarshWave->MarshCastRange)
+                            && MarshWave->CanPlanFor(Pawn))))))
             Players.Add(Pawn);
     }
 
@@ -208,11 +259,22 @@ bool UWHLichCombatAI::Plan()
         });
         const bool CanRain=Rain && Spells->CanUseRain();
         TArray<FEdge,TInlineAllocator<8>> Edges;
+        FVector RearSpot;
+        if (bReaperForm && CloseSlash && Now>=NextRearBlink && Distance<=RearBlinkRange &&
+            Distance>RisingCutRange && FindRearSpot(*Pawn,RearSpot))
+            Edges.Add({{EAction::RearBlinkSlash},RearBlinkRange,false,false,.07f});
+        if (bReaperForm && ChargeSlash && ChargeRecovery && Now >= NextCharge && Distance <= ChargeRange)
+            Edges.Add({{EAction::ChargedSlash},ChargeRange,false,false,.08f});
+        if (bReaperForm && SweepAnimation && Now >= NextSweep && Distance <= 1100.f)
+            Edges.Add({{EAction::ReaperSweep},1100.f,false,false,.10f});
         if (CanRain) Edges.Add({{EAction::Rain},Rain->CastRange,false,true,1.f});
-        Edges.Add({{EAction::Orb},Spells->CastRange,false,false,2.f});
+        if (!bReaperForm) Edges.Add({{EAction::Orb},Spells->CastRange,false,false,2.f});
         for (UWHLichPlannedSkill* Skill:Skills)
             if (IsValid(Skill) && Skill->IsActive() && Skill->CanPlanFor(Pawn))
-                Edges.Add({{EAction::Extra,Skill},Skill->Range,Skill->bNeedsGrip,false,FMath::Max(.1f,Skill->Cost)});
+            {
+                const float CastDistance=Skill==MarshWave ? MarshWave->MarshCastRange : Skill->Range;
+                Edges.Add({{EAction::Extra,Skill},CastDistance,Skill->bNeedsGrip,false,FMath::Max(.1f,Skill->Cost)});
+            }
 
         FCollisionQueryParams Q(SCENE_QUERY_STAT(LichSpellSight),false,Boss);
         Q.AddIgnoredActor(Pawn);
@@ -261,7 +323,7 @@ bool UWHLichCombatAI::Plan()
 void UWHLichCombatAI::Execute()
 {
     APawn* Pawn=Target.Get();
-    if (!Pawn || !Spells) return;
+    if (!Pawn || !Spells || (ActiveSkill && ActiveSkill->IsSkillRunning())) return;
     const double Now=GetWorld()->GetTimeSeconds();
     const FVector Direction=(Pawn->GetActorLocation()-GetOwner()->GetActorLocation()).GetSafeNormal2D();
     if (NextStep.Action==EAction::Approach)
@@ -270,6 +332,9 @@ void UWHLichCombatAI::Execute()
         return;
     }
     if (Walk) Walk->RequestWalkVelocity(FVector::ZeroVector);
+    if (NextStep.Action==EAction::RearBlinkSlash) { BeginRearSlash(*Pawn); return; }
+    if (NextStep.Action==EAction::ChargedSlash) { BeginChargedSlash(*Pawn); return; }
+    if (NextStep.Action==EAction::ReaperSweep) { BeginSweep(*Pawn); return; }
     if (FMath::Abs(FMath::FindDeltaAngleDegrees(WHLichFacing::Forward(*GetOwner()).Rotation().Yaw,Direction.Rotation().Yaw))>12.f) return;
     if (NextStep.Action==EAction::Rain) {if (Spells->TryCastRain(Pawn,Now)) bLastWasOrb=false;}
     else if (NextStep.Action==EAction::Orb) {if (Spells->CastAt(Pawn)) bLastWasOrb=true;}
@@ -369,6 +434,7 @@ void UWHLichCombatAI::SpawnLifeVessels(const FVector& Center)
                 Spot.Z = Hit.ImpactPoint.Z;
             if (auto* Vessel = GetWorld()->SpawnActor<AWHLichLifeVessel>(LifeVesselClass, Spot, Facing, Params))
             {
+                if (bFinalRitualAttempted) Vessel->UseFinalRitualColors();
                 LifeVessels.Add(Vessel);
                 Vessel->OnBroken.AddDynamic(this, &ThisClass::OnVesselBroken);
             }
@@ -396,14 +462,30 @@ void UWHLichCombatAI::ChangeVesselHealthPercent(float Percent)
 void UWHLichCombatAI::OnVesselBroken(AWHBreakableProp* Vessel)
 {
     Vessel->OnBroken.RemoveDynamic(this, &ThisClass::OnVesselBroken);
-    if (!LifeVessels.ContainsByPredicate([](const auto& V){ return V.IsValid() && !V->bBroken && V->CurrentHealth > 0.f; }))
+    const bool bLastVessel = !LifeVessels.ContainsByPredicate([](const auto& V){ return V.IsValid() && !V->bBroken && V->CurrentHealth > 0.f; });
+    if (bLastVessel)
     {
         SetVesselShield(false);
         for (const auto& Remaining : LifeVessels)
             if (Remaining.IsValid()) Remaining->BeginPedestalSink();
     }
-    const float Loss = CombatPhase == ECombatPhase::Three ? ThirdPhaseBreakPercent : VesselBreakPercent;
+    const float Loss = bFinalRitualAttempted ? ThirdPhaseBreakPercent : VesselBreakPercent;
     ChangeVesselHealthPercent(-FMath::Max(0.f, Loss));
+    if (bLastVessel && bFinalRitualAttempted)
+    {
+        const auto* Boss = CastChecked<AWHMonsterCharacterBase>(GetOwner());
+        if (const auto* ASC = Boss->GetAbilitySystemComponent())
+        {
+            const float Health = ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute());
+            const float Maximum = ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
+            if (!Boss->IsDead() && Maximum > 0.f && Health >= Maximum * .5f)
+            {
+                CocoonStart = GetWorld()->GetTimeSeconds();
+                OnRep_CocoonStart();
+                GetOwner()->ForceNetUpdate();
+            }
+        }
+    }
 }
 
 void UWHLichCombatAI::UpdateVesselRitual(float DeltaTime)
@@ -414,6 +496,18 @@ void UWHLichCombatAI::UpdateVesselRitual(float DeltaTime)
     if (Alive == 0)
     {
         SetVesselShield(false);
+        if (CocoonStart != 0.)
+        {
+            const double Age = GetWorld()->GetTimeSeconds() - CocoonStart;
+            if (Age >= AWHLichCocoon::RevealTime && !bReaperForm)
+            {
+                CombatPhase = ECombatPhase::Three;
+                bReaperForm = true;
+                OnRep_ReaperForm();
+                GetOwner()->ForceNetUpdate();
+            }
+            if (Age < AWHLichCocoon::Duration) return;
+        }
         FVector Position = GetOwner()->GetActorLocation();
         if (DescentProgress < 0.f)
         {
@@ -437,7 +531,7 @@ void UWHLichCombatAI::UpdateVesselRitual(float DeltaTime)
         GetOwner()->SetActorLocation(Position, true);
     }
 
-    const bool bFixedHealing = CombatPhase == ECombatPhase::Three;
+    const bool bFixedHealing = bFinalRitualAttempted;
     const float Interval = FMath::Max(.1f, bFixedHealing ? ThirdPhaseHealInterval : VesselHealInterval);
     HealElapsed += DeltaTime;
     if (HealElapsed >= Interval)
@@ -471,7 +565,7 @@ void UWHLichCombatAI::EndPlay(const EEndPlayReason::Type EndPlayReason)
 bool UWHLichCombatAI::UpdateBlink(double Now)
 {
     if (!IsValid(CombatArena)) { BlinkAt=-1.; bPhaseChangePending=false; return false; }
-    if (bVesselRitual || CombatPhase == ECombatPhase::Three || Now<NextBlinkCheck) return false;
+    if (bVesselRitual || bFinalRitualAttempted || Now<NextBlinkCheck) return false;
     auto* Boss=Cast<AWHMonsterCharacterBase>(GetOwner());
     if (!Boss || Boss->IsDead()) { BlinkAt=-1.; bPhaseChangePending=false; return false; }
     if (BlinkAt<0.)
@@ -517,8 +611,12 @@ bool UWHLichCombatAI::UpdateBlink(double Now)
     {
         Boss->GetCharacterMovement()->StopMovementImmediately();
         Boss->ForceNetUpdate();
-        if (CombatPhase == ECombatPhase::Two) ClearLifeVessels();
-        CombatPhase = CombatPhase == ECombatPhase::One ? ECombatPhase::Two : ECombatPhase::Three;
+        if (CombatPhase == ECombatPhase::Two)
+        {
+            ClearLifeVessels();
+            bFinalRitualAttempted = true;
+        }
+        else CombatPhase = ECombatPhase::Two;
         bPhaseChangePending=false;
         HealElapsed = 0.f;
         SpawnLifeVessels(Floor);
@@ -536,4 +634,8 @@ bool UWHLichCombatAI::UpdateBlink(double Now)
         ShowBlinkVeil(Boss->GetActorLocation(),true);
     }
     return true;
+}
+void UWHLichCombatAI::SetCombatArena(AWHChampionArena* Arena)
+{
+    if (GetOwner() && GetOwner()->HasAuthority()) CombatArena=Arena;
 }

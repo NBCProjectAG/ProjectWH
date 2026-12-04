@@ -8,6 +8,9 @@
 #include "WH/Monster/Boss/Champion/WHChampionCombatComponent.h"
 #include "WH/Monster/Boss/Champion/WHChampionCarryComponent.h"
 #include "WH/Combat/WHDamageTypes.h"
+#include "WH/Combat/WHCombatSettings.h"
+#include "WH/Combat/WHProjectile.h"
+#include "GameFramework/ProjectileMovementComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
@@ -187,6 +190,17 @@ void UWHChampionChargeAbility::StartCharge()
     ChargeProgressAt = GetWorld()->GetTimeSeconds();
     Monster->GetCapsuleComponent()->OnComponentHit.AddUniqueDynamic(this, &ThisClass::OnChargeCapsuleHit);
     Stage = EStage::Charge;
+    if (auto* ASC = GetAbilitySystemComponentFromActorInfo())
+    {
+        auto Filter = FGameplayEffectApplicationQuery::CreateLambda(
+            [](const FActiveGameplayEffectsContainer&, const FGameplayEffectSpec& Spec)
+            {
+                const UClass* StaggerClass = GetDefault<UWHCombatSettings>()->StaggerEffect.Get();
+                return !StaggerClass || !Spec.Def || !Spec.Def->IsA(StaggerClass);
+            });
+        ChargeStaggerFilter = Filter.GetHandle();
+        ASC->GameplayEffectApplicationQueries.Add(MoveTemp(Filter));
+    }
     bChargeDirectionLocked = false;
     if (!PlayStage(LoopMontage.Get(), ChargePlayRate)) { CancelCharge(); return; }
     // 공용 상자를 왼팔 본에 부착. 캡슐 위치가 아니라 실제 팔의 궤적을 따라 판정
@@ -372,7 +386,12 @@ bool UWHChampionChargeAbility::IsChargeWall(const FHitResult& Hit) const
 {
     const auto* M = Monster.Get();
     // 바닥과 캐릭터는 벽 충돌이 아님. 처음부터 기둥과 겹친 관통 결과도 놓치지 않음
-    return M && Hit.bBlockingHit && !Cast<APawn>(Hit.GetActor())
+    const UPrimitiveComponent* Component = Hit.GetComponent();
+    const AActor* Actor = Hit.GetActor();
+    return M && Hit.bBlockingHit && Component && !Cast<APawn>(Actor)
+        && Component->GetCollisionObjectType() != ECC_GameTraceChannel1 // Projectile
+        && !Cast<AWHProjectile>(Actor)
+        && !(Actor && Actor->FindComponentByClass<UProjectileMovementComponent>())
         && (Hit.bStartPenetrating ? Hit.Normal.Z < .5f : !M->GetCharacterMovement()->IsWalkable(Hit));
 }
 
@@ -393,6 +412,7 @@ void UWHChampionChargeAbility::BeginRecovery(bool bBlocked, const FHitResult* Wa
     if (!IsActive() || Stage != EStage::Charge) return;
     const float RecoverySpeed = Monster.IsValid() ? Monster->GetVelocity().Size2D() : 0.f;
     // 피해 처리 중 다른 콜백이 와도 충돌 피해가 중복되지 않도록 먼저 단계 전환
+    RemoveChargeStaggerFilter();
     Stage = EStage::Recover;
     auto* Settings = Monster.IsValid() ? Monster->FindComponentByClass<UWHChampionCombatComponent>() : nullptr;
     const bool bWall = bBlocked && WallHit && IsChargeWall(*WallHit);
@@ -601,6 +621,17 @@ void UWHChampionChargeAbility::CancelCharge()
     if (IsActive()) EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
 
+void UWHChampionChargeAbility::RemoveChargeStaggerFilter()
+{
+    if (!ChargeStaggerFilter.IsValid()) return;
+    if (auto* ASC = GetAbilitySystemComponentFromActorInfo())
+        ASC->GameplayEffectApplicationQueries.RemoveAll([this](const FGameplayEffectApplicationQuery& Query)
+        {
+            return Query.GetHandle() == ChargeStaggerFilter;
+        });
+    ChargeStaggerFilter.Reset();
+}
+
 void UWHChampionChargeAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
     const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
@@ -610,6 +641,7 @@ void UWHChampionChargeAbility::EndAbility(const FGameplayAbilitySpecHandle Handl
         Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
         return;
     }
+    RemoveChargeStaggerFilter();
     if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(UpdateTimer);
     if (bWasCancelled && Monster.IsValid())
         if (auto* Settings = Monster->FindComponentByClass<UWHChampionCombatComponent>())

@@ -9,6 +9,7 @@ class PROJECTWH_API UWHLichFingerFlick : public UWHLichPlannedSkill
     GENERATED_BODY()
 public:
     UWHLichFingerFlick();
+    void ReleasePush(ACharacter* Character,const FVector& Tip,bool bInReach);
     UPROPERTY(EditDefaultsOnly,Category="왕의 딱밤",meta=(DisplayName="밀어내는 거리",ToolTip="적중 시 플레이어가 리치에게서 멀어지는 수평 거리입니다.",ClampMin="1",Units="cm")) float PushDistance=1000.f;
     UPROPERTY(EditDefaultsOnly,Category="왕의 딱밤",meta=(DisplayName="밀리는 시간",ToolTip="설정한 거리를 밀어내는 데 걸리는 시간입니다.",ClampMin=".05",Units="s")) float PushTime=.40f;
     UPROPERTY(EditDefaultsOnly,Category="왕의 딱밤",meta=(DisplayName="재사용 대기 시간",ToolTip="이 패턴을 다시 선택하기 전까지의 최소 시간입니다.",ClampMin=".1",Units="s")) float Cooldown=25.f;

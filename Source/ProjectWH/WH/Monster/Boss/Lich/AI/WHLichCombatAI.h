@@ -37,6 +37,8 @@ public:
     UPROPERTY(EditAnywhere, Category="리치|전투 AI", meta=(ClampMin="1",Units="cm",DisplayName="감지 거리",ToolTip="전투 계획에서 주변 플레이어를 탐색하는 거리입니다. 검은 구 사거리가 더 크면 그 거리를 사용합니다.")) float NoticeRange=1400.f;
     UPROPERTY(EditAnywhere, Category="리치|전투 AI", meta=(ClampMin="1",Units="cm/s",DisplayName="접근 속도",ToolTip="시전 거리 밖의 대상에게 걸어갈 때의 초당 이동 거리입니다.")) float ApproachSpeed=90.f;
     UWHLichCombatAI();
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="리치|보스 에리어", meta=(DisplayName="전투 중 보스 에리어 지정"))
+    void SetCombatArena(AWHChampionArena* Arena);
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="리치|전투 구역", meta=(DisplayName="보스 에리어",ToolTip="방에 등록되면 해당 방의 에리어가 자동 지정됩니다. 테스트 맵에서는 리치 인스턴스에 직접 지정할 수 있습니다."))
     TObjectPtr<class AWHChampionArena> CombatArena;
     UFUNCTION(BlueprintPure, Category="리치|전투 구역",meta=(DisplayName="보스 에리어 중앙 바닥 찾기",ToolTip="전투 구역 중앙 아래의 걸을 수 있는 지점을 반환합니다. 에리어나 바닥이 없으면 실패합니다. 서버에서 페이즈 전환 목적지를 구할 때 사용합니다."))
@@ -70,9 +72,14 @@ public:
     bool FindEscapeDestination(const APawn& Threat, float Distance, FVector& Destination) const;
     void PlayCombatBlinkVeil(bool bArrival) { ShowBlinkVeil(GetOwner()->GetActorLocation(), bArrival); }
     bool UsesEmpoweredOrb() const { return CombatPhase != ECombatPhase::One; }
+    USkeletalMeshComponent* GetReaperVisual() const { return ReaperVisual; }
+    float GetReaperHeight() const { return ReaperHeight; }
+    bool IsTransformedReaper() const { return bReaperForm; }
+    bool TryBeginMarshWave(class UWHLichDeadWave& Wave);
     bool Plan();
     void Execute();
     void StopCombat();
+    APawn* GetCloseGazeTarget() const { return FollowCue > 0. ? CloseGazeTarget.Get() : nullptr; }
 protected:
     virtual void BeginPlay() override;
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
@@ -96,10 +103,24 @@ private:
     float DescentStartZ = 0.f;
     float DescentProgress = -1.f;
     float HealElapsed = 0.f;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 변신", meta=(DisplayName="변신 메시"))
+    TObjectPtr<class USkeletalMesh> ReaperMesh;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 변신", meta=(DisplayName="부유 대기 모션"))
+    TObjectPtr<class UAnimSequence> ReaperIdle;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 변신", meta=(DisplayName="변신체 높이", Units="cm", ClampMin="1"))
+    float ReaperHeight = 265.f;
+    UPROPERTY(ReplicatedUsing=OnRep_ReaperForm) bool bReaperForm = false;
+    UFUNCTION() void OnRep_ReaperForm();
+    UPROPERTY(Transient) TObjectPtr<class USkeletalMeshComponent> ReaperVisual;
+    TWeakObjectPtr<class UWHLichReaperTrail> SweepTrail;
+    // Set only after the final ritual succeeds.
+    UPROPERTY(ReplicatedUsing=OnRep_CocoonStart) double CocoonStart = 0.;
+    UFUNCTION() void OnRep_CocoonStart();
+    bool bFinalRitualAttempted = false;
     bool bVesselRitual = false;
     bool bPhaseChangePending = false;
     TArray<TWeakObjectPtr<class AWHLichLifeVessel>> LifeVessels;
-    enum class EAction : uint8 { Approach, Rain, Orb, Extra };
+    enum class EAction : uint8 { Approach, Rain, Orb, Extra, RearBlinkSlash, ChargedSlash, ReaperSweep };
     struct FStep { EAction Action; UWHLichPlannedSkill* Skill=nullptr; };
     UPROPERTY(Transient) TObjectPtr<UWHLichOrbCast> Spells;
     UPROPERTY(Transient) TObjectPtr<UWHLichPhaseOneWalk> Walk;
@@ -108,6 +129,74 @@ private:
     UPROPERTY(Transient) TObjectPtr<UWHLichPlannedSkill> ActiveSkill;
     TWeakObjectPtr<APawn> Target;
     FStep NextStep{EAction::Approach};
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 사선 내려베기", meta=(DisplayName="베면서 전진하는 거리",Units="cm",ClampMin="100")) float SweepWidth = 420.f;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 사선 내려베기", meta=(DisplayName="낫날 피해",ClampMin="0")) float SweepDamage = 45.f;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 사선 내려베기", meta=(DisplayName="재사용 대기시간",Units="s",ClampMin="0")) float SweepCooldown = 5.f;
+    UPROPERTY() TObjectPtr<class UAnimSequence> SweepAnimation;
+    UPROPERTY(ReplicatedUsing=OnRep_SweepStart) double SweepStart = -1.;
+    UFUNCTION() void OnRep_SweepStart();
+    bool BeginSweep(APawn& Victim);
+    void InitSweepMeshLocal();
+    void BeginChargedSlash(APawn& Victim);
+    void UpdateChargedSlash();
+    UFUNCTION() void OnRep_ChargeCue();
+    UPROPERTY(ReplicatedUsing=OnRep_ChargeCue) double ChargeCue = 0.;
+    UPROPERTY() TObjectPtr<UAnimSequence> ChargeSlash;
+    UPROPERTY() TObjectPtr<UAnimSequence> ChargeRecovery;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 기모아 베기", meta=(DisplayName="발동 거리", Units="cm", ClampMin="0"))
+    float ChargeRange = 20000.f;
+    FVector ChargeAim;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 기모아 베기", meta=(DisplayName="거대 검기 피해", ClampMin="0"))
+    float ChargeDamage = 65.f;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 기모아 베기", meta=(DisplayName="재사용 대기시간", Units="s", ClampMin="0"))
+    float ChargeCooldown = 9.f;
+    double NextCharge = 0.;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 낫 연계", meta=(DisplayName="되올려베기 선택 거리", Units="cm",ClampMin="0"))
+    float RisingCutRange = 260.f;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 낫 연계", meta=(DisplayName="되올려베기 피해",ClampMin="0"))
+    float RisingCutDamage = 45.f;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 낫 연계", meta=(DisplayName="검기 피해",ClampMin="0"))
+    float BladeWaveDamage = 36.f;
+    UPROPERTY() TObjectPtr<class UAnimSequence> RisingCut;
+    UPROPERTY() TObjectPtr<class UAnimSequence> CloseSlash;
+    // Positive for the melee return, negative for the blade wave.
+    UPROPERTY(ReplicatedUsing=OnRep_FollowCue) double FollowCue = 0.;
+    UFUNCTION() void OnRep_FollowCue();
+    bool bWaveReleased = false;
+    UPROPERTY(Replicated) TObjectPtr<APawn> CloseGazeTarget;
+    FTransform FollowOrigin, FollowPose;
+    int32 FollowContactFrame = 38;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 후방 기습", meta=(DisplayName="최대 발동 거리", Units="cm", ClampMin="0"))
+    float RearBlinkRange = 1400.f;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 후방 기습", meta=(DisplayName="재사용 대기시간", Units="s", ClampMin="0"))
+    float RearBlinkCooldown = 14.f;
+    double NextRearBlink = 0.;
+    bool bRearSlash = false;
+    bool bRearSnapReleased = false;
+    FVector RearStrikePoint;
+    bool FindRearSpot(const APawn& Victim,FVector& Spot) const;
+    void BeginRearSlash(APawn& Victim);
+    void PlanCloseSlash(APawn& Victim);
+    void UpdateFollow();
+    UPROPERTY() TObjectPtr<UAnimSequence> FallingSlash;
+    UPROPERTY() TObjectPtr<UAnimSequence> FallingRecovery;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 낫 연계", meta=(DisplayName="블링크 종베기 피해",ClampMin="0"))
+    float FallingDamage = 55.f;
+    UPROPERTY(ReplicatedUsing=OnRep_FallingCue) double FallingCue = 0.;
+    UFUNCTION() void OnRep_FallingCue();
+    bool BeginFalling(APawn& Victim);
+    void UpdateFalling();
+    void HitSweepFrame(int32 Frame,int32 Previous,const FTransform& Sample,const FTransform& PrevPose,float Damage,bool bCloseSlash=false);
+    void UpdateSweep();
+    void EndSweep(bool bCompleted = false);
+    FTransform SweepPose(float Alpha) const;
+    FVector BladePoint(int32 Frame, int32 Point, const FTransform& Pose,bool bCloseSlash=false) const;
+    FTransform SweepMeshLocal;
+    FVector SweepOrigin, SweepPass, SweepHeading, SweepSide;
+    float InitialSweepYaw = 0.f, PassYaw = 0.f;
+    double NextSweep = 0.;
+    int32 LastSweepFrame = 39;
+    TSet<TWeakObjectPtr<APawn>> SweepHits;
     double ExtraRecovery=0.;
     bool bLastWasOrb=false;
     enum class ECombatPhase : uint8 { One, Two, Three };

@@ -78,8 +78,7 @@ void AWHBansheeRainLegWrap::AddArm(int32 Region)
     Anchor+=FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.f)*(45.f+Index*5.f);
     // 생성 지점만 바닥에 붙인다. 이후에는 플레이어가 멀어져도 이 좌표를 옮기지 않는다.
     const FVector Center=Source->GetActorLocation();
-    FVector Delta=Anchor-Center;Delta.Z=0.f;
-    if(Delta.Size()>Source->Radius-10.f) Anchor=Center+Delta.GetSafeNormal()*(Source->Radius-10.f);
+    Anchor=Source->ConstrainHandAnchor(Anchor,TargetMesh->GetSocketLocation(FootBones[Side]));
     FCollisionQueryParams Params(SCENE_QUERY_STAT(CursedRainArmGround),false);
     Params.AddIgnoredActor(Target.Get());Params.AddIgnoredActor(Source.Get());
     if(Source->GetOwner()) Params.AddIgnoredActor(Source->GetOwner());

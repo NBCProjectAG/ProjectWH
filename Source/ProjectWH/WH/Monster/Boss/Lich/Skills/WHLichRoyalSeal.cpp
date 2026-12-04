@@ -49,7 +49,7 @@ double UWHLichRoyalSeal::Clock() const
 
 bool UWHLichRoyalSeal::CanPlanFor_Implementation(APawn* Target) const
 {
-    return IsValid(Target) && Strike && Sigil && Spells && Radii.X > 0 && Radii.Y > Radii.X && Radii.Z > Radii.Y
+    return IsValid(Target) && Strike && Sigil && Spells && Spells->CanUsePreTransformMagic() && Radii.X > 0 && Radii.Y > Radii.X && Radii.Z > Radii.Y
         && !IsSkillRunning_Implementation() && Clock() >= ReadyAt
         && FVector::DistSquared2D(GetOwner()->GetActorLocation(),Target->GetActorLocation()) <= FMath::Square(Radii.Z);
 }

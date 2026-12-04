@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "WH/Monster/Boss/Lich/AI/WHLichCombatAI.h"
+#include "WH/Monster/Banshee/WHBansheeCursedRain.h"
 #include "WHLichDeadWave.generated.h"
 
 class UInstancedStaticMeshComponent;
@@ -12,6 +13,7 @@ struct FWHDeadWaveCast
     GENERATED_BODY()
     UPROPERTY() FVector_NetQuantize10 Ground=FVector::ZeroVector;
     UPROPERTY() bool bTide=false;
+    UPROPERTY() bool bMarsh=false;
     UPROPERTY() float Yaw=0;
     UPROPERTY() double Start=-1;
     UPROPERTY() TArray<float> StopDistances;
@@ -40,6 +42,15 @@ public:
     float SecondDelay=1.35f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 해일",meta=(DisplayName="2차에서 3차 간격",Units="s",ClampMin=".25"))
     float ThirdDelay=1.85f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|3페이즈 늪 파도",meta=(DisplayName="늪 유지 시간",ToolTip="파도가 각 지점을 통과한 순간부터 디졸브를 시작할 때까지의 시간입니다.",ClampMin="0",Units="s"))
+    float MarshLifetime=5.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|3페이즈 늪 파도",meta=(DisplayName="발사 후 정지 시간",Units="s",ClampMin="0"))
+    float MarshRecovery=1.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|3페이즈 늪 파도",meta=(DisplayName="늪 디졸브 시간",ClampMin=".05",Units="s"))
+    float MarshFade=.85f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|3페이즈 늪 파도",meta=(DisplayName="늪 파도 시전 사거리",ClampMin="1",Units="cm"))
+    float MarshCastRange=5000.f;
+    bool IsOnMarsh(const FVector& Foot) const;
     bool CoversGroup(APawn* Target) const;
     virtual bool CanPlanFor_Implementation(APawn* Target) const override;
     virtual bool StartSkill_Implementation(APawn* Target) override;
@@ -62,6 +73,11 @@ private:
     UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> TideSurface;
     TSet<TWeakObjectPtr<ACharacter>> Passed[3];
     void DrawTide(int32 Stage,float Age,float Radius);
+    UPROPERTY() TObjectPtr<UMaterialInterface> MarshMaterial;
+    UPROPERTY(Transient) TArray<TObjectPtr<class UDecalComponent>> MarshLanes;
+    void DrawMarsh(float TravelAge);
+    void ClearMarsh();
+    TWeakObjectPtr<class AWHLichWaveMarshHands> MarshHands;
     double ReadyAt=0;
     float LastRadius[3]={};
     bool bPlayingPose=false;
@@ -70,4 +86,15 @@ private:
     bool AdvanceLanes(int32 Stage,float Radius);
     void ApplyFront(int32 Stage,float Radius);
     void FinishPose();
+};
+UCLASS()
+class PROJECTWH_API AWHLichWaveMarshHands : public AWHBansheeCursedRain
+{
+    GENERATED_BODY()
+public:
+    virtual FVector ConstrainHandAnchor(const FVector& Anchor, const FVector& Feet) const override;
+    virtual bool IsTargetInRange(ACharacter* Target) const override;
+protected:
+    virtual bool AreDropsFalling(float) const override { return false; }
+    virtual bool UsesLocalRainVisuals() const override { return false; }
 };

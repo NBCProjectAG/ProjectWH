@@ -409,7 +409,13 @@ void UWHRunState_Floor::SpawnStarterCorpse(ADungeonRoomBase* StartRoom) const
 
 	// 몬스터 기본 드롭 대신 보급 보상. 죽기 전에 넣어야 사망 태그가 기본 드롭으로 열지 않는다
 	UWHLootComponent* Loot = Corpse->FindComponentByClass<UWHLootComponent>();
-	if (!Loot || !Loot->ActivateLootFromProfile(Config->StarterCorpseLootProfile))
+	if (!Loot)
+    {
+        Loot = NewObject<UWHLootComponent>(Corpse);
+        Corpse->AddInstanceComponent(Loot);
+        Loot->RegisterComponent();
+    }
+    if (!Loot->ActivateLootFromProfile(Config->StarterCorpseLootProfile))
 	{
 		UE_LOG(LogTemp, Error, TEXT("[WHRunState_Floor] Starter corpse %s has no valid loot (profile %s)"),
 			*GetNameSafe(Corpse), *Config->StarterCorpseLootProfile.RowName.ToString());

@@ -35,6 +35,10 @@ AWHLichLifeVessel::AWHLichLifeVessel()
     LifeCurrent->SetVisibility(false);
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Flow(TEXT("/Game/WH/Monster/VFX/Lich/LifeVessel/M_LichLifeCurrent"));
     LifeCurrent->SetMaterial(0, Flow.Object);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> RedFlow(TEXT("/Game/WH/Monster/VFX/Lich/LifeVessel/M_LichCrimsonCurrent"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> RedShard(TEXT("/Game/WH/Monster/VFX/Lich/LifeVessel/M_LichCrimsonShard"));
+    CrimsonCurrent = RedFlow.Object;
+    CrimsonShard = RedShard.Object;
     static ConstructorHelpers::FObjectFinder<UGeometryCollection> Shards(TEXT("/Game/WH/Monster/VFX/Lich/LifeVessel/GC_LichVesselGlass"));
     GlassFragments = Shards.Object;
 }
@@ -42,6 +46,7 @@ AWHLichLifeVessel::AWHLichLifeVessel()
 void AWHLichLifeVessel::BeginPlay()
 {
     Super::BeginPlay();
+    ApplyRitualColors();
     if (HasAuthority()) OnBroken.AddDynamic(this, &ThisClass::OnGlassBroken);
     SetActorTickEnabled(IsPedestalSinking() || (GetNetMode() != NM_DedicatedServer && !bBroken));
 }
@@ -50,6 +55,25 @@ void AWHLichLifeVessel::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AWHLichLifeVessel, SinkStartTime);
+    DOREPLIFETIME_CONDITION(AWHLichLifeVessel, bFinalRitualColors, COND_InitialOnly);
+}
+
+void AWHLichLifeVessel::UseFinalRitualColors()
+{
+    bFinalRitualColors = true;
+    ApplyRitualColors();
+}
+
+void AWHLichLifeVessel::ApplyRitualColors()
+{
+    if (GetNetMode() == NM_DedicatedServer) return;
+    if (auto* Glow = Crystal->CreateDynamicMaterialInstance(0))
+    {
+        Glow->SetVectorParameterValue(TEXT("SparkleColor"), bFinalRitualColors
+            ? FLinearColor(4.6f, .035f, .075f) : FLinearColor(.23f, 4.2f, .52f));
+        Glow->SetScalarParameterValue(TEXT("CoreGlow"), 3.f);
+    }
+    if (bFinalRitualColors) LifeCurrent->SetMaterial(0, CrimsonCurrent);
 }
 
 void AWHLichLifeVessel::BeginPedestalSink()
@@ -90,6 +114,11 @@ void AWHLichLifeVessel::ShowGlassFracture_Implementation()
     Debris->SetReplicates(false);
     auto* Pieces = Debris->GetGeometryCollectionComponent();
     Pieces->SetRestCollection(GlassFragments, true);
+    if (bFinalRitualColors && CrimsonShard)
+    {
+        for (int32 Slot = 0; Slot < Pieces->GetNumMaterials(); ++Slot)
+            Pieces->SetMaterial(Slot, CrimsonShard);
+    }
     Pieces->EnableClustering = false;
     Pieces->SetCollisionObjectType(ECC_PhysicsBody);
     Pieces->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
@@ -149,11 +178,6 @@ void AWHLichLifeVessel::Tick(float DeltaTime)
     const bool First = LifeCurrent->GetNumSections() == 0;
     if (First)
     {
-        if (auto* Glow = Crystal->CreateDynamicMaterialInstance(0))
-        {
-            Glow->SetVectorParameterValue(TEXT("SparkleColor"), FLinearColor(.23f, 4.2f, .52f));
-            Glow->SetScalarParameterValue(TEXT("CoreGlow"), 3.f);
-        }
         Points.SetNumUninitialized((Steps+1)*4);
     }
     const float Time = GetWorld()->GetTimeSeconds();

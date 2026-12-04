@@ -406,7 +406,7 @@ void UWHLichOrbCast::BeginPlay()
 }
 bool UWHLichOrbCast::CastAt(APawn* Target)
 {
-    if(!CanChooseSpell() || !IsValid(Target) || !CastAnimation || !IdleAnimation) return false;
+    if(!CanUsePreTransformMagic() || !CanChooseSpell() || !IsValid(Target) || !CastAnimation || !IdleAnimation) return false;
     if (const auto* Monster = Cast<AWHMonsterCharacterBase>(GetOwner()); Monster && Monster->IsDead()) return false;
     FActorSpawnParameters Params;
     Params.Owner=GetOwner();
@@ -565,9 +565,15 @@ bool UWHLichOrbCast::CanChooseSpell() const
     const auto* Combat=GetOwner()->FindComponentByClass<UWHLichCombatAI>();
     return GetOwner()->HasAuthority() && Body && CanBeginPhaseBlink() && (!Combat || !Combat->IsChangingPhase()) && GetWorld()->GetTimeSeconds() >= NextSearch;
 }
+bool UWHLichOrbCast::CanUsePreTransformMagic() const
+{
+    const auto* AI=GetOwner()->FindComponentByClass<UWHLichCombatAI>();
+    return !AI || !AI->IsTransformedReaper();
+}
+
 bool UWHLichOrbCast::CanUseRain() const
 {
-    return Rain && RainAnimation && Rain->bEnabled && Rain->RainClass && !Rain->ActiveRain.IsValid()
+    return CanUsePreTransformMagic() && Rain && RainAnimation && Rain->bEnabled && Rain->RainClass && !Rain->ActiveRain.IsValid()
         && GetWorld()->GetTimeSeconds() >= Rain->NextCastTime;
 }
 void UWHLichOrbCast::EndPlay(const EEndPlayReason::Type Reason)
