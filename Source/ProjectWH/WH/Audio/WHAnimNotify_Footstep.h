@@ -14,7 +14,7 @@ enum class EWHFootstepType : uint8
 	JogStop,
 	Run,
 	RunStop,
-	Jump,
+	/** 노티파이에 안 씀. 캐릭터가 착지 순간 직접 재생 */
 	Land
 };
 
