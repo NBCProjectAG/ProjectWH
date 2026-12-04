@@ -67,6 +67,11 @@ public:
 	FGameplayAttributeData ProjectileCount;
 	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, ProjectileCount)
 
+	// 투사체(SpawnFannedProjectiles: 기본 공격·스킬1)에만 더하는 수. 스킬2 장판 수엔 안 들어간다 (유물 300012)
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_ProjectileBonusCount, Category = "Attributes")
+	FGameplayAttributeData ProjectileBonusCount;
+	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, ProjectileBonusCount)
+
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_SkillCooldownReductionPercent, Category = "Attributes")
 	FGameplayAttributeData SkillCooldownReductionPercent;
 	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, SkillCooldownReductionPercent)
@@ -159,6 +164,9 @@ protected:
 	virtual void OnRep_ProjectileCount(const FGameplayAttributeData& OldProjectileCount);
 
 	UFUNCTION()
+	virtual void OnRep_ProjectileBonusCount(const FGameplayAttributeData& OldProjectileBonusCount);
+
+	UFUNCTION()
 	virtual void OnRep_SkillCooldownReductionPercent(const FGameplayAttributeData& OldSkillCooldownReductionPercent);
 
 	UFUNCTION()
@@ -195,6 +203,9 @@ protected:
 	virtual void OnRep_DamageTakenMultiplier(const FGameplayAttributeData& OldDamageTakenMultiplier);
 
 private:
+	/** 체력 감소가 자기 소모(Damage.Type.SelfCost 에셋 태그, 유물 체력 소모)인가 */
+	static bool IsSelfCost(const FGameplayEffectModCallbackData& Data);
+
 	/** 서버: 실제로 바뀐 체력(최대치 초과/0 미만 제외)으로 대미지/회복/처치 통계 (RECORDS.md §3.1) */
 	void RecordHealthChange(const FGameplayEffectModCallbackData& Data, float HealthBefore) const;
 

@@ -10,7 +10,6 @@
 #include "WH/Monster/Banshee/WHBansheeCursedRain.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Combat/WHCombatStatics.h"
-#include "WH/PCG/RoomTraps/WHTrapDamageEffect.h"
 #include "WH/Monster/Banshee/WHBansheeRainDebuff.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
@@ -400,10 +399,7 @@ void AWHLichRainFinale::UpdateAuthority(float Age)
                     Rain.DebuffLingerDuration, Rain.bBlockJump, Rain.VisionDarkness, 3, Counts, Rain.HandprintStyle);
                 StillInBeam.Add(P);
             }
-            auto Context=ASC->MakeEffectContext();Context.AddInstigator(Boss,Boss);
-            FGameplayEffectSpec Spec(GetDefault<UWHTrapDamageEffect>(),Context,1);
-            Spec.SetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Trap.Damage")),Spell->FinaleDamage);
-            ASC->ApplyGameplayEffectSpecToSelf(Spec);
+            FWHCombatStatics::ApplyRowDamage(Boss,Boss,ASC,Spell->FinaleDamageId);
         }
         for (const auto& Target : CursedByBeam)
             if (Target.IsValid() && !StillInBeam.Contains(Target))

@@ -48,6 +48,7 @@ void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, MoveSpeed, COND_None, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, CriticalChance, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, ProjectileCount, COND_OwnerOnly, REPNOTIFY_Always);
+	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, ProjectileBonusCount, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, SkillCooldownReductionPercent, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Skill1Coefficient, COND_OwnerOnly, REPNOTIFY_Always);
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, Skill2Coefficient, COND_OwnerOnly, REPNOTIFY_Always);
@@ -90,6 +91,10 @@ void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attr
 	else if (Attribute == GetProjectileCountAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 1.f);
+	}
+	else if (Attribute == GetProjectileBonusCountAttribute())
+	{
+		NewValue = FMath::Max(NewValue, 0.f);
 	}
 	else if (Attribute == GetSkillCooldownReductionPercentAttribute())
 	{
@@ -160,6 +165,11 @@ void UWHCharacterAttributeSet::OnRep_ProjectileCount(const FGameplayAttributeDat
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, ProjectileCount, OldProjectileCount);
 }
 
+void UWHCharacterAttributeSet::OnRep_ProjectileBonusCount(const FGameplayAttributeData& OldProjectileBonusCount)
+{
+	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, ProjectileBonusCount, OldProjectileBonusCount);
+}
+
 void UWHCharacterAttributeSet::OnRep_SkillCooldownReductionPercent(const FGameplayAttributeData& OldSkillCooldownReductionPercent)
 {
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, SkillCooldownReductionPercent, OldSkillCooldownReductionPercent);
@@ -220,13 +230,21 @@ void UWHCharacterAttributeSet::OnRep_DamageTakenMultiplier(const FGameplayAttrib
 	GAMEPLAYATTRIBUTE_REPNOTIFY(UWHCharacterAttributeSet, DamageTakenMultiplier, OldDamageTakenMultiplier);
 }
 
+bool UWHCharacterAttributeSet::IsSelfCost(const FGameplayEffectModCallbackData& Data)
+{
+	FGameplayTagContainer AssetTags;
+	Data.EffectSpec.GetAllAssetTags(AssetTags);
+	return AssetTags.HasTag(FGameplayTag::RequestGameplayTag(TEXT("Damage.Type.SelfCost"), false));
+}
+
 bool UWHCharacterAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data)
 {
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
 	{
 		// 회피 중엔 들어오는 피해를 막고, 회피로 씹었다는 연출(슬로우·잔상)을 띄운다
+		// 자기 체력 소모(유물)는 피해가 아니라 회피 판정에 안 들어간다
 		const FGameplayTag DodgingTag = FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false);
-		if (Data.EvaluatedData.Magnitude < 0.f && Data.Target.HasMatchingGameplayTag(DodgingTag))
+		if (Data.EvaluatedData.Magnitude < 0.f && Data.Target.HasMatchingGameplayTag(DodgingTag) && !IsSelfCost(Data))
 		{
 			AActor* AvatarActor = Data.Target.AbilityActorInfo.IsValid() ? Data.Target.AbilityActorInfo->AvatarActor.Get() : nullptr;
 			if (AWHCharacter* Character = Cast<AWHCharacter>(AvatarActor))
@@ -387,14 +405,19 @@ void UWHCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMo
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
 	{
 		SetHealth(FMath::Clamp(GetHealth(), 0.f, GetMaxHealth()));
-		RecordHealthChange(Data, HealthBeforeExecute);
-		SendCombatText(Data, HealthBeforeExecute, bPendingCriticalHit);
-		BroadcastHitDealt(Data, HealthBeforeExecute);
+		// 자기 체력 소모(유물)는 받은 피해 기록·피해 숫자·전투 상태·경직에서 뺀다
+		const bool bSelfCost = Data.EvaluatedData.Magnitude < 0.f && IsSelfCost(Data);
+		if (!bSelfCost)
+		{
+			RecordHealthChange(Data, HealthBeforeExecute);
+			SendCombatText(Data, HealthBeforeExecute, bPendingCriticalHit);
+			BroadcastHitDealt(Data, HealthBeforeExecute);
+		}
 		bPendingCriticalHit = false;
 
 		AActor* AvatarActor = Data.Target.AbilityActorInfo.IsValid() ? Data.Target.AbilityActorInfo->AvatarActor.Get() : nullptr;
 		AWHCharacter* Character = Cast<AWHCharacter>(AvatarActor);
-		if (Character && GetHealth() < HealthBeforeExecute)
+		if (Character && !bSelfCost && GetHealth() < HealthBeforeExecute)
 		{
 			Character->EnterCombatState();
 			// 지속 피해(독 등) 틱엔 경직하지 않는다

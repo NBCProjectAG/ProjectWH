@@ -4,7 +4,6 @@
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
-#include "WH/PCG/RoomTraps/WHTrapDamageEffect.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
@@ -323,10 +322,7 @@ void UWHLichScythe::HitSweep(float From,float To)
         Struck.Add(P);
         auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(P);
         if (!ASC || FWHCombatStatics::IsInvulnerable(ASC) || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"))) || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) continue;
-        auto Context=ASC->MakeEffectContext(); Context.AddInstigator(GetOwner(),GetOwner());
-        FGameplayEffectSpec Spec(GetDefault<UWHTrapDamageEffect>(),Context,1.f);
-        Spec.SetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Trap.Damage")),Damage);
-        ASC->ApplyGameplayEffectSpecToSelf(Spec);
+        FWHCombatStatics::ApplyRowDamage(GetOwner(),GetOwner(),ASC,DamageId);
     }
 }
 

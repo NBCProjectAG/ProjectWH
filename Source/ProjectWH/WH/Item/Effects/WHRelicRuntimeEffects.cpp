@@ -1,4 +1,6 @@
 #include "WHRelicRuntimeEffects.h"
+#include "AbilitySystemComponent.h"
+#include "GameplayEffectComponents/AssetTagsGameplayEffectComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/Combat/WHCombatStatics.h"
 
@@ -12,6 +14,23 @@ UWHConsumableLifeStealEffect::UWHConsumableLifeStealEffect()
 	StackLimitCount = 1;
 	StackDurationRefreshPolicy = EGameplayEffectStackingDurationPolicy::RefreshOnSuccessfulApplication;
 	StackExpirationPolicy = EGameplayEffectStackingExpirationPolicy::ClearEntireStack;
+}
+
+void UWHMaxHealthPercentRegenExecution::Execute_Implementation(const FGameplayEffectCustomExecutionParameters& Parameters,
+	FGameplayEffectCustomExecutionOutput& Output) const
+{
+	const UAbilitySystemComponent* TargetASC = Parameters.GetTargetAbilitySystemComponent();
+	if (!TargetASC) return;
+	const FGameplayEffectSpec& Spec = Parameters.GetOwningSpec();
+	const float Percent = Spec.GetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Item.HealthChange")), false, 0.f);
+	const float CapPercent = Spec.GetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Item.HealthCapPercent")), false, 1.f);
+	const float MaxHealth = TargetASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
+	const float Health = TargetASC->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute());
+	const float Heal = FMath::Min(MaxHealth * Percent, MaxHealth * CapPercent - Health);
+	if (Heal > 0.f)
+	{
+		Output.AddOutputModifier(FGameplayModifierEvaluatedData(UWHCharacterAttributeSet::GetHealthAttribute(), EGameplayModOp::Additive, Heal));
+	}
 }
 
 void UWHRelicAuraDamageExecution::Execute_Implementation(const FGameplayEffectCustomExecutionParameters& Parameters,
@@ -84,6 +103,43 @@ UWHRelicMoveSpeedEffect::UWHRelicMoveSpeedEffect()
 UWHRelicProjectileLimitEffect::UWHRelicProjectileLimitEffect()
 {
 	Configure(*this, UWHCharacterAttributeSet::GetProjectileCountAttribute(), EGameplayModOp::Override, EGameplayEffectDurationType::Infinite);
+	// 투사체 전용 추가 수도 0으로 고정 (고정 전 수는 UWHRelicRuntimeComponent::UpdateOwnedModifiers가 배율로 바꾼다)
+	FGameplayModifierInfo Bonus;
+	Bonus.Attribute = UWHCharacterAttributeSet::GetProjectileBonusCountAttribute();
+	Bonus.ModifierOp = EGameplayModOp::Override;
+	Bonus.ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(0.f));
+	Modifiers.Add(Bonus);
+}
+UWHRelicSelfCostEffect::UWHRelicSelfCostEffect()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	Period = 1.f;
+	FGameplayModifierInfo Health;
+	Health.Attribute = UWHCharacterAttributeSet::GetHealthAttribute();
+	Health.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Caller;
+	Caller.DataTag = FGameplayTag::RequestGameplayTag(TEXT("Data.Item.HealthChange"));
+	Health.ModifierMagnitude = FGameplayEffectModifierMagnitude(Caller);
+	Modifiers.Add(Health);
+
+	FInheritedTagContainer AssetTags;
+	AssetTags.Added.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Damage.Type.SelfCost")));
+	// 생성자에선 FindOrAddComponent(NewObject)를 못 쓴다
+	UAssetTagsGameplayEffectComponent* AssetTagsComponent = CreateDefaultSubobject<UAssetTagsGameplayEffectComponent>(TEXT("AssetTags"));
+	GEComponents.Add(AssetTagsComponent);
+	AssetTagsComponent->SetAndApplyAssetTagChanges(AssetTags);
+}
+
+UWHItemProjectileBonusEffect::UWHItemProjectileBonusEffect()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+	FGameplayModifierInfo Bonus;
+	Bonus.Attribute = UWHCharacterAttributeSet::GetProjectileBonusCountAttribute();
+	Bonus.ModifierOp = EGameplayModOp::Additive;
+	FSetByCallerFloat Caller;
+	Caller.DataTag = FGameplayTag::RequestGameplayTag(TEXT("Data.Item.ProjectileBonusCount"));
+	Bonus.ModifierMagnitude = FGameplayEffectModifierMagnitude(Caller);
+	Modifiers.Add(Bonus);
 }
 UWHRelicAuraDamageEffect::UWHRelicAuraDamageEffect()
 {

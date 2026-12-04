@@ -14,7 +14,6 @@
 #include "WHLichOrb.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Combat/WHCombatStatics.h"
-#include "WH/PCG/RoomTraps/WHTrapDamageEffect.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimSequence.h"
@@ -111,7 +110,6 @@ void UWHLichRoyalSeal::HitBand(int32 Band)
 {
     const double Inner = Band ? Radii[Band-1] : 0.;
     const float Multipliers[] = {InnerDamageMultiplier, MiddleDamageMultiplier, OuterDamageMultiplier};
-    const float BandDamage = Damage * Multipliers[Band];
     for (auto It=GetWorld()->GetPlayerControllerIterator(); It; ++It)
     {
         auto* Player = It->Get() ? Cast<ACharacter>(It->Get()->GetPawn()) : nullptr;
@@ -124,11 +122,7 @@ void UWHLichRoyalSeal::HitBand(int32 Band)
         if (!ASC || FWHCombatStatics::IsInvulnerable(ASC) ||
             ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"))) ||
             ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) continue;
-        auto Context = ASC->MakeEffectContext();
-        Context.AddInstigator(GetOwner(),GetOwner());
-        FGameplayEffectSpec Spec(GetDefault<UWHTrapDamageEffect>(),Context,1.f);
-        Spec.SetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Trap.Damage")), BandDamage);
-        ASC->ApplyGameplayEffectSpecToSelf(Spec);
+        FWHCombatStatics::ApplyRowDamage(GetOwner(), GetOwner(), ASC, DamageId, nullptr, Multipliers[Band]);
     }
 }
 

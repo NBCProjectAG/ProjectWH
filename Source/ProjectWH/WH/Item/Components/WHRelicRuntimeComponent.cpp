@@ -260,6 +260,7 @@ void UWHRelicRuntimeComponent::BindPawn()
 	OwnerASC = NewASC;
 	if (!NewASC) return;
 	ProjectileChangedHandle = NewASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetProjectileCountAttribute()).AddUObject(this, &ThisClass::OnProjectileCountChanged);
+	ProjectileBonusChangedHandle = NewASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetProjectileBonusCountAttribute()).AddUObject(this, &ThisClass::OnProjectileCountChanged);
 	PreviousLocation = NewASC->GetAvatarActor()->GetActorLocation();
 }
 
@@ -276,6 +277,7 @@ void UWHRelicRuntimeComponent::ResetRuntime()
 	if (OwnerASC.IsValid())
 	{
 		OwnerASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetProjectileCountAttribute()).Remove(ProjectileChangedHandle);
+		OwnerASC->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetProjectileBonusCountAttribute()).Remove(ProjectileBonusChangedHandle);
 	}
 	for (const auto& Pair : HealthListeners)
 		if (Pair.Key.IsValid()) Pair.Key->GetGameplayAttributeValueChangeDelegate(UWHCharacterAttributeSet::GetHealthAttribute()).Remove(Pair.Value);
@@ -344,7 +346,8 @@ void UWHRelicRuntimeComponent::UpdateOwnedModifiers()
 	for (const auto& State : States) if (State.ProjectileHandle.IsValid()) Limits.Add(State.ProjectileHandle);
 	FGameplayTagContainer OwnedTags;
 	OwnerASC->GetOwnedGameplayTags(OwnedTags);
-	const float UnrestrictedCount = OwnerASC->GetFilteredAttributeValue(UWHCharacterAttributeSet::GetProjectileCountAttribute(), FGameplayTagRequirements(), OwnedTags, Limits);
+	const float UnrestrictedCount = OwnerASC->GetFilteredAttributeValue(UWHCharacterAttributeSet::GetProjectileCountAttribute(), FGameplayTagRequirements(), OwnedTags, Limits)
+		+ OwnerASC->GetFilteredAttributeValue(UWHCharacterAttributeSet::GetProjectileBonusCountAttribute(), FGameplayTagRequirements(), OwnedTags, Limits);
 	const double Now = GetWorld()->GetTimeSeconds();
 	for (auto& State : States)
 	{

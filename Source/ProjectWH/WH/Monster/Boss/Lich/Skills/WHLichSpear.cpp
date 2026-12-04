@@ -8,7 +8,6 @@
 #include "WHLichOrb.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Combat/WHCombatStatics.h"
-#include "WH/PCG/RoomTraps/WHTrapDamageEffect.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimSequence.h"
@@ -442,7 +441,7 @@ void AWHLichSpear::Tick(float Dt)
                 Objects.AddObjectTypesToQuery(ECC_WorldStatic);Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
                 FHitResult Hit;
                 if (GetWorld()->SweepSingleByObjectType(Hit,GetActorLocation(),Next,FQuat::Identity,Objects,FCollisionShape::MakeSphere(Settings->HitRadius),Q))
-                {Strike(Hit,Settings->Damage);Destroy();return;}
+                {Strike(Hit,Settings->DamageId);Destroy();return;}
             }
             SetActorLocation(Next);
         }
@@ -458,18 +457,15 @@ void AWHLichSpear::Tick(float Dt)
         LastGlow=Glow;
     }
 }
-void AWHLichSpear::Strike(const FHitResult& Hit,float Amount)
+void AWHLichSpear::Strike(const FHitResult& Hit,FName DamageId)
 {
     auto* C=Cast<ACharacter>(Hit.GetActor());
     auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(C);
     auto* Rack=GetOwner()->FindComponentByClass<UWHLichSpearRack>();
-    if (!C || !C->IsPlayerControlled() || !ASC || !Rack || Amount<=0.f || FWHCombatStatics::IsInvulnerable(ASC)
+    if (!C || !C->IsPlayerControlled() || !ASC || !Rack || DamageId.IsNone() || FWHCombatStatics::IsInvulnerable(ASC)
         || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging")))
         || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) return;
-    auto Context=ASC->MakeEffectContext();Context.AddInstigator(GetOwner(),this);Context.AddHitResult(Hit);
-    FGameplayEffectSpec Spec(GetDefault<UWHTrapDamageEffect>(),Context,1.f);
-    Spec.SetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Trap.Damage")),Amount);
-    ASC->ApplyGameplayEffectSpecToSelf(Spec);
+    FWHCombatStatics::ApplyRowDamage(GetOwner(),this,ASC,DamageId,&Hit);
 }
 void AWHLichSpear::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -545,7 +541,7 @@ void AWHLichSpear::TickRain(float Dt,float Age)
                 ACharacter* P=It->Get()?It->Get()->GetCharacter():nullptr;
                 if (!P || FVector::DistSquared2D(P->GetActorLocation(),ImpactCenter)>FMath::Square(Settings->RainRadius)
                     || FMath::Abs(P->GetNavAgentLocation().Z-ImpactCenter.Z)>150.f) continue;
-                Strike(FHitResult(P,P->GetCapsuleComponent(),P->GetActorLocation(),FVector::UpVector),Settings->RainDamage);
+                Strike(FHitResult(P,P->GetCapsuleComponent(),P->GetActorLocation(),FVector::UpVector),Settings->RainDamageId);
             }
         }
     }
@@ -662,7 +658,7 @@ void AWHLichSpear::TickFinalSpear(float Elapsed)
             ACharacter* Player=Cast<ACharacter>(Hit.GetActor());
             if (!Player || !Player->IsPlayerControlled() || FinalSpearHits.Contains(Player)) continue;
             FinalSpearHits.Add(Player);
-            Strike(Hit,Settings->FinalSpearDamage);
+            Strike(Hit,Settings->FinalSpearDamageId);
         }
     }
     if (Elapsed>=Flight) TickGroundImpact(Elapsed-Flight);
@@ -711,7 +707,7 @@ void AWHLichSpear::TickGroundImpact(float ImpactAge)
                 if (!Player || FinalSpearHits.Contains(Player)) continue;
                 const FVector Feet=Player->GetNavAgentLocation();
                 if (FVector::DistSquared2D(Feet,Ground)>FMath::Square(Radius) || FMath::Abs(Feet.Z-Ground.Z)>140.f) continue;
-                Strike(FHitResult(Player,Player->GetCapsuleComponent(),Feet,FVector::UpVector),Settings->FinalSpearDamage);
+                Strike(FHitResult(Player,Player->GetCapsuleComponent(),Feet,FVector::UpVector),Settings->FinalSpearDamageId);
             }
         }
         if (GetNetMode()!=NM_DedicatedServer && ImpactAge<WaveTime)

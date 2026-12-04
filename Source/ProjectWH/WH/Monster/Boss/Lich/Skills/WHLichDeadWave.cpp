@@ -3,7 +3,6 @@
 #include "WHLichOrb.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Combat/WHCombatStatics.h"
-#include "WH/PCG/RoomTraps/WHTrapDamageEffect.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimSequence.h"
@@ -216,14 +215,7 @@ void UWHLichDeadWave::ApplyFront(int32 Stage,float Radius)
         Query.AddIgnoredActor(Player);
         FHitResult Barrier;
         if (FindBarrier(GetWorld(),FVector(CastState.Ground)+FVector::UpVector*40,Player->GetActorLocation(),Query,Barrier)) continue;
-        if (Damage>0)
-        {
-            auto Context=ASC->MakeEffectContext();
-            Context.AddInstigator(GetOwner(),GetOwner());
-            FGameplayEffectSpec Spec(GetDefault<UWHTrapDamageEffect>(),Context,1.f);
-            Spec.SetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Trap.Damage")),Damage);
-            ASC->ApplyGameplayEffectSpecToSelf(Spec);
-        }
+        FWHCombatStatics::ApplyRowDamage(GetOwner(),GetOwner(),ASC,DamageId);
         if (Push>0) Player->LaunchCharacter((Radial.IsNearlyZero()?Aim:Radial)*Push,true,false);
     }
 }
