@@ -49,7 +49,7 @@ public:
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="공격 후 빈틈",ToolTip="낫을 휘두른 뒤 해당 행동을 종료하기까지의 회복 시간입니다.", ClampMin=".1", Units="s")) float Recovery=.85f;
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="베기 각도",ToolTip="공중의 낫이 회전하며 쓸고 지나가는 전체 각도입니다.", ClampMin="1", ClampMax="220")) float Arc=160.f;
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="재사용 대기 시간",ToolTip="이 패턴을 다시 선택하기 전까지의 최소 시간입니다.", ClampMin=".1", Units="s")) float Cooldown=10.f;
-    UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="적중 피해",ToolTip="낫날의 궤적에 닿은 대상에게 적용할 기본 피해입니다.", ClampMin="0")) float Damage=30.f;
+    UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="적중 피해 줄",ToolTip="낫날의 궤적에 닿은 대상에게 적용할 타격 표(DT_WHDamage) 줄. 피해 = 리치 공격력 × 줄 계수")) FName DamageId=TEXT("Lich_Scythe");
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="발사 지시 모션",ToolTip="리치가 공중의 낫에 베기를 지시할 때 재생합니다.")) TObjectPtr<class UAnimSequence> Motion;
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="낫날 재질",ToolTip="소환한 낫의 날 표면에 사용하는 재질입니다.")) TObjectPtr<class UMaterialInterface> BladeMaterial;
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="공중 낫 크기 배율",ToolTip="공중에 소환하는 낫의 기본 크기에 곱하는 값입니다.", ClampMin="0.25", ClampMax="5")) float WeaponScale=2.2f;
@@ -64,8 +64,8 @@ public:
     float SlamOuterRadius = 1000.f;
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="구역 폭발 간격",ClampMin=".15",Units="s"))
     float SlamBandInterval = .4f;
-    UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="내려찍기 피해", ClampMin="0"))
-    float SlamDamage = 45.f;
+    UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="내려찍기 피해 배율", ClampMin="0"))
+    float SlamDamageScale = 1.5f;
     virtual bool CanPlanFor_Implementation(APawn* Target) const override;
     virtual bool StartSkill_Implementation(APawn* Target) override;
     virtual bool IsSkillRunning_Implementation() const override {return Cast.Start>=0.;}
@@ -97,7 +97,7 @@ private:
     void UpdateFissure(float SinceImpact, float Interval);
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="착탄 타격음"))
     TObjectPtr<class USoundBase> SlamImpactSound;
-    void ApplyScytheDamage(APawn* Victim, float Amount);
+    void ApplyScytheDamage(APawn* Victim, float CoefficientScale);
     uint8 StrikeCount = 1;
     float SpawnBearing = 0.f;
     void BeginStrike(APawn& Target);

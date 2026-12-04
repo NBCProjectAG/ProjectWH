@@ -11,7 +11,7 @@
 
 namespace
 {
-    constexpr float Speed = 2400.f;
+    constexpr float GreatCrescentSpeed = 2400.f;
 
 }
 
@@ -64,7 +64,7 @@ void AWHReaperGreatCrescent::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     const auto* GS=GetWorld()->GetGameState();
     if (!GS) return;
-    const float Distance=FMath::Max(Travelled,float(GS->GetServerWorldTimeSeconds()-LaunchTime)*Speed);
+    const float Distance=FMath::Max(Travelled,float(GS->GetServerWorldTimeSeconds()-LaunchTime)*GreatCrescentSpeed);
     const float Next=HasAuthority()?FMath::Min(Distance,TravelDistance):Distance;
     SetActorLocation(LeadingPoint(Next));
     if (!HasAuthority()) return;

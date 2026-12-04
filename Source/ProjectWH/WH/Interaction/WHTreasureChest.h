@@ -11,6 +11,9 @@ class UStaticMeshComponent;
 class UStaticMesh;
 class USceneComponent;
 class UWHLootComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UPointLightComponent;
 
 /**
  * AWHTreasureChest — PCG 던전에 스폰하는 보물상자.
@@ -45,6 +48,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Chest|Sound")
 	TObjectPtr<USoundAttenuation> OpenSoundAttenuation;
 
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Chest|Effects")
+	TObjectPtr<UMaterialInterface> OpenGlowMaterial;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Chest")
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
@@ -69,6 +75,8 @@ protected:
 	void OnChestOpened();
 
 private:
+	void PlayOpenGlow();
+	void UpdateOpenGlow(float DeltaSeconds);
 	UFUNCTION() void OnRep_EscortRewardLocked();
 	UFUNCTION() void OnRep_Opened();
 	UFUNCTION() void OnRep_HingedVisuals();
@@ -77,4 +85,9 @@ private:
 	UPROPERTY(ReplicatedUsing=OnRep_HingedVisuals) TObjectPtr<UStaticMesh> ReplicatedBaseMesh;
 	UPROPERTY(ReplicatedUsing=OnRep_HingedVisuals) TObjectPtr<UStaticMesh> ReplicatedLidMesh;
 	float CurrentLidAngle = 0.f;
+	UPROPERTY() TObjectPtr<UStaticMesh> OpenGlowPlane;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> OpenGlowInstance;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> OpenGlowCards;
+	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> OpenGlowLight;
+	float OpenGlowAge = 0.f;
 };

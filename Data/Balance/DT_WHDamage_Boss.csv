@@ -1,1 +1,10 @@
 ---,DisplayName,ElementTag,Coefficient,FlatDamage,bCanCrit,bIgnoreDefense,DamageTypeTags,Notes
+Lich_Orb,리치 검은 구,,0.75,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",예전 고정 25 ×5 ÷ 공격력 170
+Lich_Finale,리치 마무리 광선,,1.6,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Area"")))",타격 간격마다. 예전 55
+Lich_Storm,리치 검은 낙뢰,,0.95,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Area"")))",예전 32
+Lich_Spear,리치 검은 창,,0.45,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",예전 15
+Lich_SpearRain,리치 창비,,0.25,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Area"")))",타격 간격마다. 예전 8
+Lich_FinalSpear,리치 마무리 거대 창,,0.95,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",예전 32
+Lich_DeadWave,리치 망자의 파도,,0.65,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Area"")))",예전 22
+Lich_RoyalSeal,리치 왕의 인장,,0.7,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Area"")))",고리 배율 바깥 1 / 중간 2 / 중앙 3 곱함. 예전 24
+Lich_Scythe,리치 망령의 낫,,0.9,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",예전 30

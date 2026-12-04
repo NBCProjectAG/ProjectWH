@@ -322,7 +322,12 @@ void AWHProjectile::Multicast_OnImpact_Implementation(const FHitResult& HitResul
 		{
 			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, SecondaryImpactVFX, HitResult.ImpactPoint, FRotator::ZeroRotator, FVector(SecondaryImpactVFXScale));
 		}
+		if (ImpactSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, ImpactSound, HitResult.ImpactPoint, 1.f, 1.f, 0.f, ImpactSoundAttenuation);
+		}
 		FWHCombatStatics::PlayCameraShake(this, ImpactShakeLevel, HitResult.ImpactPoint);
+		OnImpactCosmetic(HitResult);
 		OnProjectileImpact(HitResult);
 	}
 }

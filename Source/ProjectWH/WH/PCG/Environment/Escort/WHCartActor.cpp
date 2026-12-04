@@ -4,13 +4,22 @@
 #include "WHCartHealthWidget.h"
 #include "WH/Interaction/WHTreasureChest.h"
 #include "WH/Monster/Defense/WHDefenseTargetComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
+#include "Engine/StaticMesh.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	constexpr float ChestShieldReleaseDuration = 1.f;
+	const FName ChestShieldReleaseProgress(TEXT("ReleaseProgress"));
+}
 
 AWHCartActor::AWHCartActor()
 {
@@ -40,6 +49,11 @@ AWHCartActor::AWHCartActor()
 	LockedChestShield->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> ShieldSystem(TEXT("/Game/RPGEnvironmentVFX/VFX/Niagara/N_Shield.N_Shield"));
 	if (ShieldSystem.Succeeded()) LockedChestShield->SetAsset(ShieldSystem.Object);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ShieldSphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	ChestShieldReleaseSphere = ShieldSphere.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ShieldRelease(TEXT(
+		"/Game/WH/VFX/Materials/M_WHCartShieldRelease.M_WHCartShieldRelease"));
+	ChestShieldReleaseMaterial = ShieldRelease.Object;
 	Escort = CreateDefaultSubobject<UWHCartEscortComponent>(TEXT("Escort"));
 	DefenseTarget = CreateDefaultSubobject<UWHDefenseTargetComponent>(TEXT("DefenseTarget"));
 	DefenseTarget->bTargetEnabled = false;
@@ -114,7 +128,56 @@ void AWHCartActor::RefreshLockedChestShield()
 	{
 		if (!LockedChestShield->IsActive()) LockedChestShield->Activate();
 	}
-	else LockedChestShield->DeactivateImmediate();
+	else
+	{
+		LockedChestShield->DeactivateImmediate();
+		if (Escort->State == EWHCartEscortState::Arrived && Escort->bShowLockedChestOnCart && Escort->RewardChestClass
+			&& HasActorBegunPlay() && GetNetMode() != NM_DedicatedServer)
+		{
+			PlayChestShieldRelease();
+		}
+	}
+}
+
+void AWHCartActor::PlayChestShieldRelease()
+{
+	if (bChestShieldReleasePlayed || !ChestShieldReleaseSphere || !ChestShieldReleaseMaterial)
+	{
+		return;
+	}
+	bChestShieldReleasePlayed = true;
+	ChestShieldReleaseAge = 0.f;
+	ChestShieldReleaseMaterialInstance = UMaterialInstanceDynamic::Create(ChestShieldReleaseMaterial, this);
+	ChestShieldReleaseMesh = NewObject<UStaticMeshComponent>(this, TEXT("ChestShieldRelease"));
+	ChestShieldReleaseMesh->SetMobility(EComponentMobility::Movable);
+	ChestShieldReleaseMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ChestShieldReleaseMesh->SetGenerateOverlapEvents(false);
+	ChestShieldReleaseMesh->SetCanEverAffectNavigation(false);
+	ChestShieldReleaseMesh->SetCastShadow(false);
+	ChestShieldReleaseMesh->SetupAttachment(RewardChestAnchor);
+	ChestShieldReleaseMesh->SetRelativeLocation(FVector(0.f, 0.f, 37.f));
+	ChestShieldReleaseMesh->SetRelativeScale3D(FVector(1.62f, 1.48f, 1.52f));
+	ChestShieldReleaseMesh->SetStaticMesh(ChestShieldReleaseSphere);
+	ChestShieldReleaseMesh->SetMaterial(0, ChestShieldReleaseMaterialInstance);
+	ChestShieldReleaseMesh->RegisterComponent();
+}
+
+void AWHCartActor::UpdateChestShieldRelease(float DeltaSeconds)
+{
+	if (!ChestShieldReleaseMesh)
+	{
+		return;
+	}
+	ChestShieldReleaseAge += DeltaSeconds;
+	if (ChestShieldReleaseAge >= ChestShieldReleaseDuration)
+	{
+		ChestShieldReleaseMesh->DestroyComponent();
+		ChestShieldReleaseMesh = nullptr;
+		ChestShieldReleaseMaterialInstance = nullptr;
+		return;
+	}
+	ChestShieldReleaseMaterialInstance->SetScalarParameterValue(
+		ChestShieldReleaseProgress, ChestShieldReleaseAge / ChestShieldReleaseDuration);
 }
 
 void AWHCartActor::RefreshDestroyedVisual()
@@ -128,9 +191,26 @@ void AWHCartActor::RefreshDestroyedVisual()
 		if (Wheel.IsValid()) Wheel->SetVisibility(!bShowWreck || !bHideIntactWheelsWhenDestroyed, false);
 }
 
+void AWHCartActor::RefreshClimbBlockers()
+{
+	if (!Escort || (Escort->State != EWHCartEscortState::Arrived && Escort->State != EWHCartEscortState::Destroyed)) return;
+	// Runs on the server and on every client through OnRep_State, so predicted character movement agrees.
+	TInlineComponentArray<UBoxComponent*> Boxes(this);
+	for (UBoxComponent* Box : Boxes)
+		if (IsValid(Box)) Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void AWHCartActor::PostNetReceiveLocationAndRotation()
+{
+	// While escorting, clients place the cart from the replicated route distance; skip the stepped snap.
+	if (Escort && Escort->IsClientRouteSmoothingActive()) return;
+	Super::PostNetReceiveLocationAndRotation();
+}
+
 void AWHCartActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateChestShieldRelease(DeltaSeconds);
 	// Replicated actor locations arrive in steps. Use the active route speed for continuous wheel motion.
 	if (WheelMeshes.IsEmpty() || !Escort || !Escort->bIsBeingPushed
 		|| Escort->State != EWHCartEscortState::Escorting || DeltaSeconds <= 0.f

@@ -13,6 +13,8 @@
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
+#include "Components/AudioComponent.h"
+#include "Net/UnrealNetwork.h"
 
 AWHCosmicProjectile::AWHCosmicProjectile()
 {
@@ -39,6 +41,11 @@ void AWHCosmicProjectile::BeginPlay()
 
 	if (!HasAuthority())
 	{
+		// 서버가 정한 비행 시간은 스폰과 함께 이미 와 있다
+		if (bLobToTarget)
+		{
+			PlayLobSound();
+		}
 		return;
 	}
 
@@ -60,6 +67,7 @@ void AWHCosmicProjectile::BeginPlay()
 	if (bLobToTarget)
 	{
 		LaunchLob();
+		PlayLobSound();
 	}
 
 	// The spawning ability sets the damage GE/source tags right after SpawnActor (i.e. after this
@@ -114,6 +122,13 @@ void AWHCosmicProjectile::Burst()
 	OnServerImpact(Hit, nullptr);
 	Multicast_OnImpact(Hit);
 	FinishImpact();
+}
+
+void AWHCosmicProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME_CONDITION(AWHCosmicProjectile, LobFlightTime, COND_InitialOnly);
 }
 
 void AWHCosmicProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -340,6 +355,39 @@ void AWHCosmicProjectile::LaunchLob()
 		ProjectileMovementComponent->MaxSpeed = 0.0f;
 		ProjectileMovementComponent->Velocity = Velocity;
 		SetActorRotation(Velocity.Rotation());
+
+		// 포물선은 수평 속도가 일정하다. 탄은 중심이 닿기 전에 반지름만큼 먼저 닿는다
+		const float HorizontalSpeed = Velocity.Size2D();
+		LobFlightTime = HorizontalSpeed > KINDA_SMALL_NUMBER ? FVector::Dist2D(Start, Target) / HorizontalSpeed : 0.0f;
+		const float LandingFallSpeed = FMath::Abs(Velocity.Z + GravityZ * LobFlightTime);
+		if (CollisionComponent && LandingFallSpeed > KINDA_SMALL_NUMBER)
+		{
+			LobFlightTime = FMath::Max(0.0f, LobFlightTime - CollisionComponent->GetScaledSphereRadius() / LandingFallSpeed);
+		}
+	}
+}
+
+void AWHCosmicProjectile::PlayLobSound()
+{
+	if (!LobSound || bLaunchSoundMuted || LobFlightTime <= 0.0f || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// 재생 속도 = 소리 길이 / 비행 시간 → 다 재생되는 순간이 바닥에 닿는 순간
+	const float Pitch = FMath::Clamp(LobSound->GetDuration() / LobFlightTime, LobSoundMinPitch, LobSoundMaxPitch);
+	LobAudioComponent = UGameplayStatics::SpawnSoundAttached(LobSound, RootComponent, NAME_None, FVector::ZeroVector,
+		EAttachLocation::KeepRelativeOffset, true, 1.0f, Pitch, 0.0f, LobSoundAttenuation);
+}
+
+void AWHCosmicProjectile::OnImpactCosmetic(const FHitResult& HitResult)
+{
+	Super::OnImpactCosmetic(HitResult);
+
+	if (LobAudioComponent)
+	{
+		LobAudioComponent->FadeOut(LobSoundStopFadeSeconds, 0.0f);
+		LobAudioComponent = nullptr;
 	}
 }
 

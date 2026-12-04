@@ -7,6 +7,8 @@
 
 class AWHCosmicCollapse;
 class UNiagaraSystem;
+class USoundAttenuation;
+class USoundBase;
 
 /**
  * AWHCosmicConstellation — 조합 c 별자리 처형 (스킬1 칸).
@@ -116,6 +118,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Constellation|VFX", meta = (ClampMin = "0.0", Units = "s"))
 	float StrikeLineSeconds = 0.4f;
 
+	/** 허공의 별이 하나 떠오를 때마다 그 자리에서 나는 맑은 소리. 별마다 PhantomChimeSemitones만큼 음을 올린다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Constellation|Sound")
+	TObjectPtr<USoundBase> PhantomChimeSound;
+
+	/** 허공의 별 순서별 음 높이 (반음, 12 = 한 옥타브 위). [0] = 첫 별. 모자라면 마지막 값 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Constellation|Sound")
+	TArray<float> PhantomChimeSemitones = { 0.f, 2.f, 4.f, 7.f, 9.f };
+
+	/** 허공의 별이 내리꽂혀 적에게 닿을 때마다 한 번 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Constellation|Sound")
+	TObjectPtr<USoundBase> StrikeSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Constellation|Sound")
+	TObjectPtr<USoundAttenuation> SoundAttenuation;
+
 	/** NS User 파라미터 이름 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Constellation|VFX")
 	FName StreakVelocityParameter = TEXT("Streak_Velocity");
@@ -158,11 +175,13 @@ private:
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_Streak(FVector_NetQuantize From, FVector_NetQuantize To, float Seconds, float LineSeconds);
 
+	/** PhantomIndex = 몇 번째 허공의 별 (음 높이) */
 	UFUNCTION(NetMulticast, Reliable)
-	void Multicast_Star(FVector_NetQuantize Location, float Lifetime);
+	void Multicast_Star(FVector_NetQuantize Location, float Lifetime, int32 PhantomIndex);
 
+	/** bStrike = 허공의 별 타격 (StrikeSound) */
 	UFUNCTION(NetMulticast, Reliable)
-	void Multicast_Hits(const TArray<FVector_NetQuantize>& Locations);
+	void Multicast_Hits(const TArray<FVector_NetQuantize>& Locations, bool bStrike);
 
 	/** 별자리에 이어진 적 (순서대로) */
 	TArray<TWeakObjectPtr<AActor>> LinkedEnemies;

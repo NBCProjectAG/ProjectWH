@@ -5,6 +5,8 @@
 #include "WHCosmicMeteor.generated.h"
 
 class UNiagaraSystem;
+class USoundAttenuation;
+class USoundBase;
 
 /**
  * AWHCosmicMeteor — 조합 e 운석 강림 (스킬1 칸).
@@ -53,8 +55,25 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Meteor")
 	bool bPortalFacesDown = true;
 
+	/** 떨어지는 소리. 운석이 땅에 닿는 순간에 소리의 FallSoundImpactTime이 오도록 맞춰 튼다 (모자라면 앞부분을 건너뜀) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Meteor|Sound")
+	TObjectPtr<USoundBase> FallSound;
+
+	/** FallSound 안에서 '쾅'이 시작하는 곳 (초) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Meteor|Sound", meta = (ClampMin = "0.0", Units = "s"))
+	float FallSoundImpactTime = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Meteor|Sound")
+	TObjectPtr<USoundAttenuation> FallSoundAttenuation;
+
 private:
 	void StartFall();
+
+	/** 모든 머신(데디 제외): 땅에 닿는 시각을 계산해 FallSound를 맞춰 튼다 */
+	void ScheduleFallSound();
+	void PlayFallSound(float StartTime);
+	FTimerHandle FallSoundTimerHandle;
+	FVector FallSoundLocation = FVector::ZeroVector;
 
 	UFUNCTION()
 	void OnRep_Falling();

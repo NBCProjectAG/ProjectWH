@@ -9,6 +9,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
+#include "Kismet/GameplayStatics.h"
 #include "WH/Combat/WHCombatStatics.h"
 
 void AWHCosmicComboField::BeginPlay()
@@ -26,7 +27,7 @@ void AWHCosmicComboField::BeginPlay()
 
 	Super::BeginPlay();
 
-	if (GetNetMode() != NM_DedicatedServer && (TickVFX || TickShakeLevel > 0))
+	if (GetNetMode() != NM_DedicatedServer && (TickVFX || TickSound || TickShakeLevel > 0))
 	{
 		// 서버 피해 틱과 같은 일정: 대기가 있으면 대기 끝에 첫 틱, 없으면 TickInterval 뒤
 		GetWorldTimerManager().SetTimer(TickVFXTimerHandle, this, &AWHCosmicComboField::PlayTickVFX, TickInterval, true,
@@ -146,6 +147,10 @@ float AWHCosmicComboField::GetFieldRadius() const
 void AWHCosmicComboField::PlayTickVFX()
 {
 	FWHCombatStatics::PlayCameraShake(this, TickShakeLevel, GetActorLocation());
+	if (TickSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, TickSound, GetActorLocation(), 1.f, 1.f, 0.f, TickSoundAttenuation);
+	}
 	if (!TickVFX)
 	{
 		return;

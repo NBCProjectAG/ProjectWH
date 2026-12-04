@@ -8,6 +8,7 @@ class UAbilitySystemComponent;
 class UGameplayEffect;
 struct FGameplayEffectSpec;
 struct FGameplayEffectSpecHandle;
+struct FHitResult;
 
 /**
  * FWHCombatStatics
@@ -50,6 +51,13 @@ public:
 	 * 줄이 없으면 경고를 남기고 false (스펙은 그대로, 예전 칸 계수로 계산됨).
 	 */
 	static bool StampDamageRow(FGameplayEffectSpec& Spec, FName DamageId, const AActor* Instigator);
+
+	/**
+	 * 서버: Instigator(몬스터·보스)의 능력치로 타격 표 DamageId 줄 피해를 TargetASC에 준다 (피해 GE = UWHCombatSettings::RowDamageEffect).
+	 * CoefficientScale = 줄 계수에 곱하는 배율 (예: 왕의 인장 고리별 배율). 줄이 없으면 피해를 주지 않고 false.
+	 */
+	static bool ApplyRowDamage(AActor* Instigator, AActor* EffectCauser, UAbilitySystemComponent* TargetASC, FName DamageId,
+		const FHitResult* Hit = nullptr, float CoefficientScale = 1.f);
 
 	/**
 	 * 코스메틱, 각 머신에서 호출: Epicenter 근처의 이 머신 로컬 플레이어 화면을 Level단계(1~5, UWHCombatSettings)로 흔든다.

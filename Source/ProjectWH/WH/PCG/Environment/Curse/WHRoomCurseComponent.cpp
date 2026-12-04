@@ -7,6 +7,9 @@
 #include "Rooms/DungeonRoomBase.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Monster/Shaman/WHShamanPoisonRain.h"
+#include "WH/Monster/Ability/WHMonsterMeleeAbility.h"
+#include "BehaviorTree/BlackboardComponent.h"
+#include "GameFramework/GameStateBase.h"
 #include "WH/Characters/WHCharacter.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "WH/AbilitySystem/Effect/WHStatusEffectUIData.h"
@@ -38,6 +41,8 @@
 #include "Components/TextBlock.h"
 #include "Components/Image.h"
 #include "Components/SizeBox.h"
+#include "Engine/Font.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 #include "WH/Combat/WHProjectile.h"
@@ -89,6 +94,57 @@ void UWHCurseMemberComponent::Initialize(EWHCurseRole InRole, bool bGuardPose, c
     OnRep_Policy(); Monster->ForceNetUpdate();
 }
 void UWHCurseMemberComponent::OnRep_Policy() { bPoseApplied=false; }
+void UWHCurseMemberComponent::TickEscortGuard(AWHMonsterCharacterBase* Monster, float Delta)
+{
+    static constexpr float TurnSpeed=540.f;       // 초당 회전 각도
+    static constexpr float AttackFacingAngle=30.f; // 이 각도 안으로 돌아서야 공격 시작
+    static constexpr float TargetGraceTime=1.f;    // 공격 대기(패턴 쿨다운) 중에도 대상을 바라보는 시간
+    static constexpr float AttackInterval=.8f;     // 공격이 끝난 뒤 다음 공격까지 방어 유지 시간
+
+    // 위치는 항상 원래 자리. 공격 패턴의 돌진도 제자리에 묶는다.
+    if (!Monster->GetActorLocation().Equals(HomeTransform.GetLocation(),.1f))
+        Monster->SetActorLocation(HomeTransform.GetLocation(),false,nullptr,ETeleportType::TeleportPhysics);
+
+    const double Now=GetWorld()->GetTimeSeconds();
+    auto* ASC=Monster->GetAbilitySystemComponent();
+    const bool bAttacking=ASC && ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking")));
+    if (bAttacking) { bEscortWasAttacking=true;return; } // 공격 중 방향은 공격 능력이 맞춘다.
+    if (bEscortWasAttacking) { bEscortWasAttacking=false;EscortNextAttackTime=Now+AttackInterval; }
+    if (!Monster->IsBlocking()) Monster->StartBlocking();
+
+    // 근접 공격 사거리(거리·높이·가림) 안에 있는 가장 가까운 살아 있는 플레이어
+    const TSubclassOf<UWHMonsterMeleeAbility> AttackClass=Monster->GetMeleeAbilityClass();
+    const UWHMonsterMeleeAbility* Attack=AttackClass?AttackClass.GetDefaultObject():nullptr;
+    AWHCharacter* InRange=nullptr;double BestDistSq=TNumericLimits<double>::Max();
+    if (Attack) if (const AGameStateBase* GameState=GetWorld()->GetGameState())
+        for (const APlayerState* PlayerState:GameState->PlayerArray)
+        {
+            auto* Player=PlayerState?Cast<AWHCharacter>(PlayerState->GetPawn()):nullptr;
+            if (!Player || Player->IsDead() || !Attack->CanStartMeleeAttack(Monster,Player)) continue;
+            const double DistSq=FVector::DistSquared2D(Player->GetActorLocation(),Monster->GetActorLocation());
+            if (DistSq<BestDistSq) { BestDistSq=DistSq;InRange=Player; }
+        }
+    if (InRange) { EscortTarget=InRange;EscortTargetSeenTime=Now; }
+    else if (auto* Previous=Cast<AWHCharacter>(EscortTarget.Get()); !Previous || Previous->IsDead() || Now-EscortTargetSeenTime>TargetGraceTime)
+        EscortTarget.Reset();
+
+    // 대상이 있으면 대상 쪽으로, 없으면 원래 방향으로 돌아간다.
+    const AActor* Target=EscortTarget.Get();
+    const float DesiredYaw=float(Target?(Target->GetActorLocation()-Monster->GetActorLocation()).Rotation().Yaw:HomeTransform.Rotator().Yaw);
+    FRotator Rotation=Monster->GetActorRotation();
+    const float NewYaw=FMath::FixedTurn(float(Rotation.Yaw),DesiredYaw,TurnSpeed*Delta);
+    if (!FMath::IsNearlyEqual(float(Rotation.Yaw),NewYaw,.01f)) { Rotation.Yaw=NewYaw;Monster->SetActorRotation(Rotation); }
+
+    if (!InRange || !ASC || Now<EscortNextAttackTime || FMath::Abs(FMath::FindDeltaAngleDegrees(NewYaw,DesiredYaw))>AttackFacingAngle) return;
+    const FGameplayAbilitySpec* Spec=ASC->FindAbilitySpecFromClass(AttackClass);
+    auto* AI=Cast<AAIController>(Monster->GetController());
+    UBlackboardComponent* Blackboard=AI?AI->GetBlackboardComponent():nullptr;
+    if (!Spec || Spec->IsActive() || !Blackboard) return;
+    // 공격 능력은 블랙보드의 TargetActor를 대상으로 쓴다.
+    Blackboard->SetValueAsObject(TEXT("TargetActor"),InRange);
+    Monster->StopBlocking();
+    if (!ASC->TryActivateAbility(Spec->Handle)) { Monster->StartBlocking();EscortNextAttackTime=Now+AttackInterval; }
+}
 void UWHCurseMemberComponent::TickComponent(float Delta, ELevelTick Type, FActorComponentTickFunction* Fn)
 {
     Super::TickComponent(Delta,Type,Fn);
@@ -111,8 +167,8 @@ void UWHCurseMemberComponent::TickComponent(float Delta, ELevelTick Type, FActor
             }
             Monster->GetCharacterMovement()->StopMovementImmediately();
             Monster->GetCharacterMovement()->DisableMovement();
-            if (!Monster->GetActorTransform().Equals(HomeTransform,.1f)) Monster->SetActorTransform(HomeTransform,false,nullptr,ETeleportType::TeleportPhysics);
-            if (Role==EWHCurseRole::Escort && !Monster->IsBlocking()) Monster->StartBlocking();
+            if (Role==EWHCurseRole::Escort) TickEscortGuard(Monster,Delta);
+            else if (!Monster->GetActorTransform().Equals(HomeTransform,.1f)) Monster->SetActorTransform(HomeTransform,false,nullptr,ETeleportType::TeleportPhysics);
         }
         else if (bConstrainToBounds && (Role==EWHCurseRole::Archer || Role==EWHCurseRole::Escort))
         {
@@ -143,14 +199,45 @@ void UWHCurseMemberComponent::TickComponent(float Delta, ELevelTick Type, FActor
 }
 
 
+UWHCurseIntroWidget::UWHCurseIntroWidget(const FObjectInitializer& ObjectInitializer):Super(ObjectInitializer)
+{
+    // WBP_WHTutorialObjective와 같은 에셋을 기본값으로 쓴다(WBP 클래스 기본값에서 교체 가능).
+    static ConstructorHelpers::FObjectFinder<UTexture2D> Frame(TEXT("/Game/WH/UI/Textures/T_WHUI_Bar_Frame.T_WHUI_Bar_Frame"));
+    static ConstructorHelpers::FObjectFinder<UTexture2D> Divider(TEXT("/Game/WH/UI/Textures/T_WHUI_Fade_H.T_WHUI_Fade_H"));
+    static ConstructorHelpers::FObjectFinder<UObject> TitleFontAsset(TEXT("/Game/WH/UI/Fonts/Font_WHUI_Title.Font_WHUI_Title"));
+    static ConstructorHelpers::FObjectFinder<UObject> BodyFontAsset(TEXT("/Game/WH/UI/Fonts/Font_WHUI_Body.Font_WHUI_Body"));
+    static ConstructorHelpers::FObjectFinder<UTexture2D> Strike(TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+    FrameTexture=Frame.Object;DividerTexture=Divider.Object;TitleFont=TitleFontAsset.Object;BodyFont=BodyFontAsset.Object;StrikeTexture=Strike.Object;
+}
 void UWHCurseIntroWidget::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
+    const float S=PanelScale;
     auto* Background=WidgetTree->ConstructWidget<UBorder>();
-    Background->SetBrushColor(FLinearColor(.015f,.02f,.035f,.94f));Background->SetPadding(FMargin(28));
+    if (FrameTexture)
+    {
+        // 튜토리얼 목표창 Frame: Box 그리기, 마진 0.25.
+        FSlateBrush Brush;Brush.SetResourceObject(FrameTexture);Brush.DrawAs=ESlateBrushDrawType::Box;Brush.Margin=FMargin(.25f);
+        Background->SetBrush(Brush);Background->SetBrushColor(FLinearColor::White);
+    }
+    else Background->SetBrushColor(FLinearColor(.015f,.02f,.035f,.94f));
+    Background->SetPadding(FMargin(28*S));
     WidgetTree->RootWidget=Background;
     auto* Column=WidgetTree->ConstructWidget<UVerticalBox>();Background->SetContent(Column);
-    Title=WidgetTree->ConstructWidget<UTextBlock>();Column->AddChildToVerticalBox(Title)->SetPadding(FMargin(0,0,0,14));
+    Title=WidgetTree->ConstructWidget<UTextBlock>();Column->AddChildToVerticalBox(Title);
+    // 튜토리얼 제목색(금색).
+    Title->SetColorAndOpacity(FSlateColor(FLinearColor(.830770f,.637597f,.278894f)));
+    if (TitleFont) Title->SetFont(FSlateFontInfo(TitleFont,FMath::RoundToInt(24*S),TEXT("Regular")));
+    else { auto Font=Title->GetFont();Font.Size=FMath::RoundToInt(24*S);Title->SetFont(Font); }
+    if (DividerTexture)
+    {
+        // 튜토리얼 목표창 Divider: 가로 페이드 + 갈색 틴트.
+        auto* DividerSize=WidgetTree->ConstructWidget<USizeBox>();DividerSize->SetHeightOverride(2);
+        auto* Divider=WidgetTree->ConstructWidget<UImage>();Divider->SetBrushFromTexture(DividerTexture);
+        Divider->SetColorAndOpacity(FLinearColor(.584078f,.371238f,.107023f,.6f));DividerSize->SetContent(Divider);
+        Column->AddChildToVerticalBox(DividerSize)->SetPadding(FMargin(0,10*S,0,10*S));
+    }
+    else if (auto* TitleSlot=Cast<UVerticalBoxSlot>(Title->Slot)) TitleSlot->SetPadding(FMargin(0,0,0,14*S));
     Lines=WidgetTree->ConstructWidget<UVerticalBox>();Column->AddChildToVerticalBox(Lines);
     SetVisibility(ESlateVisibility::HitTestInvisible);
 }
@@ -160,17 +247,30 @@ void UWHCurseIntroWidget::PresentCurses(const FText& Heading,const TArray<FWHCur
     Title->SetText(Heading);
     while (Texts.Num()<Entries.Num())
     {
-        auto* Row=WidgetTree->ConstructWidget<UHorizontalBox>();Lines->AddChildToVerticalBox(Row)->SetPadding(FMargin(0,6));
-        auto* Size=WidgetTree->ConstructWidget<USizeBox>();Size->SetWidthOverride(44);Size->SetHeightOverride(44);
-        auto* Image=WidgetTree->ConstructWidget<UImage>();Size->SetContent(Image);Row->AddChildToHorizontalBox(Size)->SetPadding(FMargin(0,0,14,0));
-        auto* Text=WidgetTree->ConstructWidget<UTextBlock>();Text->SetAutoWrapText(true);Row->AddChildToHorizontalBox(Text)->SetVerticalAlignment(VAlign_Center);
+        const float S=PanelScale;
+        auto* Row=WidgetTree->ConstructWidget<UHorizontalBox>();Lines->AddChildToVerticalBox(Row)->SetPadding(FMargin(0,6*S));
+        auto* Size=WidgetTree->ConstructWidget<USizeBox>();Size->SetWidthOverride(44*S);Size->SetHeightOverride(44*S);
+        auto* Image=WidgetTree->ConstructWidget<UImage>();Size->SetContent(Image);Row->AddChildToHorizontalBox(Size)->SetPadding(FMargin(0,0,14*S,0));
+        auto* Text=WidgetTree->ConstructWidget<UTextBlock>();Text->SetAutoWrapText(true);
+        // Auto 슬롯에서는 자동 줄바꿈 폭이 좁게 잡혀 짧은 문구도 넘어가므로, 남은 폭을 모두 쓰는 Fill로 둔다.
+        auto* TextSlot=Row->AddChildToHorizontalBox(Text);TextSlot->SetVerticalAlignment(VAlign_Center);TextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        if (BodyFont) Text->SetFont(FSlateFontInfo(BodyFont,FMath::RoundToInt(24*S),TEXT("Regular")));
+        else { auto Font=Text->GetFont();Font.Size=FMath::RoundToInt(24*S);Text->SetFont(Font); }
         Images.Add(Image);Texts.Add(Text);
     }
     for (int32 I=0;I<Texts.Num();++I)
     {
         const bool bVisible=Entries.IsValidIndex(I);
         Lines->GetChildAt(I)->SetVisibility(bVisible?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
-        if (bVisible) { Texts[I]->SetText(Entries[I].Description);Texts[I]->SetColorAndOpacity(FSlateColor(Entries[I].Color));Images[I]->SetBrushFromTexture(Entries[I].Icon); }
+        if (!bVisible) continue;
+        const bool bCleared=Entries[I].bCleared;
+        FLinearColor Color=Entries[I].Color;if (bCleared) Color.A*=ClearedOpacity;
+        Texts[I]->SetText(Entries[I].Description);Texts[I]->SetColorAndOpacity(FSlateColor(Color));
+        // 풀린 저주는 같은 색을 연하게 하고 가운데 취소선을 긋는다(리소스가 없는 브러시는 취소선을 그리지 않음).
+        FSlateBrush Strike;
+        if (bCleared && StrikeTexture) { Strike.SetResourceObject(StrikeTexture);Strike.TintColor=FSlateColor(Color); }
+        Texts[I]->SetStrikeBrush(Strike);
+        Images[I]->SetBrushFromTexture(Entries[I].Icon);Images[I]->SetRenderOpacity(bCleared?ClearedOpacity:1.f);
     }
 }
 
@@ -605,13 +705,13 @@ void UWHRoomCurseComponent::UpdateLocalPresentation()
         auto* PC=It->Get();if (!PC || !PC->IsLocalController()) continue;
         const auto* Assignment=Assignments.FindByPredicate([&](const FWHCurseAssignment& A){return A.Player==PC->PlayerState;});
         auto* Widget=LocalWidgets.FindRef(PC).Get();
-        // 전투 중(클리어 전까지) 계속 표시한다. 주술사 처치로 풀린 저주 줄은 빠지고, 남은 저주가 없으면 닫는다.
+        // 전투 중(클리어 전까지) 계속 표시한다. 주술사 처치로 풀린 저주 줄은 연하게 + 취소선으로 남긴다.
         TArray<FWHCursePresentationStruct> Entries;uint32 Signature=0;
         if (Assignment && State==EWHCurseRoomState::Combat)
-            for (const auto& Selection:Assignment->Curses) if (Selection.bActive && Groups.IsValidIndex(Selection.Group))
+            for (const auto& Selection:Assignment->Curses) if (Groups.IsValidIndex(Selection.Group))
             {
-                Signature=HashCombine(Signature,GetTypeHash(Selection.Group*32+int32(Selection.Kind)+1));
-                FWHCursePresentationStruct Entry;
+                Signature=HashCombine(Signature,GetTypeHash((Selection.Group*32+int32(Selection.Kind))*2+(Selection.bActive?1:0)+1));
+                FWHCursePresentationStruct Entry;Entry.bCleared=!Selection.bActive;
                 const float Reduction=Selection.Kind==EWHCurseKind::Slow?SlowReduction:Selection.Kind==EWHCurseKind::AttackDown?AttackReduction:DefenseReduction;
                 Entry.Description=Describe(Selection.Kind,Reduction);Entry.Icon=IconFor(Selection.Kind);Entry.Color=Groups[Selection.Group].DisplayColor;Entries.Add(Entry);
             }
@@ -626,7 +726,7 @@ void UWHRoomCurseComponent::UpdateLocalPresentation()
             }
             // 계속 떠 있으므로 내용이 바뀔 때만 다시 그린다.
             if (const uint32* Last=LocalSignatures.Find(PC);!Last || *Last!=Signature)
-            { Widget->SetDesiredSizeInViewport(FVector2D(680,110+60*Entries.Num()));Widget->PresentCurses(IntroHeading,Entries);LocalSignatures.Add(PC,Signature); }
+            { Widget->SetDesiredSizeInViewport(FVector2D(680,130+60*Entries.Num())*UWHCurseIntroWidget::PanelScale);Widget->PresentCurses(IntroHeading,Entries);LocalSignatures.Add(PC,Signature); }
         }
         else if (Widget) { Widget->RemoveFromParent();LocalWidgets.Remove(PC);LocalSignatures.Remove(PC); }
     }

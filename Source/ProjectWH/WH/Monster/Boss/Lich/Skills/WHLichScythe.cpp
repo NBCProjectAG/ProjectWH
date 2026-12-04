@@ -11,7 +11,6 @@
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
-#include "WH/PCG/RoomTraps/WHTrapDamageEffect.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemComponent.h"
@@ -670,18 +669,15 @@ void UWHLichScythe::HitSweep(float From,float To)
         FCollisionQueryParams Q(SCENE_QUERY_STAT(LichScythe),false,GetOwner()); Q.AddIgnoredActor(P);
         if (GetWorld()->LineTraceTestByChannel(Cast.Origin,Pos,ECC_Visibility,Q)) continue;
         Struck.Add(P);
-        ApplyScytheDamage(P,Damage);
+        ApplyScytheDamage(P,1.f);
     }
 }
 
-void UWHLichScythe::ApplyScytheDamage(APawn* Victim, float Amount)
+void UWHLichScythe::ApplyScytheDamage(APawn* Victim, float CoefficientScale)
 {
     auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Victim);
     if (!ASC || FWHCombatStatics::IsInvulnerable(ASC) || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"))) || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) return;
-    auto Context=ASC->MakeEffectContext(); Context.AddInstigator(GetOwner(),GetOwner());
-    FGameplayEffectSpec Spec(GetDefault<UWHTrapDamageEffect>(),Context,1.f);
-    Spec.SetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Trap.Damage")),Amount);
-    ASC->ApplyGameplayEffectSpecToSelf(Spec);
+    FWHCombatStatics::ApplyRowDamage(GetOwner(),GetOwner(),ASC,DamageId,nullptr,CoefficientScale);
 }
 
 void UWHLichScythe::PlaySlamImpact_Implementation(FVector_NetQuantize10 Point, uint8 Band, float Yaw)
@@ -753,7 +749,7 @@ void UWHLichScythe::HitSlam(int32 Band)
         FCollisionQueryParams Q(SCENE_QUERY_STAT(ReaperSlamSight),false,GetOwner());
         Q.AddIgnoredActor(P);
         if (!GetWorld()->LineTraceTestByChannel(Cast.Origin+FVector::UpVector*25.f,P->GetActorLocation(),ECC_Visibility,Q))
-            ApplyScytheDamage(P,SlamDamage);
+            ApplyScytheDamage(P,SlamDamageScale);
     }
 }
 

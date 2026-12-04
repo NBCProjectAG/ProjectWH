@@ -15,18 +15,18 @@ namespace
     const FName PropBone(TEXT("Bip001-Prop1"));
 
     // Cutting edge from heel to point, in the equipped scythe bone's local space.
-    const FVector Blade[] = {
+    const FVector TrailBladePoints[] = {
         {-6.21439, -.46976, 38.80621}, {-16.21453, -.67831, 37.73390},
         {-24.09218, -.46975, 34.47231}, {-30.58697, -.46969, 27.56729}, {-32.91015, -.46965, 23.14654}
     };
 
     FVector EdgeAt(float U)
     {
-        const float Index = FMath::Clamp(U, 0.f, 1.f) * (UE_ARRAY_COUNT(Blade) - 1);
-        const int32 I = FMath::Min(FMath::FloorToInt(Index), static_cast<int32>(UE_ARRAY_COUNT(Blade)) - 2);
-        const FVector A = Blade[I], B = Blade[I + 1];
-        const FVector T0 = I == 0 ? B - A : (B - Blade[I - 1]) * .5;
-        const FVector T1 = I + 2 == UE_ARRAY_COUNT(Blade) ? B - A : (Blade[I + 2] - A) * .5;
+        const float Index = FMath::Clamp(U, 0.f, 1.f) * (UE_ARRAY_COUNT(TrailBladePoints) - 1);
+        const int32 I = FMath::Min(FMath::FloorToInt(Index), static_cast<int32>(UE_ARRAY_COUNT(TrailBladePoints)) - 2);
+        const FVector A = TrailBladePoints[I], B = TrailBladePoints[I + 1];
+        const FVector T0 = I == 0 ? B - A : (B - TrailBladePoints[I - 1]) * .5;
+        const FVector T1 = I + 2 == UE_ARRAY_COUNT(TrailBladePoints) ? B - A : (TrailBladePoints[I + 2] - A) * .5;
         return FMath::CubicInterp(A, T0, B, T1, Index - I);
     }
 

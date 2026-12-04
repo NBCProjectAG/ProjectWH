@@ -33,7 +33,7 @@ namespace
     constexpr float CutEnd = WHLichReaperStrikeTiming::LastFrame / WHLichReaperStrikeTiming::SampleRate;
     constexpr float CutSeconds = CutEnd / Rate;
     constexpr float RecoverySeconds = (ClipEnd - CutEnd) / RecoveryRate;
-    constexpr float Duration = CutSeconds + RecoverySeconds;
+    constexpr float ReaperSweepDuration = CutSeconds + RecoverySeconds;
     constexpr float FlightFrames = ClipEnd * WHLichReaperStrikeTiming::SampleRate;
     constexpr float Pass = ContactFrame / FlightFrames;
     constexpr double SweepCompleted = -2.;
@@ -209,7 +209,7 @@ void UWHLichCombatAI::OnRep_SweepStart()
     }
     const auto* State=GetWorld()->GetGameState();
     const float Age=(State?State->GetServerWorldTimeSeconds():GetWorld()->GetTimeSeconds())-SweepStart;
-    if (SweepStart<0. || Age>=Duration) { ReaperVisual->PlayAnimation(ReaperIdle,true); return; }
+    if (SweepStart<0. || Age>=ReaperSweepDuration) { ReaperVisual->PlayAnimation(ReaperIdle,true); return; }
     ReaperVisual->PlayAnimation(SweepAnimation,false);
     ReaperVisual->SetPlayRate(Age < CutSeconds ? Rate : RecoveryRate);
     const float Position = ClipPosition(Age);

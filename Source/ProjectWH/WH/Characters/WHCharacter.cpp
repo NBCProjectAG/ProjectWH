@@ -44,6 +44,7 @@
 #include "../Combat/WHGhostTrail.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/AudioComponent.h"
+#include "WH/Audio/WHAudioSettings.h"
 #include "GameFramework/WorldSettings.h"
 #include "../AbilitySystem/Ability/WHTargetActor_FieldGrid.h"
 #include "ProjectWH.h"
@@ -855,6 +856,17 @@ void AWHCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 P
 void AWHCharacter::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
+
+	// 착지음은 착지 애니 노티파이 대신 여기서 (착지 애니가 블렌드로 건너뛰어지면 노티파이가 안 울린다)
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		const UWHAudioSettings* AudioSettings = GetDefault<UWHAudioSettings>();
+		if (USoundBase* LandSound = AudioSettings->GetFootstepSound(EWHFootstepType::Land))
+		{
+			const FVector FootLocation = GetActorLocation() - FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+			UGameplayStatics::PlaySoundAtLocation(this, LandSound, FootLocation, FRotator::ZeroRotator, 1.0f, 1.0f, 0.0f, AudioSettings->GetFootstepAttenuation());
+		}
+	}
 
 	// 서버와 본인 클라이언트가 각자 착지를 시뮬레이션하므로 양쪽이 같은 판정으로 이동을 막는다
 	if (bIsDead || GetWorld()->GetTimeSeconds() - FallStartTime < HeavyLandFallTime)

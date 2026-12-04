@@ -29,7 +29,7 @@ public:
     UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="부채꼴 전체 각도",ToolTip="고정된 방향을 중심으로 좌우에 펼쳐지는 전체 각도입니다.",ClampMin="5",Units="deg",ClampMax="170")) float Spread=95.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="앞면 두께",ToolTip="피해 판정이 발생하는 앞면의 두께입니다.",ClampMin="2",Units="cm")) float Width=64.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="파도 높이",ToolTip="지면에서 파도가 닿는 높이입니다.",ClampMin="10",Units="cm")) float Height=110.f;
-    UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="적중 피해",ToolTip="한 번의 파도에 대상별 한 번 적용하는 피해입니다.",ClampMin="0")) float Damage=22.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="적중 피해 줄",ToolTip="한 번의 파도에 대상별 한 번 적용하는 타격 표(DT_WHDamage) 줄. 피해 = 리치 공격력 × 줄 계수")) FName DamageId=TEXT("Lich_DeadWave");
     UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="밀어내기 속도",ToolTip="적중한 대상을 바깥으로 밀어내는 수평 속도입니다.",ClampMin="0",Units="cm/s")) float Push=510.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="재사용 대기 시간",ToolTip="시전 시작부터 다음 시전까지의 최소 시간입니다.",ClampMin=".1",Units="s")) float Cooldown=12.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|망자의 파도",meta=(DisplayName="지팡이 내려찍기 동작",ToolTip="망자의 파도를 내보낼 때 재생하는 애니메이션입니다.")) TObjectPtr<UAnimSequence> StrikeAnimation;

@@ -20,10 +20,10 @@ public:
     UPROPERTY(EditDefaultsOnly, Category="왕의 인장", meta=(DisplayName="폭발 경계 반경", ToolTip="X·Y·Z에 안쪽·중간·바깥 경계 반경을 cm 단위로 입력하세요. 폭발은 바깥부터 안쪽으로 진행합니다.")) FVector Radii = FVector(1000,3000,5000);
     UPROPERTY(EditDefaultsOnly, Category="왕의 인장", meta=(DisplayName="첫 폭발 예고 시간",ToolTip="인장을 생성한 뒤 바깥쪽 고리가 터질 때까지 기다리는 시간입니다.", Units="s", ClampMin=".2")) float Warning = 2.4f;
     UPROPERTY(EditDefaultsOnly, Category="왕의 인장", meta=(DisplayName="폭발 간격",ToolTip="한 고리가 터진 뒤 다음 안쪽 고리가 터지기까지의 시간입니다.", Units="s", ClampMin=".2")) float Interval = 1.5f;
-    UPROPERTY(EditDefaultsOnly, Category="왕의 인장|피해", meta=(DisplayName="기본 적중 피해",ToolTip="고리별 배율을 곱하기 전의 피해입니다.", ClampMin="0")) float Damage = 24.f;
-    UPROPERTY(EditDefaultsOnly, Category="왕의 인장|피해", meta=(DisplayName="바깥 폭발 배율",ToolTip="첫 번째 바깥 고리의 기본 피해에 곱하는 값입니다.", ClampMin="0")) float OuterDamageMultiplier = 1.f;
-    UPROPERTY(EditDefaultsOnly, Category="왕의 인장|피해", meta=(DisplayName="중간 폭발 배율",ToolTip="두 번째 중간 고리의 기본 피해에 곱하는 값입니다.", ClampMin="0")) float MiddleDamageMultiplier = 2.f;
-    UPROPERTY(EditDefaultsOnly, Category="왕의 인장|피해", meta=(DisplayName="중앙 폭발 배율",ToolTip="마지막 중앙 폭발의 기본 피해에 곱하는 값입니다.", ClampMin="0")) float InnerDamageMultiplier = 3.f;
+    UPROPERTY(EditDefaultsOnly, Category="왕의 인장|피해", meta=(DisplayName="기본 적중 피해 줄",ToolTip="고리별 배율을 곱하기 전의 타격 표(DT_WHDamage) 줄. 피해 = 리치 공격력 × 줄 계수 × 고리 배율")) FName DamageId = TEXT("Lich_RoyalSeal");
+    UPROPERTY(EditDefaultsOnly, Category="왕의 인장|피해", meta=(DisplayName="바깥 폭발 배율",ToolTip="첫 번째 바깥 고리의 줄 계수에 곱하는 값입니다.", ClampMin="0")) float OuterDamageMultiplier = 1.f;
+    UPROPERTY(EditDefaultsOnly, Category="왕의 인장|피해", meta=(DisplayName="중간 폭발 배율",ToolTip="두 번째 중간 고리의 줄 계수에 곱하는 값입니다.", ClampMin="0")) float MiddleDamageMultiplier = 2.f;
+    UPROPERTY(EditDefaultsOnly, Category="왕의 인장|피해", meta=(DisplayName="중앙 폭발 배율",ToolTip="마지막 중앙 폭발의 줄 계수에 곱하는 값입니다.", ClampMin="0")) float InnerDamageMultiplier = 3.f;
     UPROPERTY(EditDefaultsOnly, Category="왕의 인장", meta=(DisplayName="재사용 대기 시간",ToolTip="이 패턴을 다시 선택하기 전까지의 최소 시간입니다.", Units="s", ClampMin="1")) float Cooldown = 20.f;
     UPROPERTY(EditDefaultsOnly, Category="왕의 인장", meta=(DisplayName="지팡이 찍기 모션",ToolTip="왕의 인장을 시전할 때 재생하는 동작입니다.")) TObjectPtr<class UAnimSequence> Strike;
     UPROPERTY(EditDefaultsOnly, Category="왕의 인장", meta=(DisplayName="마법진 재질",ToolTip="폭발을 예고하는 바닥 인장에 사용할 재질입니다.")) TObjectPtr<UMaterialInterface> Sigil;

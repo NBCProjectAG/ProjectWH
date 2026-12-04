@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
 #include "WHCosmicStatics.h"
+#include "WH/Core/WHSettingsAssetUtils.h"
 #include "WHCosmicSettings.generated.h"
 
 class UGameplayEffect;
@@ -59,7 +60,7 @@ public:
 	{
 		if (!LoadedMassEffectClass || LoadedMassEffectClass != MassEffectClass.Get())
 		{
-			LoadedMassEffectClass = MassEffectClass.LoadSynchronous();
+			LoadedMassEffectClass = WHKeepSettingsAsset(MassEffectClass.LoadSynchronous());
 		}
 		return LoadedMassEffectClass;
 	}

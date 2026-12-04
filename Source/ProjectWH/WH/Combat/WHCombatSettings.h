@@ -11,6 +11,16 @@ class UDataTable;
 class UGameplayEffect;
 class USoundBase;
 
+/** 맞는 소리 한 종류의 소리들. 맞을 때마다 하나를 무작위로 고른다 */
+USTRUCT(BlueprintType)
+struct FWHHitSoundSetStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Sound")
+	TArray<TSoftObjectPtr<USoundBase>> Sounds;
+};
+
 /**
  * 프로젝트 설정 → Game → WH Combat. 전투 공통 연출 규칙.
  * 화면 흔들림은 5단계로 미리 정해 두고, 스킬·투사체 BP는 "몇 단계"만 고른다 (0 = 안 흔듦).
@@ -23,9 +33,13 @@ class PROJECTWH_API UWHCombatSettings : public UDeveloperSettings
 public:
 	virtual FName GetCategoryName() const override { return TEXT("Game"); }
 
-	/** 내 공격이 적에게 맞을 때 나에게만 나는 소리 (전투 숫자와 같은 때, 모든 공격 공통) */
+	/** 내 공격이 적에게 맞을 때 나에게만 나는 기본 소리 (전투 숫자와 같은 때). 종류별 소리는 HitSounds */
 	UPROPERTY(Config, EditAnywhere, Category = "Sound")
 	TSoftObjectPtr<USoundBase> HitDealtSound;
+
+	/** 타격 표 줄의 맞는 소리 종류별 소리 (여러 개면 맞을 때마다 하나를 무작위로). 표에 없는 종류·빈 종류는 HitDealtSound */
+	UPROPERTY(Config, EditAnywhere, Category = "Sound", meta = (Categories = "Damage.HitSound"))
+	TMap<FGameplayTag, FWHHitSoundSetStruct> HitSounds;
 
 	/** 모든 단계가 같이 쓰는 흔들림. 단계는 세기(배율)만 다르다 */
 	UPROPERTY(Config, EditAnywhere, Category = "Camera Shake")
@@ -94,6 +108,14 @@ public:
 	/** StaggerEffect를 처음 쓸 때 로드해 붙들어 둔다 (GC가 내리지 않게) */
 	UPROPERTY(Transient)
 	TSubclassOf<UGameplayEffect> LoadedStaggerEffect;
+
+	/** 능력(GA) 밖에서 타격 표 줄로 피해를 줄 때 쓰는 피해 GE (보스 패턴 액터·컴포넌트). FWHCombatStatics::ApplyRowDamage */
+	UPROPERTY(Config, EditAnywhere, Category = "Damage")
+	TSoftClassPtr<UGameplayEffect> RowDamageEffect;
+
+	/** RowDamageEffect를 처음 쓸 때 로드해 붙들어 둔다 (GC가 내리지 않게) */
+	UPROPERTY(Transient)
+	TSubclassOf<UGameplayEffect> LoadedRowDamageEffect;
 
 	/** 타격 표 (FWHDamageRowStruct). 피해 하나 = 한 줄 */
 	UPROPERTY(Config, EditAnywhere, Category = "Damage", meta = (RequiredAssetDataTags = "RowStructure=/Script/ProjectWH.WHDamageRowStruct"))

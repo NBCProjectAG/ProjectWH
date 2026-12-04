@@ -291,7 +291,7 @@ void AWHPlayerController::Client_PlayBonfireCutscene_Implementation(EWHBonfireCu
 	}
 }
 
-void AWHPlayerController::Client_ShowCombatText_Implementation(FVector_NetQuantize Location, int32 Amount, EWHCombatTextType Type)
+void AWHPlayerController::Client_ShowCombatText_Implementation(FVector_NetQuantize Location, int32 Amount, EWHCombatTextType Type, FGameplayTag HitSoundTag)
 {
 	FWHCombatTextMessageStruct Message;
 	Message.Location = Location;
@@ -301,11 +301,27 @@ void AWHPlayerController::Client_ShowCombatText_Implementation(FVector_NetQuanti
 
 	if (Type == EWHCombatTextType::DamageDealt || Type == EWHCombatTextType::CriticalDealt)
 	{
-		if (!HitDealtSound)
+		FWHLoadedHitSoundsStruct* Loaded = LoadedHitSounds.Find(HitSoundTag);
+		if (!Loaded)
 		{
-			HitDealtSound = GetDefault<UWHCombatSettings>()->HitDealtSound.LoadSynchronous();
+			Loaded = &LoadedHitSounds.Add(HitSoundTag);
+			const UWHCombatSettings* Settings = GetDefault<UWHCombatSettings>();
+			if (const FWHHitSoundSetStruct* Set = Settings->HitSounds.Find(HitSoundTag))
+			{
+				for (const TSoftObjectPtr<USoundBase>& Sound : Set->Sounds)
+				{
+					if (USoundBase* LoadedSound = Sound.LoadSynchronous())
+					{
+						Loaded->Sounds.Add(LoadedSound);
+					}
+				}
+			}
+			if (Loaded->Sounds.IsEmpty())
+			{
+				Loaded->Sounds.Add(Settings->HitDealtSound.LoadSynchronous());
+			}
 		}
-		UGameplayStatics::PlaySound2D(this, HitDealtSound);
+		UGameplayStatics::PlaySound2D(this, Loaded->Sounds[FMath::RandRange(0, Loaded->Sounds.Num() - 1)]);
 	}
 }
 

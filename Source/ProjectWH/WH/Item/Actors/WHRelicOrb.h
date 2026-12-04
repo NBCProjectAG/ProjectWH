@@ -13,6 +13,8 @@ class UTexture2D;
 class UWHRelicOrbInteractableComponent;
 class UNiagaraSystem;
 class UNiagaraComponent;
+class USoundAttenuation;
+class USoundBase;
 
 /**
  * 필드에 떨어진 유물 한 개. 유리 오브 안에 유물 아이콘을 넣어 보여 주므로 유물마다 메시가 필요 없다.
@@ -86,6 +88,16 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "WH|RelicOrb")
 	TObjectPtr<UNiagaraSystem> AbsorbBurstFX;
+
+	/** 흡수가 시작될 때 오브에 붙어 재생 (떠오름 + 날아감 길이에 맞춘 소리) / 캐릭터 오브에 닿을 때 재생 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|RelicOrb|Sound")
+	TObjectPtr<USoundBase> AbsorbFlySound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|RelicOrb|Sound")
+	TObjectPtr<USoundBase> AbsorbHitSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|RelicOrb|Sound")
+	TObjectPtr<USoundAttenuation> AbsorbSoundAttenuation;
 
 	/** 흡수 때 오브를 하얗게 달아오르게 하는 머티리얼 스칼라 파라미터 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|RelicOrb")

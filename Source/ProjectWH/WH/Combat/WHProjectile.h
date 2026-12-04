@@ -98,6 +98,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile|Sound")
 	TObjectPtr<USoundAttenuation> LaunchSoundAttenuation;
 
+	/** 터질 때(맞은 자리) 한 번 나는 소리 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile|Sound")
+	TObjectPtr<USoundBase> ImpactSound;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Projectile|Sound")
+	TObjectPtr<USoundAttenuation> ImpactSoundAttenuation;
+
 	/** 서버가 스폰과 함께 보낸다 */
 	UPROPERTY(Replicated)
 	bool bLaunchSoundMuted = false;
@@ -188,6 +195,9 @@ protected:
 	/** Multicast RPC to broadcast impact VFX/SFX to all clients */
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_OnImpact(const FHitResult& HitResult);
+
+	/** 터질 때 각 머신(데디 서버 제외)의 연출 — 하위 클래스가 덧붙인다 */
+	virtual void OnImpactCosmetic(const FHitResult& HitResult) {}
 
 	/** Blueprint hook for spawning impact VFX / SFX */
 	UFUNCTION(BlueprintImplementableEvent, Category = "WH|Projectile")

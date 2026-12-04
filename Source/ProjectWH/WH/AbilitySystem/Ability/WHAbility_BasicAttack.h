@@ -100,6 +100,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Damage")
 	FName MeleeDamageId;
 
+	/** 근접 콤보 타마다 다른 타격 표 줄 ([0] = 1타). 비었거나 없는 타는 MeleeDamageId (예: 마지막 타만 다른 맞는 소리) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Damage")
+	TArray<FName> MeleeComboDamageIds;
+
 	/** Gameplay Effect applying stagger/groggy to boss upon successful parry */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Parry")
 	TSubclassOf<UGameplayEffect> StaggerEffectClass;
