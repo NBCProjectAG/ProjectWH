@@ -2,6 +2,7 @@
 
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
+#include "WH/Core/WHSettingsAssetUtils.h"
 
 USoundBase* UWHAudioSettings::GetFootstepSound(EWHFootstepType Type) const
 {
@@ -13,7 +14,7 @@ USoundBase* UWHAudioSettings::GetFootstepSound(EWHFootstepType Type) const
 	TObjectPtr<USoundBase>& Loaded = LoadedFootstepSounds.FindOrAdd(Type);
 	if (!Loaded || Loaded != Sound->Get())
 	{
-		Loaded = Sound->LoadSynchronous();
+		Loaded = WHKeepSettingsAsset(Sound->LoadSynchronous());
 	}
 	return Loaded;
 }
@@ -26,7 +27,7 @@ USoundAttenuation* UWHAudioSettings::GetFootstepAttenuation() const
 	}
 	if (!LoadedFootstepAttenuation || LoadedFootstepAttenuation != FootstepAttenuation.Get())
 	{
-		LoadedFootstepAttenuation = FootstepAttenuation.LoadSynchronous();
+		LoadedFootstepAttenuation = WHKeepSettingsAsset(FootstepAttenuation.LoadSynchronous());
 	}
 	return LoadedFootstepAttenuation;
 }

@@ -1,4 +1,5 @@
 #include "WHCombatStatics.h"
+#include "WH/Core/WHSettingsAssetUtils.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "GameplayEffect.h"
@@ -157,7 +158,7 @@ void FWHCombatStatics::PlayCameraShake(const UObject* WorldContext, int32 Level,
 	}
 	if (!Settings->LoadedShakeClass)
 	{
-		Settings->LoadedShakeClass = Settings->ShakeClass.LoadSynchronous();
+		Settings->LoadedShakeClass = WHKeepSettingsAsset(Settings->ShakeClass.LoadSynchronous());
 	}
 	if (!Settings->LoadedShakeClass)
 	{
@@ -191,7 +192,7 @@ bool FWHCombatStatics::ApplyStagger(AActor* Instigator, UAbilitySystemComponent*
 	}
 	if (!Settings->LoadedStaggerEffect)
 	{
-		Settings->LoadedStaggerEffect = Settings->StaggerEffect.LoadSynchronous();
+		Settings->LoadedStaggerEffect = WHKeepSettingsAsset(Settings->StaggerEffect.LoadSynchronous());
 	}
 	if (!Settings->LoadedStaggerEffect)
 	{
