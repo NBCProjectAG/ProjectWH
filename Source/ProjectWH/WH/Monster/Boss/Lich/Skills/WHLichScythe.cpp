@@ -1,8 +1,11 @@
 #include "WHLichScythe.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundAttenuation.h"
 #include "WHLichOrb.h"
+
 #include "UObject/ConstructorHelpers.h"
 #include "Components/DecalComponent.h"
 #include "Engine/Texture2D.h"
@@ -23,14 +26,152 @@
 #include "ProceduralMeshComponent.h"
 #include "Net/UnrealNetwork.h"
 
+AWHLichSlamChips::AWHLichSlamChips()
+{
+    PrimaryActorTick.bCanEverTick=true;
+    Chips=CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("FracturedGround"));
+    SetRootComponent(Chips);
+    Chips->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Chips->SetCastShadow(true);
+    Chips->SetCanEverAffectNavigation(false);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Surface(TEXT("/Game/WH/Monster/VFX/Lich/RoyalSeal/M_ReaperBrokenBedrock"));
+    Chips->SetMaterial(0,Surface.Object);
+}
+
+void AWHLichSlamChips::EruptBand(uint8 Band,float Radius,float Interval,float Yaw)
+{
+    Duration=FMath::Clamp(Interval*.95f,.25f,.58f);
+    SetLifeSpan(Duration*1.15f+.2f);
+    FRandomStream Random(HashCombine(GetTypeHash(FMath::RoundToInt(Yaw*10)),Band));
+    const FRotator Decal(-90,Yaw,0);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(ScytheBedrock),false,GetOwner());
+    Query.bReturnFaceIndex=true;
+    FCollisionObjectQueryParams Types(ECC_WorldStatic);
+    Types.AddObjectTypesToQuery(ECC_WorldDynamic);
+    TArray<TArray<int32>> Sections;
+    Sections.AddDefaulted(); // Section zero is the dark exposed edge.
+    TArray<UMaterialInterface*> Surfaces;
+    TArray<FLinearColor> Colors;
+    TArray<FVector2D> UV;
+    auto Triangle=[&](FVector A,FVector B,FVector C,FLinearColor Tint,int32 Section){
+        const int32 N=Rest.Num();
+        Rest.Append({A,B,C});
+        // Unreal's front-face winding is clockwise; the normal points out of the slab.
+        Sections[Section].Append({N,N+2,N+1});
+        Colors.Append({Tint,Tint,Tint});
+        for (FVector V : {A,B,C}) {
+            const FVector WorldV=V+GetActorLocation();
+            UV.Add(FVector2D(WorldV.X,WorldV.Y)*.01f);
+        }
+    };
+    auto Frac=[](float X){return X-FMath::FloorToFloat(X);};
+    for (int32 Ray=-6; Ray<=6; ++Ray)
+    {
+        const float Seed=Frac(FMath::Sin(Ray*31.17f+4.7f)*1453.6f);
+        // Use the same radial trunk as the decal; the two banks share its bends.
+        auto Seam=[&](float R){
+            const float K=R*17.f+Seed*5.f,J=FMath::FloorToFloat(K);
+            auto Bend=[&](float N){return Frac(FMath::Sin(N*19.3f+Seed*31.f)*732.1f);};
+            const float A=Ray*(2.f*PI/13.f)+.083f*(FMath::Lerp(Bend(J),Bend(J+1),Frac(K))-.5f)+.039f*FMath::Sin(R*13+Seed*10);
+            return Decal.RotateVector(FVector(0,FMath::Sin(A),FMath::Cos(A)))*(R*Radius);
+        };
+        for (float Sign : {-1.f,1.f})
+        {
+            const float Limit=(Band+1)/3.f;
+            float Start=Band/3.f+Random.FRandRange(.008f,.036f);
+            while (Start<Limit-.026f)
+            {
+                const float End=FMath::Min(Limit-.003f,Start+Random.FRandRange(.049f,.16f));
+                const float Mid=FMath::Lerp(Start,End,Random.FRandRange(.32f,.67f));
+                const FVector A=Seam(Start), B=Seam(End), M=Seam(Mid);
+                Start=End+Random.FRandRange(.002f,.011f);
+                TArray<FHitResult> Hits;
+                const FVector World=GetActorLocation()+M;
+                GetWorld()->LineTraceMultiByObjectType(Hits,World+FVector::UpVector*130,World-FVector::UpVector*150,Types,Query);
+                const FHitResult* Ground=Hits.FindByPredicate([](const FHitResult& H){return H.ImpactNormal.Z>.55f && H.GetActor() && !H.GetActor()->IsA<APawn>() && H.GetComponent() && H.GetComponent()->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block;});
+                if (!Ground) continue;
+                const FVector Up=Ground->ImpactNormal;
+                const FVector Along=FVector::VectorPlaneProject(B-A,Up).GetSafeNormal();
+                const FVector Out=FVector::CrossProduct(Up,Along)*Sign;
+                const float Length=(B-A).Size();
+                const float Width=FMath::Min(Length*Random.FRandRange(.31f,.76f),Mid*Radius*.18f);
+                const FVector Floor=Ground->ImpactPoint-GetActorLocation()-Up*1.2f;
+                auto OnFloor=[&](FVector V){return Floor+FVector::VectorPlaneProject(V-M,Up);};
+                const FVector Root=OnFloor(M)+Out*Width;
+                // The far lip is a hinge in the ground. The split face peels up toward the crack.
+                const FVector Rim[]={OnFloor(A)+Out*2.f,OnFloor(M)+Out*Random.FRandRange(1.f,5.f),
+                    OnFloor(B)+Out*2.f,OnFloor(B)-Along*(Length*.13f)+Out*(Width*.69f),
+                    Root+Along*(Length*Random.FRandRange(.10f,.30f)),Root-Along*(Length*Random.FRandRange(.08f,.27f)),
+                    OnFloor(A)+Along*(Length*.12f)+Out*(Width*.45f)};
+                const FVector Cap=OnFloor(M)+Out*(Width*.49f)+Up*Random.FRandRange(1.f,4.f);
+                const float Tone=Random.FRandRange(.68f,1.36f);
+                const FLinearColor Face(.085f*Tone,.067f*Tone,.055f*Tone,1.f);
+                int32 Slot=0;
+                UMaterialInterface* FloorMat=Ground->FaceIndex!=INDEX_NONE ?
+                    Ground->GetComponent()->GetMaterialFromCollisionFaceIndex(Ground->FaceIndex,Slot) : nullptr;
+                if (!FloorMat) FloorMat=Ground->GetComponent()->GetMaterial(0);
+                if (!FloorMat) FloorMat=Chips->GetMaterial(0);
+                const int32 TopSection=Surfaces.AddUnique(FloorMat)+1;
+                if (!Sections.IsValidIndex(TopSection)) Sections.AddDefaulted();
+                FChip& Chip=Burst.AddDefaulted_GetRef();
+                Chip.First=Rest.Num();Chip.Pivot=Root;Chip.Axis=FVector::CrossProduct(-Out,Up).GetSafeNormal();
+                Chip.Delay=.15f*(1.f-FMath::Sqrt(1.f-(Mid*3.f-Band)))+Random.FRandRange(0.f,.024f);
+                Chip.Angle=Random.FRandRange(.43f,.81f);Chip.Duration=Duration*Random.FRandRange(.77f,1.14f);
+                const FVector Depth=Up*(Width*.14f+2.5f);
+                for(int32 I=0;I<UE_ARRAY_COUNT(Rim);++I){
+                    const FVector V=Rim[I],W=Rim[(I+1)%UE_ARRAY_COUNT(Rim)];
+                    if(Sign>0) Triangle(Cap,V,W,FLinearColor::White,TopSection); else Triangle(Cap,W,V,FLinearColor::White,TopSection);
+                    if(Sign>0) { Triangle(V,V-Depth,W,Face,0);Triangle(W,V-Depth,W-Depth,Face,0); }
+                    else { Triangle(W,V-Depth,V,Face,0);Triangle(W,W-Depth,V-Depth,Face,0); }
+                }
+                Chip.End=Rest.Num();
+            }
+        }
+    }
+    Points=Rest; Normals.SetNumUninitialized(Rest.Num());
+    for(int32 I=0;I<Rest.Num();I+=3)
+        Normals[I]=Normals[I+1]=Normals[I+2]=FVector::CrossProduct(Rest[I+1]-Rest[I],Rest[I+2]-Rest[I]).GetSafeNormal();
+    for(int32 Section=0;Section<Sections.Num();++Section){
+        if (Section>0) Chips->SetMaterial(Section,Surfaces[Section-1]);
+        Chips->CreateMeshSection_LinearColor(Section,Points,Sections[Section],Normals,UV,Colors,{},false);
+    }
+}
+
+void AWHLichSlamChips::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    Age+=DeltaSeconds;
+    for(const FChip& Chip:Burst){
+        const float T=FMath::Clamp((Age-Chip.Delay)/Chip.Duration,0.f,1.f);
+        const float Rise=FMath::SmoothStep(0.f,.29f,T)*(1.f-FMath::SmoothStep(.40f,1.f,T));
+        const FQuat Tilt(Chip.Axis,Chip.Angle*Rise);
+        for(int32 I=Chip.First;I<Chip.End;I+=3){
+            for(int32 J=I;J<I+3;++J) Points[J]=Chip.Pivot+Tilt.RotateVector(Rest[J]-Chip.Pivot);
+            Normals[I]=Normals[I+1]=Normals[I+2]=FVector::CrossProduct(Points[I+1]-Points[I],Points[I+2]-Points[I]).GetSafeNormal();
+        }
+    }
+    for(int32 Section=0;Section<Chips->GetNumSections();++Section)
+        Chips->UpdateMeshSection_LinearColor(Section,Points,Normals,{}, {}, {});
+}
+
 UWHLichScythe::UWHLichScythe()
 {
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> WindMaterial(TEXT("/Game/WH/Monster/VFX/Lich/M_LichOrbWind.M_LichOrbWind"));
     TrailMaterial = WindMaterial.Object;
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> HeldWeapon(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/SM_ReaperSlamScythe.SM_ReaperSlamScythe"));
+    HeldScytheMesh = HeldWeapon.Object;
     static ConstructorHelpers::FObjectFinder<USoundBase> Swing(TEXT("/Game/WH/Monster/Audio/Lich/SW_LichScytheSwing"));
     static ConstructorHelpers::FObjectFinder<USoundAttenuation> Attenuation(TEXT("/Game/WH/Monster/Audio/Lich/ATT_LichScytheSwing"));
+    static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Dust(TEXT("/Game/WH/Monster/VFX/Champion/Rockfall/Dust/NS_RockfallDust"));
+    static ConstructorHelpers::FObjectFinder<USoundBase> Impact(TEXT("/Game/WH/Monster/Audio/Champion/SW_ChampionGroundImpact"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Fracture(TEXT("/Game/WH/Monster/VFX/Lich/RoyalSeal/M_Lich_ScytheFissures"));
+    SlamFissureMaterial = Fracture.Object;
+    SlamImpactDust = Dust.Object;
+    SlamImpactSound = Impact.Object;
     SwingSound = Swing.Object;
     SwingAttenuation = Attenuation.Object;
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Bands(TEXT("/Game/WH/Monster/VFX/Lich/RoyalSeal/M_Lich_ScytheOutwardBands"));
+    SlamBandMaterial = Bands.Object;
     Range=600.f; Cost=.85f;
     PrimaryComponentTick.bCanEverTick=true;
     PrimaryComponentTick.bStartWithTickEnabled=false;
@@ -74,7 +215,8 @@ bool UWHLichScythe::StartSkill_Implementation(APawn* Target)
     auto* Boss=::Cast<AWHMonsterCharacterBase>(GetOwner());
     if (!Boss || !Boss->HasAuthority() || Boss->IsDead() || !CanPlanFor_Implementation(Target)) return false;
     const auto* AI = Boss->FindComponentByClass<UWHLichCombatAI>();
-    StrikeCount = AI && AI->UsesEmpoweredOrb() ? 3 : 1;
+    const bool bReaper = AI && AI->IsTransformedReaper();
+    StrikeCount = bReaper ? 4 : (AI && AI->UsesEmpoweredOrb() ? 3 : 1);
     Cast.Strike = 0;
     ComboTarget = Target;
     ReadyAt = Clock() + Cooldown;
@@ -85,19 +227,38 @@ bool UWHLichScythe::StartSkill_Implementation(APawn* Target)
 void UWHLichScythe::BeginStrike(APawn& Target)
 {
     ++Cast.Strike;
+    Cast.bSlam = Cast.Strike == 4;
     Cast.Start = Clock();
-    const float Turn = FMath::FRandRange(60.f, 180.f) * (FMath::RandBool() ? 1.f : -1.f);
-    SpawnBearing = Cast.Strike == 1 ? FMath::FRandRange(-180.f, 180.f) : FRotator::NormalizeAxis(SpawnBearing + Turn);
-    Cast.bReverse = FMath::RandBool();
-    // Solve the yaw from the visible blade's windup position. Mirroring the
-    // weapon changes that position even if the pivot yaw stays the same.
-    const FVector MidBlade(514.f, 186.f, 0.f);
-    Cast.Yaw = 0.f;
-    const FRotator LocalMid(0.f, 0.f, Cast.bReverse ? 176.f : 4.f);
-    Cast.Origin = -LocalMid.RotateVector(MidBlade * WeaponScale);
-    const FVector SpawnOffset = WeaponPose(0.f, 1.f).TransformPosition(MidBlade);
-    Cast.Yaw = FRotator::NormalizeAxis(SpawnBearing - SpawnOffset.Rotation().Yaw);
-    Cast.Origin = Target.GetActorLocation() + FRotator(0.f, Cast.Yaw, 0.f).RotateVector(Cast.Origin);
+    if (Cast.bSlam)
+    {
+        const FVector Feet = Target.GetNavAgentLocation();
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(ReaperSlamFloor), false, GetOwner());
+        Query.AddIgnoredActor(&Target);
+        FHitResult Floor;
+        if (!GetWorld()->LineTraceSingleByChannel(Floor, Feet + FVector::UpVector*60.f,
+            Feet - FVector::UpVector*1200.f, ECC_Visibility, Query) || Floor.ImpactNormal.Z < .5f) {
+            CancelSkill_Implementation();
+            return;
+        }
+        Cast.Origin = Floor.ImpactPoint;
+        Cast.Yaw = (Target.GetActorLocation()-GetOwner()->GetActorLocation()).Rotation().Yaw;
+        NextSlamBand = 0;
+    }
+    else
+    {
+        const float Turn = FMath::FRandRange(60.f, 180.f) * (FMath::RandBool() ? 1.f : -1.f);
+        SpawnBearing = Cast.Strike == 1 ? FMath::FRandRange(-180.f, 180.f) : FRotator::NormalizeAxis(SpawnBearing + Turn);
+        Cast.bReverse = FMath::RandBool();
+        // Solve the yaw from the visible blade's windup position. Mirroring the
+        // weapon changes that position even if the pivot yaw stays the same.
+        const FVector MidBlade(514.f, 186.f, 0.f);
+        Cast.Yaw = 0.f;
+        const FRotator LocalMid(0.f, 0.f, Cast.bReverse ? 176.f : 4.f);
+        Cast.Origin = -LocalMid.RotateVector(MidBlade * WeaponScale);
+        const FVector SpawnOffset = WeaponPose(0.f, 1.f).TransformPosition(MidBlade);
+        Cast.Yaw = FRotator::NormalizeAxis(SpawnBearing - SpawnOffset.Rotation().Yaw);
+        Cast.Origin = Target.GetActorLocation() + FRotator(0.f, Cast.Yaw, 0.f).RotateVector(Cast.Origin);
+    }
     Struck.Reset();
     LastPhase = 0.f;
     Spells->PlayCast(Motion, Motion->GetPlayLength() / (CurrentWarning() + Sweep + Recovery));
@@ -108,16 +269,40 @@ void UWHLichScythe::BeginStrike(APawn& Target)
 void UWHLichScythe::Refresh()
 {
     const bool Active=IsSkillRunning_Implementation();
+    if (!Active || !Cast.bSlam) { FissureInk.Reset(); VisibleFissureBand=INDEX_NONE; }
     SetComponentTickEnabled(Active);
+    if (Active && Cast.bSlam && GetNetMode()!=NM_DedicatedServer && SlamBandMaterial)
+    {
+        if (!SlamBands)
+        {
+            SlamBands = NewObject<UDecalComponent>(GetOwner());
+            SlamInk = UMaterialInstanceDynamic::Create(SlamBandMaterial,SlamBands);
+            SlamBands->SetDecalMaterial(SlamInk);
+            SlamBands->SetFadeScreenSize(0.f);
+            SlamBands->SortOrder=3;
+            SlamBands->RegisterComponent();
+        }
+        SlamBands->DecalSize=FVector(70.f,SlamOuterRadius,SlamOuterRadius);
+        SlamBands->SetWorldLocationAndRotation(Cast.Origin,FRotator(-90,0,0));
+        SlamInk->SetScalarParameterValue(TEXT("Phase"),-1.f);
+    }
+    else if (SlamBands)
+    {
+        SlamBands->DestroyComponent();
+        SlamBands=nullptr;
+        SlamInk=nullptr;
+    }
     if (GroundWarning) GroundWarning->SetVisibility(false);
-    if (Active && GetNetMode()!=NM_DedicatedServer && Clock()-Cast.Start < CurrentWarning()+Sweep) ShowGroundWarning();
-    if (!Active && Trail) { Trail->DestroyComponent(); Trail = nullptr; }
-    if (!Active && Blade) {Blade->DestroyComponent(); Blade=nullptr;}
+    if (Active && !Cast.bSlam && GetNetMode()!=NM_DedicatedServer && Clock()-Cast.Start < CurrentWarning()+Sweep) ShowGroundWarning();
+    if ((!Active || Cast.bSlam) && Trail) { Trail->DestroyComponent(); Trail = nullptr; }
+    if ((!Active || Cast.bSlam) && Blade) {Blade->DestroyComponent(); Blade=nullptr;}
+    if ((!Active || !Cast.bSlam) && SlamBlade) {SlamBlade->DestroyComponent(); SlamBlade=nullptr;}
 }
 
 void UWHLichScythe::CancelSkill_Implementation()
 {
     if (!GetOwner()->HasAuthority() || !IsSkillRunning_Implementation()) return;
+
     ComboTarget.Reset();
     Cast.Start=-1.; Refresh(); Struck.Reset();
     auto* Boss=::Cast<AWHMonsterCharacterBase>(GetOwner());
@@ -133,6 +318,9 @@ FVector ScytheSpine(float Along)
     const float T = (Along-.5f)*2.f;
     return FVector(500.f + 75.f*FMath::Sin(PI*T) - 158.f*T*T, 310.f*T, 0);
 }
+// Terminal vertex of the long cutting blade in SM_ReaperSlamScythe local space.
+const FVector SlamContact(296.8532f,269.6358f,0.f);
+
 float CuttingBladeWidth(float T)
 {
     return (1.f-T)*(26.f+38.f*FMath::Sin(PI*T));
@@ -149,6 +337,25 @@ FVector CuttingBladePoint(float T,float Across)
 
 FTransform UWHLichScythe::WeaponPose(float Phase,float Growth) const
 {
+    if (Cast.bSlam)
+    {
+        const FVector Forward = FRotator(0,Cast.Yaw,0).Vector();
+        const auto RotationAt = [&Forward](float Degrees)
+        {
+            const float Angle = FMath::DegreesToRadians(Degrees);
+            const FVector Shaft = Forward*FMath::Cos(Angle) + FVector::UpVector*FMath::Sin(Angle);
+            const FVector Hook = Forward*FMath::Sin(Angle) - FVector::UpVector*FMath::Cos(Angle);
+            return FRotationMatrix::MakeFromXY(Shaft, Hook).ToQuat();
+        };
+        const FVector Butt = ScytheSpine(0.f);
+        const float SlamScale = WeaponScale * .644f;
+        constexpr float ImpactAngle = 27.f; // Pitch the hooked point into the ground with the spine above it.
+        const FQuat ImpactRotation = RotationAt(ImpactAngle);
+        const FVector FixedButt = Cast.Origin - ImpactRotation.RotateVector((SlamContact-Butt)*SlamScale);
+        const FQuat Rotation = RotationAt(FMath::Lerp(70.f,ImpactAngle,Phase));
+        const float Scale = Growth*SlamScale;
+        return FTransform(Rotation,FixedButt-Rotation.RotateVector(Butt*Scale),FVector(Scale));
+    }
     const float Direction = Cast.bReverse ? -1.f : 1.f;
     const FVector Across = FRotator(0,Cast.Yaw+90.f,0).Vector();
     const float Lower = FMath::SmoothStep(0.f,.50f,Phase);
@@ -352,6 +559,21 @@ void UWHLichScythe::DrawTrail(float Elapsed)
 
 void UWHLichScythe::DrawBlade(float Phase,float Growth)
 {
+    if (Cast.bSlam)
+    {
+        if (!SlamBlade)
+        {
+            SlamBlade = NewObject<UStaticMeshComponent>(GetOwner());
+            SlamBlade->SetStaticMesh(HeldScytheMesh);
+            SlamBlade->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            SlamBlade->SetCanEverAffectNavigation(false);
+            SlamBlade->SetCastShadow(false);
+            SlamBlade->RegisterComponent();
+        }
+        SlamBlade->SetVisibility(true);
+        SlamBlade->SetWorldTransform(WeaponPose(Phase,Growth));
+        return;
+    }
     if (!Blade)
     {
         Blade=NewObject<UProceduralMeshComponent>(GetOwner());
@@ -448,12 +670,90 @@ void UWHLichScythe::HitSweep(float From,float To)
         FCollisionQueryParams Q(SCENE_QUERY_STAT(LichScythe),false,GetOwner()); Q.AddIgnoredActor(P);
         if (GetWorld()->LineTraceTestByChannel(Cast.Origin,Pos,ECC_Visibility,Q)) continue;
         Struck.Add(P);
-        auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(P);
-        if (!ASC || FWHCombatStatics::IsInvulnerable(ASC) || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"))) || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) continue;
-        auto Context=ASC->MakeEffectContext(); Context.AddInstigator(GetOwner(),GetOwner());
-        FGameplayEffectSpec Spec(GetDefault<UWHTrapDamageEffect>(),Context,1.f);
-        Spec.SetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Trap.Damage")),Damage);
-        ASC->ApplyGameplayEffectSpecToSelf(Spec);
+        ApplyScytheDamage(P,Damage);
+    }
+}
+
+void UWHLichScythe::ApplyScytheDamage(APawn* Victim, float Amount)
+{
+    auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Victim);
+    if (!ASC || FWHCombatStatics::IsInvulnerable(ASC) || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"))) || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) return;
+    auto Context=ASC->MakeEffectContext(); Context.AddInstigator(GetOwner(),GetOwner());
+    FGameplayEffectSpec Spec(GetDefault<UWHTrapDamageEffect>(),Context,1.f);
+    Spec.SetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Trap.Damage")),Amount);
+    ASC->ApplyGameplayEffectSpecToSelf(Spec);
+}
+
+void UWHLichScythe::PlaySlamImpact_Implementation(FVector_NetQuantize10 Point, uint8 Band, float Yaw)
+{
+    if (GetNetMode() == NM_DedicatedServer) return;
+    FActorSpawnParameters Params;
+    Params.Owner=GetOwner();
+    if (auto* Slabs=GetWorld()->SpawnActor<AWHLichSlamChips>(Point,FRotator::ZeroRotator,Params))
+        Slabs->EruptBand(Band,SlamOuterRadius,SlamBandInterval,Yaw);
+    if (Band > 0)
+    {
+        const int32 Count = Band == 1 ? 10 : 16;
+        const float Radius = (Band+.5f)*SlamOuterRadius/3.f;
+        for (int32 I=0; SlamImpactDust && I<Count; ++I)
+        {
+            const float Angle = 2.f*PI*(I+.25f*Band)/Count;
+            const FVector Spot = FVector(Point)+FVector(FMath::Cos(Angle)*Radius,FMath::Sin(Angle)*Radius,3.f);
+            UNiagaraFunctionLibrary::SpawnSystemAtLocation(this,SlamImpactDust,Spot,
+                FRotator(0,FMath::RadiansToDegrees(Angle),0),FVector(.85f,.7f,.85f),true,true,ENCPoolMethod::AutoRelease);
+        }
+        if (SlamImpactSound) UGameplayStatics::PlaySoundAtLocation(this,SlamImpactSound,Point,.72f,1.f+.07f*Band,0.f,SwingAttenuation);
+        return;
+    }
+    if (SlamImpactDust)
+        UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, SlamImpactDust, FVector(Point)+FVector::UpVector*3.f,
+            FRotator::ZeroRotator, FVector(1.15f,1.15f,.50f));
+
+    if (SlamImpactSound)
+        UGameplayStatics::PlaySoundAtLocation(this,SlamImpactSound,Point,.85f,.93f,0.f,SwingAttenuation);
+}
+
+void UWHLichScythe::UpdateFissure(float SinceImpact, float Interval)
+{
+    if (SinceImpact<0.f || !SlamFissureMaterial || GetNetMode()==NM_DedicatedServer) return;
+    if (!FissureInk.IsValid())
+    {
+        auto* Mark=UGameplayStatics::SpawnDecalAtLocation(this,SlamFissureMaterial,
+            FVector(70.f,SlamOuterRadius,SlamOuterRadius),Cast.Origin,FRotator(-90,Cast.Yaw,0),4.2f+2.f*Interval);
+        if (!Mark) return;
+        Mark->SetFadeScreenSize(0.f);
+        Mark->SetSortOrder(4);
+        Mark->ComponentTags.Add(TEXT("ReaperSlamFissure"));
+        FissureInk=Mark->CreateDynamicMaterialInstance();
+        if (!FissureInk.IsValid()) return;
+    }
+    const int32 Band=FMath::Clamp(FMath::FloorToInt(SinceImpact/Interval),0,2);
+    const float Elapsed=SinceImpact-Band*Interval;
+    if (Band!=VisibleFissureBand)
+    {
+        FissureInk->SetScalarParameterValue(TEXT("Birth"),GetWorld()->GetTimeSeconds()-Elapsed);
+        VisibleFissureBand=Band;
+    }
+    const float Growth=FMath::SmoothStep(0.f,FMath::Min(.16f,Interval*.6f),Elapsed);
+    FissureInk->SetScalarParameterValue(TEXT("Reach"),(Band+Growth)/3.f);
+}
+
+void UWHLichScythe::HitSlam(int32 Band)
+{
+    PlaySlamImpact(Cast.Origin,Band,Cast.Yaw);
+    for (auto It=GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        auto* P=::Cast<ACharacter>(It->Get()->GetPawn());
+        if (!P) continue;
+        const FVector Feet=P->GetActorLocation()-FVector::UpVector*P->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        const float DistanceSq = FVector::DistSquared2D(Feet,Cast.Origin);
+        const float Width = SlamOuterRadius/3.f;
+        if (FMath::Abs(Feet.Z-Cast.Origin.Z)>150.f || DistanceSq>FMath::Square((Band+1)*Width)
+            || (Band>0 && DistanceSq<=FMath::Square(Band*Width))) continue;
+        FCollisionQueryParams Q(SCENE_QUERY_STAT(ReaperSlamSight),false,GetOwner());
+        Q.AddIgnoredActor(P);
+        if (!GetWorld()->LineTraceTestByChannel(Cast.Origin+FVector::UpVector*25.f,P->GetActorLocation(),ECC_Visibility,Q))
+            ApplyScytheDamage(P,SlamDamage);
     }
 }
 
@@ -483,19 +783,36 @@ void UWHLichScythe::TickComponent(float Dt,ELevelTick Tick,FActorComponentTickFu
             Anim->SetPosition(Motion->GetPlayLength()*PoseTime/2.15f,false);
         }
     }
-    const float Phase=FMath::SmoothStep(0.f,Sweep,Age-Windup);
-    if (Authority && Age>=Windup && LastPhase<1.f) {HitSweep(LastPhase,Phase); LastPhase=Phase;}
-    const float Growth=FMath::SmoothStep(0.f,.68f*Windup,Age)*(1.f-FMath::SmoothStep(0.f,.22f,Age-Windup-Sweep));
+    const float ImpactAge = Windup + Sweep;
+    if (Cast.bSlam)
+    {
+        const float Interval=FMath::Max(.15f,SlamBandInterval);
+        UpdateFissure(Age-ImpactAge,Interval);
+        if (SlamInk) SlamInk->SetScalarParameterValue(TEXT("Phase"),
+            Age<ImpactAge ? Age/ImpactAge-1.f : (Age-ImpactAge)/Interval);
+        while (Authority && NextSlamBand<3 && Age>=ImpactAge+NextSlamBand*Interval)
+            HitSlam(NextSlamBand++);
+    }
+    const float ReleaseAge = Cast.bSlam ? ImpactAge - FMath::Min(.24f,Sweep) : Windup;
+    const float SwingTime = FMath::Clamp((Age-ReleaseAge)/(ImpactAge-ReleaseAge),0.f,1.f);
+    const float Phase = Cast.bSlam ? SwingTime*SwingTime : FMath::SmoothStep(0.f,Sweep,Age-Windup);
+    if (Authority && Age>=Windup && LastPhase<1.f) {
+        if (!Cast.bSlam) HitSweep(LastPhase,Phase);
+
+        LastPhase=Phase;
+    }
+    const float Growth=FMath::SmoothStep(0.f,.68f*Windup,Age)*(1.f-FMath::SmoothStep(0.f,.22f,Age-ImpactAge-(Cast.bSlam ? .12f : 0.f)));
     if (GetNetMode()!=NM_DedicatedServer)
     {
-        DrawTrail(Age - Windup);
+        if (!Cast.bSlam) DrawTrail(Age - Windup);
         if (Growth>KINDA_SMALL_NUMBER) DrawBlade(Phase,Growth);
-        else if (Blade) Blade->SetVisibility(false);
-        if (SwingSound && Blade && Age >= Windup && Age < Windup + Sweep && LastAudibleStrike != Cast.Start)
+        UMeshComponent* Visual = Cast.bSlam ? static_cast<UMeshComponent*>(SlamBlade.Get()) : static_cast<UMeshComponent*>(Blade.Get());
+        if (Visual && Growth<=KINDA_SMALL_NUMBER) Visual->SetVisibility(false);
+        if (SwingSound && Visual && Age >= ReleaseAge && Age < ImpactAge && LastAudibleStrike != Cast.Start)
         {
             LastAudibleStrike = Cast.Start;
-            UGameplayStatics::SpawnSoundAttached(SwingSound, Blade, NAME_None, CuttingBladePoint(.55f, 1.f),
-                EAttachLocation::KeepRelativeOffset, true, 1.f, 1.f, Age - Windup, SwingAttenuation);
+            UGameplayStatics::SpawnSoundAttached(SwingSound, Visual, NAME_None, CuttingBladePoint(.55f, 1.f),
+                EAttachLocation::KeepRelativeOffset, true, 1.f, 1.f, Age - ReleaseAge, SwingAttenuation);
         }
     }
     if (!Authority || Age < Windup + Sweep) return;
@@ -511,7 +828,7 @@ void UWHLichScythe::TickComponent(float Dt,ELevelTick Tick,FActorComponentTickFu
         }
         CancelSkill_Implementation();
     }
-    else if (Age >= Windup + Sweep + Recovery) CancelSkill_Implementation();
+    else if (Age >= ImpactAge + (Cast.bSlam ? FMath::Max(Recovery,2.7f*FMath::Max(.15f,SlamBandInterval)) : Recovery)) CancelSkill_Implementation();
 }
 
 void UWHLichScythe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

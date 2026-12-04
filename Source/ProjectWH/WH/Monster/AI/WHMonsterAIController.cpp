@@ -698,8 +698,11 @@ bool AWHMonsterAIController::CanKeepCloseTarget(
     if (const auto* Arc=Monster->FindComponentByClass<UWHArcherArcComponent>(); Arc && Arc->CanKeepOccludedTarget(TargetActor)) return true;
 
 	// 조종 중인 몬스터의 설정 사용
-	const float KeepDistance =
-		Monster->GetCloseTargetKeepDistance();
+	// Once a goblin has acquired a player, it can follow visible turns out
+	// to its configured loss radius. First acquisition still uses sight FOV.
+	const float KeepDistance = IsSharedSightMember(Monster)
+		? FMath::Max(Monster->GetCloseTargetKeepDistance(), Monster->GetMonsterLoseSightRadius())
+		: Monster->GetCloseTargetKeepDistance();
 
 	if (KeepDistance <= 0.f)
 	{

@@ -19,6 +19,8 @@
 #include "Net/UnrealNetwork.h"
 #include "WH/Characters/WHCharacter.h"
 
+const FName UWHLockOnComponent::TargetAnchorTag(TEXT("WHLockOnAnchor"));
+
 UWHLockOnComponent::UWHLockOnComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
@@ -256,6 +258,11 @@ void UWHLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		return;
 	}
 
+	if (MarkerComponent && MarkerComponent->GetAttachParent() == Target->GetRootComponent())
+	{
+		if (auto* Anchor = Target->FindComponentByTag<USceneComponent>(TargetAnchorTag))
+			MarkerComponent->AttachToComponent(Anchor, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	}
 	LastTargetLocation = TargetPoint;
 	TrackCamera(DeltaTime);
 }
@@ -298,6 +305,10 @@ void UWHLockOnComponent::TrackCamera(float DeltaTime)
 
 FVector UWHLockOnComponent::GetTargetPoint(const AActor* Target)
 {
+	if (const auto* Anchor = Target->FindComponentByTag<USceneComponent>(TargetAnchorTag))
+	{
+		return Anchor->GetComponentLocation();
+	}
 	if (const auto* Vessel = Cast<AWHLichLifeVessel>(Target); Vessel && Vessel->Crystal)
 	{
 		return Vessel->Crystal->Bounds.Origin;
@@ -444,7 +455,11 @@ void UWHLockOnComponent::ShowMarker(AActor* Target)
 
 	MarkerComponent->AttachToComponent(Target->GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	MarkerComponent->SetRelativeLocation(FVector(0.f, 0.f, MarkerHeightOffset));
-	if (Target->IsA<AWHLichLifeVessel>())
+	if (auto* Anchor = Target->FindComponentByTag<USceneComponent>(TargetAnchorTag))
+	{
+		MarkerComponent->AttachToComponent(Anchor, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	}
+	else if (Target->IsA<AWHLichLifeVessel>())
 	{
 		MarkerComponent->SetWorldLocation(GetTargetPoint(Target));
 	}

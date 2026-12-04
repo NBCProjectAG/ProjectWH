@@ -79,6 +79,7 @@ public:
     bool IsHeavyStaggerActive() const { return bHeavyStaggerActive; }
     bool CanBeginPhaseBlink() const { return !bHeavyStaggerActive && !Casting; }
     bool CanChooseSpell() const;
+    bool CanUsePreTransformMagic() const;
     bool CanUseRain() const;
     bool TryCastRain(APawn* Target, float Now);
     UFUNCTION(BlueprintCallable, Category="Lich") bool CastAt(APawn* Target);

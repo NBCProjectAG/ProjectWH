@@ -227,6 +227,28 @@ void UWHBTTask_ApproachTarget::TickTask(
             {
                 BlockedTime = 0.f;
                 LastProgressLocation = CurrentLocation;
+                // A full path ignores other pawns. Reissuing it sends the goblin
+                // into the same ally. Move clear of the queue before chasing again.
+                if (AWHMonsterAIController::IsSharedSightMember(Monster))
+                {
+                    const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward);
+                    const FVector Feet = Monster->GetNavAgentLocation();
+                    auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Monster->GetWorld());
+                    const float PreferredSide = Monster->GetUniqueID() % 2 ? 1.f : -1.f;
+                    for (float Sign : {PreferredSide, -PreferredSide})
+                    {
+                        FNavLocation Goal;
+                        const FVector Desired = Feet + Side * (Sign * (2.f * Radius + 65.f));
+                        if (!Nav || !Nav->ProjectPointToNavigation(Desired, Goal, FVector(Radius, Radius, 80.f),
+                                &Monster->GetNavAgentPropertiesRef())
+                            || FVector::DistSquared2D(Goal.Location, Feet) < FMath::Square(Radius)
+                            || AI->MoveToLocation(Goal.Location, 10.f, false, true, false, false, nullptr, false)
+                                != EPathFollowingRequestResult::RequestSuccessful)
+                            continue;
+                        NextRepathTime = Monster->GetWorld()->GetTimeSeconds() + 1.;
+                        return;
+                    }
+                }
                 RequestApproach(OwnerComp);
                 UE_LOG(LogTemp, Log, TEXT("[MonsterAI] %s crowd blocked; keep chasing %s"),
                     *GetNameSafe(Monster), *GetNameSafe(Target));
@@ -296,7 +318,10 @@ void UWHBTTask_ApproachTarget::RequestApproach(
     // NavMesh 밖의 목표 위치도 경로 탐색에 사용
     MoveRequest.SetProjectGoalLocation(false);
 
-    MoveRequest.SetAcceptanceRadius(ApproachAcceptanceRadius);
+    const auto* Monster = Cast<AWHMonsterCharacterBase>(AI->GetPawn());
+    const bool bGoblinMelee = Monster && Monster->GetMeleeAbilityClass()
+        && AWHMonsterAIController::IsSharedSightMember(Monster);
+    MoveRequest.SetAcceptanceRadius(bGoblinMelee ? 0.f : ApproachAcceptanceRadius);
     MoveRequest.SetReachTestIncludesAgentRadius(true);
     MoveRequest.SetReachTestIncludesGoalRadius(true);
     MoveRequest.SetCanStrafe(false);

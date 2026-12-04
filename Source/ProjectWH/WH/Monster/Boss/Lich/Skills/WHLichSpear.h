@@ -21,6 +21,16 @@ struct FWHLichSpearState
     UPROPERTY() float Duration=.35f;
 };
 
+USTRUCT()
+struct FWHWingLaserCue
+{
+    GENERATED_BODY()
+    UPROPERTY() double FireAt=-1.;
+    UPROPERTY() FVector_NetQuantize10 Ground=FVector::ZeroVector;
+    UPROPERTY() TArray<FVector_NetQuantize10> Impacts;
+    UPROPERTY() TArray<float> FireOffsets;
+};
+
 UCLASS(ClassGroup=(Monster),meta=(BlueprintSpawnableComponent))
 class PROJECTWH_API UWHLichSpearRack : public UWHLichPlannedSkill
 {
@@ -28,6 +38,16 @@ class PROJECTWH_API UWHLichSpearRack : public UWHLichPlannedSkill
 public:
     UWHLichSpearRack();
     void CancelForPhaseChange();
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+    UPROPERTY(EditDefaultsOnly,Category="리치|3페이즈 검은 창",meta=(DisplayName="마법진 전개 시간",ClampMin=".1",Units="s"))
+    float WingOpenTime=.85f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|3페이즈 검은 창",meta=(DisplayName="등 뒤 거리",ClampMin="0",Units="cm"))
+    float WingDepth=115.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|3페이즈 검은 창",meta=(DisplayName="폭격 묶음 횟수",ClampMin="1",ClampMax="30")) int32 LaserCount=5;
+    UPROPERTY(EditDefaultsOnly,Category="리치|3페이즈 검은 창",meta=(DisplayName="발사 간격",ClampMin=".4",Units="s")) float LaserInterval=1.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|3페이즈 검은 창",meta=(DisplayName="폭격 산포 반경",ClampMin="1",Units="cm")) float LaserRadius=100.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|3페이즈 검은 창",meta=(DisplayName="개별 레이저 적중 반경",ClampMin="1",Units="cm")) float LaserHitRadius=9.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|3페이즈 검은 창",meta=(DisplayName="폭격 1회 피해",ClampMin="0")) float LaserDamage=15.f;
     UPROPERTY(EditAnywhere,Category="리치|검은 창",meta=(DisplayName="발사 예고 시간",ToolTip="조준을 시작한 순간부터 창을 던질 때까지의 시간입니다.",Units="s",ClampMin=".05")) float WarningTime=.35f;
     UPROPERTY(EditAnywhere,Category="리치|검은 창",meta=(DisplayName="최소 발사 간격",ToolTip="두 창의 발사 사이에 확보할 최소 시간입니다.",Units="s",ClampMin=".1")) float ShotInterval=1.f;
     UPROPERTY(EditAnywhere,Category="리치|검은 창",meta=(DisplayName="적중 피해",ToolTip="창 한 자루가 플레이어에게 적중했을 때 적용하는 기본 피해입니다.",ClampMin="0")) float Damage=15.f;
@@ -119,6 +139,35 @@ private:
     double SummonEnds=0., NextShot=0., NextSummon=0., NextScan=0.;
     bool bStockCreated=false;
     UPROPERTY(Transient) TObjectPtr<UWHLichCombatAI> Combat;
+    UPROPERTY(ReplicatedUsing=OnRep_WingStart) double WingStart=-1.;
+    UPROPERTY(Replicated) FTransform WingFrame;
+    bool bWingsFullyOpen=false;
+    UFUNCTION() void OnRep_WingStart();
+    UPROPERTY() TObjectPtr<UStaticMesh> SealPlane;
+    UPROPERTY() TObjectPtr<UMaterialInterface> SealMaterial;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> WingSeals;
+    UPROPERTY(Replicated) FWHWingLaserCue LaserCue;
+    UPROPERTY() TObjectPtr<UMaterialInterface> LaserWarningMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInterface> LaserMaterial;
+    UPROPERTY() TObjectPtr<UStaticMesh> LaserCylinder;
+    UPROPERTY(Transient) TArray<TObjectPtr<class UDecalComponent>> LaserWarnings;
+    UPROPERTY() TObjectPtr<UStaticMesh> ImpactSphere;
+    UPROPERTY() TObjectPtr<UMaterialInterface> ImpactMaterial;
+    UPROPERTY(Transient) TArray<TObjectPtr<class UInstancedStaticMeshComponent>> WingImpacts;
+    double ImpactStarts[6]={};
+    void DrawWingContact(int32 Slot,double Now,double FireTime,const FVector& Ground);
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> LaserVisuals;
+    TWeakObjectPtr<APawn> LaserTarget;
+    int32 ShotsFired=0;
+    bool bShotArmed=false;
+    uint8 FiredSealMask=0;
+    TSet<TWeakObjectPtr<ACharacter>> HitThisBarrage;
+    void ApplyWingLaserImpact(const FVector& Impact);
+    void AdvanceVolley(double Now);
+    void DrawWingLaser(double Now);
+    void EndVolley();
+    void DrawWingSeals();
+    void ClearWingSeals();
     APawn* ChooseTarget() const;
     void ClearStock();
 };

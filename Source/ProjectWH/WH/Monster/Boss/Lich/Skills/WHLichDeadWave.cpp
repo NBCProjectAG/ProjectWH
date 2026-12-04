@@ -1,6 +1,9 @@
 #include "WHLichDeadWave.h"
 #include "ProceduralMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "WHLichOrb.h"
+#include "Components/DecalComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "WH/PCG/RoomTraps/WHTrapDamageEffect.h"
@@ -49,6 +52,8 @@ UWHLichDeadWave::UWHLichDeadWave()
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Orb(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Card(TEXT("/Engine/BasicShapes/Plane.Plane"));
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Sea(TEXT("/Game/WH/Monster/VFX/Lich/DeadWave/M_LichUndertow"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Marsh(TEXT("/Game/WH/Monster/VFX/Lich/DeadWave/M_ReaperWaveMarsh"));
+    MarshMaterial=Marsh.Object;
     TideMaterial=Sea.Object;
     Sphere=Orb.Object;
     Plane=Card.Object;
@@ -89,13 +94,16 @@ bool UWHLichDeadWave::StartSkill_Implementation(APawn* Target)
 {
     auto* Boss=Cast<ACharacter>(GetOwner());
     if (!Boss || !Boss->HasAuthority() || !CanPlanFor(Target) || !Spells->CanChooseSpell()) return false;
+    auto* Combat=Boss->FindComponentByClass<UWHLichCombatAI>();
+    const bool bMarsh=Combat && Combat->IsTransformedReaper();
+    if (bMarsh && !Combat->TryBeginMarshWave(*this)) return false;
     const FVector Origin=Boss->GetActorLocation();
     CastState.Ground=Origin-FVector::UpVector*Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     CastState.Yaw=(Target->GetActorLocation()-Origin).Rotation().Yaw;
     CastState.Start=Clock();
-    const auto* Combat=Boss->FindComponentByClass<UWHLichCombatAI>();
-    CastState.bTide=Combat && Combat->UsesEmpoweredOrb();
-    if (CastState.bTide)
+    CastState.bMarsh=bMarsh;
+    CastState.bTide=!CastState.bMarsh && Combat && Combat->UsesEmpoweredOrb();
+    if (CastState.bTide || CastState.bMarsh)
     {
         FHitResult Floor;
         if (FindBarrier(GetWorld(),Origin,Origin-FVector::UpVector*2400,
@@ -103,11 +111,28 @@ bool UWHLichDeadWave::StartSkill_Implementation(APawn* Target)
             CastState.Ground=Floor.ImpactPoint;
     }
     CastState.StopDistances.Init(-1.f,WaveLanes*(CastState.bTide?3:1));
+    if (bMarsh)
+    {
+        if (auto* Settings=Boss->FindComponentByClass<UWHBansheeCursedRainComponent>())
+        {
+            const FTransform Spawn(FVector(CastState.Ground));
+            auto* Field=GetWorld()->SpawnActorDeferred<AWHLichWaveMarshHands>(
+                AWHLichWaveMarshHands::StaticClass(),Spawn,Boss,Boss,ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+            if (Field)
+            {
+                Field->Initialize(Settings);
+                // Each lane ends at its own obstruction. The wave owns the field until the last lane dries.
+                Field->Duration=TNumericLimits<float>::Max();
+                UGameplayStatics::FinishSpawningActor(Field,Spawn);
+                MarshHands=Field;
+            }
+        }
+    }
     ReadyAt=CastState.Start+Cooldown;
     for (auto& HitList:Passed) HitList.Reset();
     for (float& Prev:LastRadius) Prev=0;
-    bPlayingPose=true;
-    Spells->PlayCast(StrikeAnimation,StrikeAnimation->GetPlayLength()*(2.f/3.f)/Warning);
+    bPlayingPose=!CastState.bMarsh;
+    if (bPlayingPose) Spells->PlayCast(StrikeAnimation,StrikeAnimation->GetPlayLength()*(2.f/3.f)/Warning);
     OnRep_Cast();
     Boss->ForceNetUpdate();
     return true;
@@ -123,6 +148,8 @@ void UWHLichDeadWave::CancelSkill_Implementation()
 {
     if (!GetOwner()->HasAuthority() || CastState.Start<0) return;
     FinishPose();
+    if (MarshHands.IsValid()) MarshHands->Destroy();
+    MarshHands.Reset();
     CastState.Start=-1;
     for (auto& HitList:Passed) HitList.Reset();
     OnRep_Cast();
@@ -132,6 +159,7 @@ void UWHLichDeadWave::OnRep_Cast()
 {
     const bool Running=CastState.Start>=0;
     SetComponentTickEnabled(Running);
+    if (!Running || !CastState.bMarsh) ClearMarsh();
     if (TideSurface) TideSurface->SetVisibility(Running && CastState.bTide);
     if (!Running || CastState.bTide)
         for (auto* Part : {Banks.Get(),Faces.Get(),Hands.Get()})
@@ -141,7 +169,9 @@ void UWHLichDeadWave::EndPlay(const EEndPlayReason::Type Reason)
 {
     for (auto* Part : {Banks.Get(),Faces.Get(),Hands.Get()})
         if (Part) Part->DestroyComponent();
+    ClearMarsh();
     if (TideSurface) TideSurface->DestroyComponent();
+    if (MarshHands.IsValid()) MarshHands->Destroy();
     Super::EndPlay(Reason);
 }
 void UWHLichDeadWave::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -151,7 +181,7 @@ void UWHLichDeadWave::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 }
 bool UWHLichDeadWave::IsSkillRunning_Implementation() const
 {
-    return CastState.Start>=0 && Clock()-CastState.Start<Warning*1.5f;
+    return CastState.Start>=0 && Clock()-CastState.Start<Warning+(CastState.bMarsh ? MarshRecovery : Warning*.5f);
 }
 bool UWHLichDeadWave::AdvanceLanes(int32 Stage,float Radius)
 {
@@ -259,7 +289,15 @@ void UWHLichDeadWave::TickComponent(float Dt,ELevelTick Tick,FActorComponentTick
             else UpdateVisuals(Age,Radius);
         }
     }
-    if (Server && AllDone && !bPlayingPose) CancelSkill_Implementation();
+    if (CastState.bMarsh)
+    {
+        const float TravelAge=Age-Warning;
+        if (TravelAge>0.f && GetNetMode()!=NM_DedicatedServer) DrawMarsh(TravelAge);
+        if (AllDone)
+            for (const float Stop : CastState.StopDistances)
+                if (TravelAge<Stop/Speed+MarshLifetime+MarshFade) { AllDone=false; break; }
+    }
+    if (Server && AllDone && !bPlayingPose && !IsSkillRunning()) CancelSkill_Implementation();
 }
 void UWHLichDeadWave::UpdateVisuals(float Age,float Radius)
 {
@@ -326,4 +364,87 @@ void UWHLichDeadWave::UpdateVisuals(float Age,float Radius)
         Hands->UpdateInstanceTransform(I,FTransform(FRotator(-18.f+45.f*Curl,Yaw+20.f,Roll),
             Crest-Out*12.f-FVector::UpVector*12.f,FVector(.73f+.12f*Curl)*Lift*Envelope),true,I==Count-1,true);
     }
+}
+void UWHLichDeadWave::ClearMarsh()
+{
+    for (UDecalComponent* Lane : MarshLanes)
+        if (Lane) Lane->DestroyComponent();
+    MarshLanes.Reset();
+}
+
+void UWHLichDeadWave::DrawMarsh(float TravelAge)
+{
+    if (!MarshMaterial || CastState.StopDistances.Num()!=WaveLanes) return;
+    if (MarshLanes.IsEmpty()) MarshLanes.SetNum(WaveLanes);
+    const FVector Origin=CastState.Ground;
+    const float Step=Spread/(WaveLanes-1);
+    const float Tail=FMath::Max(0.f,(TravelAge-MarshLifetime-MarshFade)*Speed);
+    for (int32 I=0; I<WaveLanes; ++I)
+    {
+        const float Stop=CastState.StopDistances[I];
+        const float Front=Stop<0.f ? TravelAge*Speed : FMath::Min(Stop,TravelAge*Speed);
+        auto& Lane=MarshLanes[I];
+        if (Front<=Tail)
+        {
+            if (Lane) { Lane->DestroyComponent(); Lane=nullptr; }
+            continue;
+        }
+        // End lanes span half a sector so the wet edge matches the actual fan.
+        const float Left=FMath::Max(0.f,I-.5f);
+        const float Right=FMath::Min(float(WaveLanes-1),I+.5f);
+        const float Angle=CastState.Yaw-Spread*.5f+(Left+Right)*.5f*Step;
+        const float Half=FMath::DegreesToRadians((Right-Left)*.5f*Step);
+        const FVector Axis=FRotator(0,Angle,0).Vector();
+        if (!Lane)
+        {
+            Lane=NewObject<UDecalComponent>(GetOwner());
+            Lane->SetDecalMaterial(MarshMaterial);
+            Lane->FadeScreenSize=0.f;
+            Lane->DecalSize=FVector::OneVector;
+            Lane->RegisterComponent();
+            auto* MID=Lane->CreateDynamicMaterialInstance();
+            MID->SetVectorParameterValue(TEXT("Origin"),FLinearColor(Origin.X,Origin.Y,0));
+            MID->SetVectorParameterValue(TEXT("Axis"),FLinearColor(Axis.X,Axis.Y,0));
+            MID->SetScalarParameterValue(TEXT("HalfAngle"),Half);
+            MID->SetScalarParameterValue(TEXT("Speed"),Speed);
+            MID->SetScalarParameterValue(TEXT("Life"),MarshLifetime);
+            MID->SetScalarParameterValue(TEXT("Fade"),MarshFade);
+        }
+        const float Near=Tail*FMath::Cos(Half);
+        const FQuat Rotation=FRotationMatrix::MakeFromXY(-FVector::UpVector,FVector::CrossProduct(FVector::UpVector,Axis)).ToQuat();
+        Lane->SetWorldTransform(FTransform(Rotation,Origin+Axis*((Front+Near)*.5f),
+            FVector(32.f,Front*FMath::Sin(Half)+1.f,(Front-Near)*.5f+1.f)));
+        auto* MID=CastChecked<UMaterialInstanceDynamic>(Lane->GetDecalMaterial());
+        MID->SetScalarParameterValue(TEXT("Age"),TravelAge);
+        MID->SetScalarParameterValue(TEXT("Stop"),Front);
+    }
+}
+
+bool UWHLichDeadWave::IsOnMarsh(const FVector& Foot) const
+{
+    if (!CastState.bMarsh || CastState.Start<0 || CastState.StopDistances.Num()!=WaveLanes) return false;
+    const FVector Delta=Foot-CastState.Ground;
+    const float Yaw=FMath::FindDeltaAngleDegrees(CastState.Yaw,Delta.Rotation().Yaw);
+    if (FMath::Abs(Yaw)>Spread*.5f) return false;
+    const int32 Lane=FMath::Clamp(FMath::RoundToInt((Yaw/Spread+.5f)*(WaveLanes-1)),0,WaveLanes-1);
+    const float Distance=Delta.Size2D();
+    const float Stop=CastState.StopDistances[Lane];
+    const double WetAge=Clock()-CastState.Start-Warning-Distance/FMath::Max(1.f,Speed);
+    return (Stop<0.f || Distance<=Stop) && WetAge>=0. && WetAge<MarshLifetime+MarshFade;
+}
+
+FVector AWHLichWaveMarshHands::ConstrainHandAnchor(const FVector& Anchor, const FVector& Feet) const
+{
+    const auto* Wave=GetOwner() ? GetOwner()->FindComponentByClass<UWHLichDeadWave>() : nullptr;
+    return Wave && Wave->IsOnMarsh(Anchor) ? Anchor : Feet;
+}
+
+bool AWHLichWaveMarshHands::IsTargetInRange(ACharacter* Target) const
+{
+    if (!IsValid(Target) || !Target->IsPlayerControlled() || !GetOwner()) return false;
+    const auto* Wave=GetOwner()->FindComponentByClass<UWHLichDeadWave>();
+    const FVector Foot=Target->GetActorLocation()-FVector::UpVector*Target->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    if (!Wave || FMath::Abs(Foot.Z-GetActorLocation().Z)>GroundHeightTolerance() || !Wave->IsOnMarsh(Foot)) return false;
+    const auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
+    return ASC && !ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")));
 }

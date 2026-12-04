@@ -179,6 +179,12 @@ void AWHBansheeCursedRain::Tick(float DeltaSeconds)
     if (SplashMesh) RenderFootSplashes();
     if (HasAuthority() && Now>=NextCheck) { NextCheck=Now+CheckInterval; UpdateTargets(); }
 }
+FVector AWHBansheeCursedRain::ConstrainHandAnchor(const FVector& Anchor, const FVector& Feet) const
+{
+    const FVector Center=GetActorLocation();
+    const FVector Delta=(Anchor-Center)*FVector(1,1,0);
+    return Delta.Size()>Radius-10.f ? Center+Delta.GetSafeNormal()*(Radius-10.f) : Anchor;
+}
 bool AWHBansheeCursedRain::IsTargetInRange(ACharacter* T) const
 {
     if (!IsValid(T) || T==GetOwner()) return false;

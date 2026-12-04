@@ -32,6 +32,7 @@ public:
 
 	/** 락온 대상 (서버는 본인 클라가 보낸 값). 죽었으면 null */
 	AActor* GetLockTarget() const;
+	static const FName TargetAnchorTag;
 	static FVector GetTargetPoint(const AActor* Target);
 
 	bool IsLockedOn() const { return GetLockTarget() != nullptr; }

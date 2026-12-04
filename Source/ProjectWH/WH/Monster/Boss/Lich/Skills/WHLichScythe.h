@@ -3,6 +3,29 @@
 #include "WH/Monster/Boss/Lich/AI/WHLichCombatAI.h"
 #include "WHLichScythe.generated.h"
 
+// Short-lived local debris. One mesh section contains all hinged fragments in the band.
+UCLASS(Transient, NotBlueprintable)
+class AWHLichSlamChips : public AActor
+{
+    GENERATED_BODY()
+public:
+    AWHLichSlamChips();
+    void EruptBand(uint8 Band, float Radius, float Interval, float Yaw);
+    void Tick(float DeltaSeconds) override;
+private:
+    UPROPERTY() TObjectPtr<class UProceduralMeshComponent> Chips;
+    struct FChip
+    {
+        FVector Pivot, Axis;
+        int32 First, End;
+        float Delay, Angle, Duration;
+    };
+    TArray<FChip> Burst;
+    TArray<FVector> Rest, Points, Normals;
+    float Age = 0.f;
+    float Duration = .4f;
+};
+
 USTRUCT()
 struct FWHScytheCast
 {
@@ -11,6 +34,7 @@ struct FWHScytheCast
     UPROPERTY() FVector_NetQuantize10 Origin = FVector::ZeroVector;
     UPROPERTY() bool bReverse = false;
     UPROPERTY() uint8 Strike = 0;
+    UPROPERTY() bool bSlam = false;
     UPROPERTY() float Yaw = 0.f;
 };
 
@@ -36,6 +60,12 @@ public:
     TObjectPtr<class USoundBase> SwingSound;
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="강화 마지막 베기 추가 예고", ClampMin="0", Units="s"))
     float FinalHold = .32f;
+    UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="착지 피해 반경", ClampMin="1", Units="cm"))
+    float SlamOuterRadius = 1000.f;
+    UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="구역 폭발 간격",ClampMin=".15",Units="s"))
+    float SlamBandInterval = .4f;
+    UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="내려찍기 피해", ClampMin="0"))
+    float SlamDamage = 45.f;
     virtual bool CanPlanFor_Implementation(APawn* Target) const override;
     virtual bool StartSkill_Implementation(APawn* Target) override;
     virtual bool IsSkillRunning_Implementation() const override {return Cast.Start>=0.;}
@@ -51,6 +81,23 @@ private:
 
     TSet<TWeakObjectPtr<AActor>> Struck;
     TWeakObjectPtr<APawn> ComboTarget;
+    UPROPERTY() TObjectPtr<UMaterialInterface> SlamBandMaterial;
+    UPROPERTY(Transient) TObjectPtr<UDecalComponent> SlamBands;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SlamInk;
+    int32 NextSlamBand = 0;
+    void HitSlam(int32 Band);
+    UFUNCTION(NetMulticast, Unreliable)
+    void PlaySlamImpact(FVector_NetQuantize10 Point, uint8 Band, float Yaw);
+    UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="착탄 먼지"))
+    TObjectPtr<class UNiagaraSystem> SlamImpactDust;
+    UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="착탄 균열 데칼"))
+    TObjectPtr<UMaterialInterface> SlamFissureMaterial;
+    TWeakObjectPtr<UMaterialInstanceDynamic> FissureInk;
+    int32 VisibleFissureBand = INDEX_NONE;
+    void UpdateFissure(float SinceImpact, float Interval);
+    UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="착탄 타격음"))
+    TObjectPtr<class USoundBase> SlamImpactSound;
+    void ApplyScytheDamage(APawn* Victim, float Amount);
     uint8 StrikeCount = 1;
     float SpawnBearing = 0.f;
     void BeginStrike(APawn& Target);
@@ -66,6 +113,8 @@ private:
     UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Trail;
     UPROPERTY() TObjectPtr<UMaterialInterface> TrailMaterial;
     void DrawTrail(float Elapsed);
+    UPROPERTY() TObjectPtr<class UStaticMesh> HeldScytheMesh;
+    UPROPERTY(Transient) TObjectPtr<class UStaticMeshComponent> SlamBlade;
     void DrawBlade(float Phase,float Growth);
     void HitSweep(float From,float To);
 };

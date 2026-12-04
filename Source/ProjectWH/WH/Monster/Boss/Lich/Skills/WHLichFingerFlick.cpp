@@ -104,23 +104,32 @@ void UWHLichFingerFlick::TickComponent(float Dt,ELevelTick Tick,FActorComponentT
         bReleased=true;
         const FVector Tip=Spells->Body->GetSocketLocation(TEXT("middle_03_r"));
         ACharacter* Target=Victim.Get();
-        const FVector Aim=Target ? Target->GetActorLocation()+FVector::UpVector*32.f : Tip+WHLichFacing::Forward(*Boss)*Range;
-        bool bHit=false;
-        if (InReach(Target))
-        {
-            auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
-            if (ASC && !FWHCombatStatics::IsInvulnerable(ASC)
-                && !ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging")))
-                && !ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"))))
-            {
-                const float Gap=FVector::Dist2D(Target->GetActorLocation(),Boss->GetActorLocation());
-                bHit=Gap>UE_KINDA_SMALL_NUMBER && PushDistance>0.f;
-                UWHChampionPushComponent::PushToChargeRange(Target,Boss,Gap+PushDistance,PushDistance/FMath::Max(.05f,PushTime));
-            }
-        }
-        PlaySnap(Tip,Aim,bHit);
+        ReleasePush(Target,Tip,InReach(Target));
     }
     if (Age>=FlickLength) CancelSkill_Implementation();
+}
+void UWHLichFingerFlick::ReleasePush(ACharacter* Target,const FVector& Tip,bool bInReach)
+{
+    auto* Boss=CastChecked<AWHMonsterCharacterBase>(GetOwner());
+    if (!Boss->HasAuthority() || Boss->IsDead()) return;
+    FCollisionQueryParams Sight(SCENE_QUERY_STAT(LichSnapSight),false,Boss);
+    Sight.AddIgnoredActor(Target);
+    if (Target && GetWorld()->LineTraceTestByChannel(Boss->GetActorLocation(),Target->GetActorLocation(),ECC_Visibility,Sight)) bInReach=false;
+    const FVector Aim=Target ? Target->GetActorLocation()+FVector::UpVector*32.f : Tip+WHLichFacing::Forward(*Boss)*Range;
+    bool bHit=false;
+    if (Target && bInReach)
+    {
+        auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
+        if (ASC && !FWHCombatStatics::IsInvulnerable(ASC)
+            && !ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging")))
+            && !ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"))))
+        {
+            const float Gap=FVector::Dist2D(Target->GetActorLocation(),Boss->GetActorLocation());
+            bHit=Gap>UE_KINDA_SMALL_NUMBER && PushDistance>0.f;
+            UWHChampionPushComponent::PushToChargeRange(Target,Boss,Gap+PushDistance,PushDistance/FMath::Max(.05f,PushTime));
+        }
+    }
+    PlaySnap(Tip,Aim,bHit);
 }
 void UWHLichFingerFlick::CancelSkill_Implementation()
 {

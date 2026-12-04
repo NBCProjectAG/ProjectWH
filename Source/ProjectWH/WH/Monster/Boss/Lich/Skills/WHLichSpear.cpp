@@ -28,6 +28,8 @@
 
 namespace
 {
+    constexpr float WingWarningRadiusMultiplier=3.f;
+    constexpr float WingImpactLife=.24f;
     constexpr float RainFlightTime=.18f;
     constexpr float SpearRiseTime=.45f;
     constexpr float SubmergeTime=.34f;
@@ -46,6 +48,21 @@ namespace
 
 UWHLichSpearRack::UWHLichSpearRack()
 {
+    SetIsReplicatedByDefault(true);
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Ink(TEXT("/Game/WH/Monster/VFX/Lich/BlackSpear/M_ReaperSpearSeal"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Beam(TEXT("/Game/WH/Monster/VFX/Lich/RainFinale/M_RainFinaleBeam"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Warning(TEXT("/Game/WH/Monster/VFX/Champion/M_ChampionStompWarning"));
+    LaserCylinder=Cylinder.Object;
+    LaserMaterial=Beam.Object;
+    LaserWarningMaterial=Warning.Object;
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> PuffMesh(TEXT("/Engine/BasicShapes/Sphere"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> PuffMaterial(TEXT("/Game/WH/Monster/VFX/Lich/BlackSpear/M_SealLaserImpact"));
+    ImpactSphere=PuffMesh.Object;
+    ImpactMaterial=PuffMaterial.Object;
+    SealPlane=Plane.Object;
+    SealMaterial=Ink.Object;
     PrimaryComponentTick.bCanEverTick=true;
     Range=1100.f;
     Cost=.65f;
@@ -57,7 +74,7 @@ void UWHLichSpearRack::BeginPlay()
     Super::BeginPlay();
     Combat=GetOwner()->FindComponentByClass<UWHLichCombatAI>();
     Spells=GetOwner()->FindComponentByClass<UWHLichOrbCast>();
-    SetComponentTickEnabled(GetOwner()->HasAuthority());
+    OnRep_WingStart();
 }
 UAnimSequence* UWHLichSpearRack::GetSummonAnimation() const
 {
@@ -65,12 +82,31 @@ UAnimSequence* UWHLichSpearRack::GetSummonAnimation() const
 }
 bool UWHLichSpearRack::CanPlanFor_Implementation(APawn* Target) const
 {
-    return (!Combat || !Combat->IsChangingPhase()) && IsValid(Target) && Spells && GetSummonAnimation() && !PairOffsets.IsEmpty() && SpearMesh && SpearMaterial
+    if (Combat && Combat->IsTransformedReaper())
+        return !Combat->IsChangingPhase() && WingStart<0. && GetWorld()->GetTimeSeconds()>=NextSummon && IsValid(Target) && Spells && SealMaterial && SealPlane;
+    return (!Combat || (!Combat->IsChangingPhase() && !Combat->IsTransformedReaper())) && IsValid(Target) && Spells && GetSummonAnimation() && !PairOffsets.IsEmpty() && SpearMesh && SpearMaterial
         && Stock.IsEmpty() && SummonEnds==0. && GetWorld()->GetTimeSeconds()>=NextSummon;
 }
 bool UWHLichSpearRack::StartSkill_Implementation(APawn* Target)
 {
     if (!GetOwner()->HasAuthority() || !CanPlanFor(Target) || !Spells->CanChooseSpell()) return false;
+    if (Combat && Combat->IsTransformedReaper())
+    {
+        auto* Boss=CastChecked<ACharacter>(GetOwner());
+        const FVector Up=FVector::UpVector;
+        const auto* Mesh=Combat->GetReaperVisual();
+        const FVector Chest=Mesh ? Mesh->GetSocketLocation(TEXT("Bip001-Spine2"))
+            : Boss->GetActorLocation()+Up*(.65f*Combat->GetReaperHeight()-Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+        const FVector Facing=WHLichFacing::Forward(*Boss);
+        WingFrame=FTransform(FRotator(0,Facing.Rotation().Yaw,0),Chest-Facing*WingDepth);
+        LaserTarget=Target;
+        ShotsFired=0;
+        bShotArmed=false;
+        WingStart=GetWorld()->GetTimeSeconds();
+        OnRep_WingStart();
+        GetOwner()->ForceNetUpdate();
+        return true;
+    }
     SummonEnds=GetWorld()->GetTimeSeconds()+GetSummonAnimation()->GetPlayLength();
     bStockCreated=false;
     Spells->PlayCast(GetSummonAnimation(),1.f);
@@ -78,6 +114,7 @@ bool UWHLichSpearRack::StartSkill_Implementation(APawn* Target)
 }
 void UWHLichSpearRack::CancelSkill_Implementation()
 {
+    if (WingStart>=0. && GetOwner()->HasAuthority()) EndVolley();
     if (SummonEnds>0.)
     {
         const auto* Boss=Cast<AWHMonsterCharacterBase>(GetOwner());
@@ -88,6 +125,9 @@ void UWHLichSpearRack::CancelSkill_Implementation()
 void UWHLichSpearRack::CancelForPhaseChange()
 {
     CancelSkill_Implementation();
+    WingStart=-1.;
+    OnRep_WingStart();
+    GetOwner()->ForceNetUpdate();
     ClearStock();
     // Fired direct shots are no longer in Stock. Retire only this boss's projectiles.
     for (TActorIterator<AWHLichSpear> It(GetWorld()); It; ++It)
@@ -103,6 +143,7 @@ void UWHLichSpearRack::ClearStock()
 }
 void UWHLichSpearRack::EndPlay(const EEndPlayReason::Type Reason)
 {
+    ClearWingSeals();
     ClearStock();
     Super::EndPlay(Reason);
 }
@@ -129,9 +170,28 @@ void UWHLichSpearRack::TickComponent(float Dt,ELevelTick Tick,FActorComponentTic
 {
     Super::TickComponent(Dt,Tick,Fn);
     auto* Boss=Cast<AWHMonsterCharacterBase>(GetOwner());
-    if (!Boss || !Spells || Boss->IsDead()) {ClearStock();SummonEnds=0.;SetComponentTickEnabled(false);return;}
+    if (!Boss || Boss->IsDead())
+    {
+        ClearWingSeals();
+        if (GetOwner()->HasAuthority()) { ClearStock(); SummonEnds=0.; WingStart=-1.; GetOwner()->ForceNetUpdate(); }
+        SetComponentTickEnabled(false);
+        return;
+    }
+    if (WingStart>=0.)
+    {
+        auto* GS=GetWorld()->GetGameState();
+        const double Time=GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+        if (GetOwner()->HasAuthority()) AdvanceVolley(Time);
+        if (WingStart>=0. && GetNetMode()!=NM_DedicatedServer)
+        {
+            DrawWingSeals();
+            DrawWingLaser(Time);
+        }
+        return;
+    }
+    if (!GetOwner()->HasAuthority() || !Spells) return;
     const double Now=GetWorld()->GetTimeSeconds();
-    if (Combat && Combat->IsChangingPhase()) return;
+    if (Combat && (Combat->IsChangingPhase() || Combat->IsTransformedReaper())) return;
     if (IsValid(Spells->Finale) || Spells->bHeavyStaggerActive)
     {
         CancelSkill_Implementation();
@@ -758,5 +818,282 @@ void AWHLichSpear::AddManaMotes(const FVector& Tip,const FVector& Forward,float 
         const float Diameter=Size*FMath::SmoothStep(0.f,.12f,Age)*(1.f-FMath::SmoothStep(.45f,1.f,Age));
         const FVector Pos=Tip-Forward*(Along*Length)+Drift*Age;
         MoteTransforms.Emplace(FQuat::Identity,Pos-FVector(State.Origin),FVector(.8f,1.f,1.45f)*(Diameter/100.f));
+    }
+}
+void UWHLichSpearRack::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(UWHLichSpearRack,WingFrame);
+    DOREPLIFETIME(UWHLichSpearRack,WingStart);
+    DOREPLIFETIME(UWHLichSpearRack,LaserCue);
+}
+
+void UWHLichSpearRack::OnRep_WingStart()
+{
+    bWingsFullyOpen=false;
+    if (WingStart<0.) ClearWingSeals();
+    SetComponentTickEnabled(GetOwner()->HasAuthority() || WingStart>=0.);
+}
+
+void UWHLichSpearRack::ClearWingSeals()
+{
+    for (UStaticMeshComponent* Seal : WingSeals)
+        if (Seal) Seal->DestroyComponent();
+    WingSeals.Reset();
+    for (UStaticMeshComponent* Beam : LaserVisuals)
+        Beam->DestroyComponent();
+    LaserVisuals.Reset();
+    for (UDecalComponent* Mark : LaserWarnings) Mark->DestroyComponent();
+    LaserWarnings.Reset();
+    for (UInstancedStaticMeshComponent* Puff : WingImpacts) Puff->DestroyComponent();
+    WingImpacts.Reset();
+    for (double& Start : ImpactStarts) Start=-1.;
+}
+
+void UWHLichSpearRack::DrawWingSeals()
+{
+    if (bWingsFullyOpen || !SealPlane || !SealMaterial) return;
+    if (WingSeals.IsEmpty())
+    {
+        for (int32 Index=0; Index<6; ++Index)
+        {
+            auto* Seal=NewObject<UStaticMeshComponent>(GetOwner());
+            Seal->SetAbsolute(true,true,true);
+            Seal->SetStaticMesh(SealPlane);
+            Seal->SetMaterial(0,SealMaterial);
+            Seal->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Seal->SetGenerateOverlapEvents(false);
+            Seal->SetCanEverAffectNavigation(false);
+            Seal->SetCastShadow(false);
+            Seal->ComponentTags.Add(TEXT("ReaperSpearSeal"));
+            Seal->RegisterComponent();
+            WingSeals.Add(Seal);
+        }
+    }
+    const auto* GS=GetWorld()->GetGameState();
+    const float Age=(GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds())-WingStart;
+    const FVector Up=FVector::UpVector;
+    const FVector Right=WingFrame.GetUnitAxis(EAxis::Y);
+    const FVector Forward=WingFrame.GetUnitAxis(EAxis::X);
+    bWingsFullyOpen=Age>=FMath::Max(.1f,WingOpenTime);
+    // Upper, outer and lower lobes. Distances and diameters are in world centimeters.
+    static constexpr float Spread[]={135.f,200.f,112.f};
+    static constexpr float Lift[]={140.f,28.f,-67.f};
+    static constexpr float Diameter[]={139.f,103.f,83.f};
+    for (int32 Index=0; Index<WingSeals.Num(); ++Index)
+    {
+        const int32 Pair=Index/2;
+        const float Side=(Index%2) ? 1.f : -1.f;
+        const float Alpha=FMath::SmoothStep(0.f,.78f,Age/FMath::Max(.1f,WingOpenTime)-Pair*.11f);
+        const FVector Out=Right*Side;
+        const FVector Center=WingFrame.GetLocation()+Out*FMath::Lerp(22.f,Spread[Pair],Alpha)+Up*FMath::Lerp(8.f,Lift[Pair],Alpha);
+        const FVector Normal=(Forward+Out*FMath::Lerp(.95f,.25f,Alpha)).GetSafeNormal();
+        const float Size=FMath::Max(.001f,Alpha)*Diameter[Pair]/100.f;
+        WingSeals[Index]->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZX(Normal,Up).ToQuat(),Center,FVector(Size)));
+    }
+}
+
+void UWHLichSpearRack::EndVolley()
+{
+    WingStart=-1.;
+    LaserCue=FWHWingLaserCue();
+    bShotArmed=false;
+    LaserTarget.Reset();
+    NextSummon=GetWorld()->GetTimeSeconds()+SummonCooldown;
+    OnRep_WingStart();
+    GetOwner()->ForceNetUpdate();
+}
+
+void UWHLichSpearRack::AdvanceVolley(double Now)
+{
+    const float Interval=FMath::Max(.4f,LaserInterval);
+    if (ShotsFired>=LaserCount)
+    {
+        if (Now>=WingStart+ShotsFired*Interval+WingImpactLife) EndVolley();
+        return;
+    }
+    const double RoundStart=WingStart+ShotsFired*Interval;
+    if (!bShotArmed && Now>=RoundStart)
+    {
+        APawn* Target=LaserTarget.Get();
+        auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
+        if (!ASC || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"))))
+        {
+            EndVolley();
+            return;
+        }
+        const FVector Pos=Target->GetActorLocation();
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(WingLaserGround),false,GetOwner());
+        for (auto It=GetWorld()->GetPlayerControllerIterator(); It; ++It)
+            if (It->IsValid()) Query.AddIgnoredActor(It->Get()->GetPawn());
+        FHitResult Hit;
+        if (!GetWorld()->LineTraceSingleByChannel(Hit,Pos,Pos-FVector(0,0,2200),ECC_Visibility,Query))
+        {
+            EndVolley();
+            return;
+        }
+        LaserCue.Ground=Hit.ImpactPoint;
+        LaserCue.FireAt=RoundStart;
+        // Shuffle six jittered time slots. Every seal fires once and has a distinct onset.
+        LaserCue.FireOffsets.SetNum(6);
+        const float Lead=ShotsFired==0 ? .46f : .23f;
+        const float SlotWidth=(.90f-Lead)/6.f;
+        for (int32 Slot=0; Slot<6; ++Slot)
+            LaserCue.FireOffsets[Slot]=Interval*(Lead+(Slot+FMath::FRandRange(.08f,.92f))*SlotWidth);
+        for (int32 Slot=5; Slot>0; --Slot)
+            LaserCue.FireOffsets.Swap(Slot,FMath::RandRange(0,Slot));
+        FiredSealMask=0;
+        HitThisBarrage.Reset();
+        LaserCue.Impacts.Reset(6);
+        for (int32 Seal=0; Seal<6; ++Seal)
+        {
+            FVector Impact=LaserCue.Ground;
+            for (int32 Attempt=0; Attempt<8; ++Attempt)
+            {
+                const FVector2D Offset=FMath::RandPointInCircle(LaserRadius);
+                const FVector Probe=FVector(LaserCue.Ground)+FVector(Offset.X,Offset.Y,90.f);
+                FHitResult Floor;
+                if (GetWorld()->LineTraceSingleByChannel(Floor,Probe,Probe-FVector(0,0,180),ECC_Visibility,Query)
+                    && Floor.ImpactNormal.Z>.5f)
+                {
+                    Impact=Floor.ImpactPoint;
+                    break;
+                }
+            }
+            LaserCue.Impacts.Add(Impact);
+        }
+        bShotArmed=true;
+        GetOwner()->ForceNetUpdate();
+    }
+    if (!bShotArmed) return;
+    for (int32 Seal=0; Seal<LaserCue.FireOffsets.Num(); ++Seal)
+    {
+        const uint8 Bit=1u<<Seal;
+        if ((FiredSealMask & Bit) || Now<LaserCue.FireAt+LaserCue.FireOffsets[Seal]) continue;
+        FiredSealMask|=Bit;
+        ApplyWingLaserImpact(LaserCue.Impacts[Seal]);
+    }
+    if (FiredSealMask==0x3f)
+    {
+        bShotArmed=false;
+        ++ShotsFired;
+    }
+}
+
+void UWHLichSpearRack::ApplyWingLaserImpact(const FVector& Impact)
+{
+    for (auto It=GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        ACharacter* Victim=It->IsValid() ? It->Get()->GetCharacter() : nullptr;
+        if (!Victim) continue;
+        const FVector Feet=Victim->GetActorLocation()-FVector::UpVector*Victim->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        if (FVector::DistSquared2D(Feet,LaserCue.Ground)>FMath::Square(LaserRadius)) continue;
+        if (HitThisBarrage.Contains(Victim) || FVector::DistSquared2D(Feet,Impact)>FMath::Square(LaserHitRadius)
+            || FMath::Abs(Feet.Z-Impact.Z)>100.f) continue;
+        auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Victim);
+        if (!ASC || LaserDamage<=0.f || FWHCombatStatics::IsInvulnerable(ASC)
+            || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging")))
+            || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) continue;
+        auto Context=ASC->MakeEffectContext();
+        Context.AddInstigator(GetOwner(),GetOwner());
+        FGameplayEffectSpec Spec(GetDefault<UWHTrapDamageEffect>(),Context,1.f);
+        Spec.SetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Trap.Damage")),LaserDamage);
+        HitThisBarrage.Add(Victim);
+        ASC->ApplyGameplayEffectSpecToSelf(Spec);
+    }
+}
+
+void UWHLichSpearRack::DrawWingLaser(double Now)
+{
+    if (LaserCue.FireAt<WingStart || WingSeals.Num()!=6 || LaserCue.Impacts.Num()!=6 || LaserCue.FireOffsets.Num()!=6) return;
+    const float Age=Now-LaserCue.FireAt;
+    const float Interval=FMath::Max(.4f,LaserInterval);
+    const float BeamLife=FMath::Min(.12f,Interval*.10f);
+    for (int32 Index=0; Index<WingSeals.Num(); ++Index)
+    {
+        const float BeamAge=Age-LaserCue.FireOffsets[Index];
+        const FVector End=LaserCue.Impacts[Index];
+        if (!LaserWarnings.IsValidIndex(Index))
+        {
+            auto* Mark=NewObject<UDecalComponent>(GetOwner());
+            Mark->ComponentTags.Add(TEXT("ReaperLaserMark"));
+            Mark->SetDecalMaterial(LaserWarningMaterial);
+            const float WarningRadius=LaserHitRadius*WingWarningRadiusMultiplier;
+            Mark->DecalSize=FVector(16.f,WarningRadius,WarningRadius);
+            Mark->FadeScreenSize=0.f;
+            Mark->RegisterComponent();
+            LaserWarnings.Add(Mark);
+        }
+        LaserWarnings[Index]->SetWorldLocationAndRotation(End,FRotator(-90,0,0));
+        LaserWarnings[Index]->SetVisibility(BeamAge<0.f);
+        DrawWingContact(Index,Now,LaserCue.FireAt+LaserCue.FireOffsets[Index],End);
+        if (!LaserVisuals.IsValidIndex(Index))
+        {
+            auto* Beam=NewObject<UStaticMeshComponent>(GetOwner());
+            Beam->ComponentTags.Add(TEXT("ReaperSealLaser"));
+            Beam->SetStaticMesh(LaserCylinder);
+            Beam->SetMaterial(0,LaserMaterial);
+            Beam->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Beam->SetCanEverAffectNavigation(false);
+            Beam->SetCastShadow(false);
+            Beam->RegisterComponent();
+            LaserVisuals.Add(Beam);
+        }
+        if (BeamAge<0.f || BeamAge>=BeamLife)
+        {
+            LaserVisuals[Index]->SetVisibility(false);
+            continue;
+        }
+        const float Width=(2.f*LaserHitRadius/100.f)*(1.f-FMath::SmoothStep(.4f,1.f,BeamAge/BeamLife));
+        const FVector Start=WingSeals[Index]->GetComponentLocation();
+        const FVector Delta=End-Start;
+        UStaticMeshComponent* Beam=LaserVisuals[Index];
+        Beam->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Delta).ToQuat(),(Start+End)*.5f,FVector(Width,Width,Delta.Size()/100.f)));
+        Beam->SetVisibility(true);
+    }
+}
+
+void UWHLichSpearRack::DrawWingContact(int32 Slot,double Now,double FireTime,const FVector& Ground)
+{
+    if (!ImpactSphere || !ImpactMaterial) return;
+    if (!WingImpacts.IsValidIndex(Slot))
+    {
+        auto* Puff=NewObject<UInstancedStaticMeshComponent>(GetOwner());
+        Puff->ComponentTags.Add(TEXT("ReaperLaserImpact"));
+        Puff->SetStaticMesh(ImpactSphere);
+        Puff->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Puff->SetGenerateOverlapEvents(false);
+        Puff->SetCanEverAffectNavigation(false);
+        Puff->SetCastShadow(false);
+        Puff->SetMaterial(0,ImpactMaterial);
+        Puff->RegisterComponent();
+        Puff->CreateDynamicMaterialInstance(0);
+        for (int32 I=0; I<7; ++I) Puff->AddInstance(FTransform::Identity);
+        Puff->SetVisibility(false);
+        WingImpacts.Add(Puff);
+        ImpactStarts[Slot]=-1.;
+    }
+    UInstancedStaticMeshComponent* Puff=WingImpacts[Slot];
+    if (Now>=FireTime && FireTime!=ImpactStarts[Slot])
+    {
+        ImpactStarts[Slot]=FireTime;
+        Puff->SetWorldLocation(Ground+FVector(0,0,1));
+    }
+    const float Life=float(Now-ImpactStarts[Slot])/WingImpactLife;
+    const bool Active=ImpactStarts[Slot]>=0. && Life>=0.f && Life<1.f;
+    Puff->SetVisibility(Active);
+    if (!Active) return;
+    const float Expansion=1.f-FMath::Square(1.f-Life);
+    CastChecked<UMaterialInstanceDynamic>(Puff->GetMaterial(0))->SetScalarParameterValue(TEXT("Life"),Life);
+    const float Size=FMath::Lerp(.12f,.40f,Expansion);
+    Puff->UpdateInstanceTransform(0,FTransform(FQuat::Identity,FVector(0,0,4.f+7.f*Expansion),FVector(Size,Size,Size*.85f)),false,false,true);
+    for (int32 I=0; I<6; ++I)
+    {
+        const float Angle=Slot*.81f+I*2.39996f;
+        const FVector Dir=FVector(FMath::Cos(Angle),FMath::Sin(Angle),.36f+.15f*(I%3)).GetSafeNormal();
+        const FVector Offset=Dir*(5.f+Expansion*(15.f+3.f*(I%3)));
+        const float Width=.024f*(1.f-Life);
+        Puff->UpdateInstanceTransform(I+1,FTransform(FRotationMatrix::MakeFromZ(Dir).ToQuat(),Offset,
+            FVector(Width,Width,.135f*(1.f-Life))),false,I==5,true);
     }
 }

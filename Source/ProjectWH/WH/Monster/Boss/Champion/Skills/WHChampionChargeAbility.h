@@ -121,6 +121,8 @@ private:
     double EndStageStartedAt = 0.;
     double FallDuration = 0.;
     bool bStompHitProcessed = false;
+    FDelegateHandle ChargeStaggerFilter;
+    void RemoveChargeStaggerFilter();
     EStage Stage = EStage::Roar;
     bool PlayStage(UAnimMontage* Montage, float Rate = 1.f);
     void StopStageTask();

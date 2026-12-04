@@ -9,6 +9,8 @@
 #include "Animation/AnimSequence.h"
 #include "NativeGameplayTags.h"
 #include "WHLichCocoon.h"
+#include "WH/Monster/Boss/Lich/PhaseThree/WHReaperGazeMesh.h"
+#include "WH/Combat/WHLockOnComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
 
@@ -73,7 +75,9 @@ void UWHLichCombatAI::OnRep_ReaperForm()
     auto* Body = Boss->GetMesh();
     const auto Bounds = ReaperMesh->GetBounds();
     const float Scale = ReaperHeight / FMath::Max(1.f, 2.f * float(Bounds.BoxExtent.Z));
-    ReaperVisual = NewObject<USkeletalMeshComponent>(Boss);
+    auto* GazeMesh = NewObject<UWHReaperGazeMesh>(Boss);
+    GazeMesh->Combat = this;
+    ReaperVisual = GazeMesh;
     ReaperVisual->SetupAttachment(Boss->GetRootComponent());
     ReaperVisual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     ReaperVisual->SetGenerateOverlapEvents(false);
@@ -85,7 +89,16 @@ void UWHLichCombatAI::OnRep_ReaperForm()
     ReaperVisual->SetRelativeLocation(CenterOffset + FVector::UpVector *
         (ReaperHeight * .5f - Boss->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
     ReaperVisual->RegisterComponent();
+    static const FName ChestBone(TEXT("Bip001-Spine2"));
+    if (ReaperVisual->DoesSocketExist(ChestBone))
+    {
+        auto* Anchor = NewObject<USceneComponent>(Boss, TEXT("ReaperChestLockAnchor"));
+        Anchor->SetupAttachment(ReaperVisual, ChestBone);
+        Anchor->ComponentTags.Add(UWHLockOnComponent::TargetAnchorTag);
+        Anchor->RegisterComponent();
+    }
     ReaperVisual->PlayAnimation(ReaperIdle, true);
+    if (SweepStart >= 0.) OnRep_SweepStart();
     Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
     Body->SetHiddenInGame(true);
     for (USceneComponent* Child : Body->GetAttachChildren())
@@ -98,4 +111,9 @@ void UWHLichCombatAI::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
     DOREPLIFETIME(UWHLichCombatAI, bVesselShield);
     DOREPLIFETIME(UWHLichCombatAI, CocoonStart);
     DOREPLIFETIME(UWHLichCombatAI, bReaperForm);
+    DOREPLIFETIME(UWHLichCombatAI, SweepStart);
+    DOREPLIFETIME(UWHLichCombatAI, FollowCue);
+    DOREPLIFETIME(UWHLichCombatAI, FallingCue);
+    DOREPLIFETIME(UWHLichCombatAI, ChargeCue);
+    DOREPLIFETIME(UWHLichCombatAI, CloseGazeTarget);
 }
