@@ -84,6 +84,18 @@ protected:
 	/** 서버: 이 스킬이 켠 표정을 맞춘다 (복제됨) */
 	void SetSkillFace(bool bAim, bool bSlam);
 
+	/** 조준 최대 시간. 지나면 지금 조준한 자리로 자동 확정한다 (0 = 제한 없음) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Skill", meta = (ClampMin = "0.0", Units = "s"))
+	float MaxAimSeconds = 6.f;
+
+	/** 조준 최대 시간 타이머 (확정하면 끈다) */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAbilityTask_WaitDelay> MaxAimTask;
+
+	/** 본인 클라이언트: 조준 최대 시간이 지나 확정 입력을 대신 넣는다 */
+	UFUNCTION()
+	void OnMaxAimTimeReached();
+
 	UFUNCTION()
 	void OnFieldTargetDataReady(const FGameplayAbilityTargetDataHandle& Data);
 

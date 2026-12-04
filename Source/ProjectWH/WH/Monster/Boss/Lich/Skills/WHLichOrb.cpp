@@ -15,7 +15,6 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "WH/Combat/WHCombatStatics.h"
-#include "WH/PCG/RoomTraps/WHTrapDamageEffect.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
@@ -323,14 +322,7 @@ void AWHLichOrb::Impact(const FHitResult& Hit)
        || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))){
         Destroy();return;
     }
-    if(DamageOnImpact>0.f){
-        FGameplayEffectContextHandle Context(UAbilitySystemGlobals::Get().AllocGameplayEffectContext());
-        Context.AddInstigator(GetOwner(),this);
-        Context.AddHitResult(Hit);
-        FGameplayEffectSpec Spec(GetDefault<UWHTrapDamageEffect>(),Context,1.f);
-        Spec.SetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Trap.Damage")),DamageOnImpact);
-        ASC->ApplyGameplayEffectSpecToSelf(Spec);
-    }
+    FWHCombatStatics::ApplyRowDamage(GetOwner(),this,ASC,DamageIdOnImpact,&Hit);
     ShowImpact(Victim,Hit.ImpactPoint);
     SetLifeSpan(.65f);
 }
@@ -428,7 +420,7 @@ bool UWHLichOrbCast::CastAt(APawn* Target)
         Orb->SetGuidance(Target, EmpoweredScale, GuidanceTurnRate, GuidanceBreakAngle, OrbPullRadius, OrbPullSpeed);
         CastProjectileSpeed *= EmpoweredSpeedScale;
     }
-    Orb->DamageOnImpact=FMath::Max(0.f,HitDamage);
+    Orb->DamageIdOnImpact=HitDamageId;
     if (Walk) Walk->RequestWalkVelocity(FVector::ZeroVector);
     Aim=Target;Held=Orb;Casting=true;
     Orb->AttachToComponent(Body,FAttachmentTransformRules::SnapToTargetNotIncludingScale,TEXT("hand_r"));

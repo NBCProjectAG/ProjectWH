@@ -148,6 +148,44 @@ bool FWHCombatStatics::StampDamageRow(FGameplayEffectSpec& Spec, FName DamageId,
 	return true;
 }
 
+bool FWHCombatStatics::ApplyRowDamage(AActor* Instigator, AActor* EffectCauser, UAbilitySystemComponent* TargetASC, FName DamageId,
+	const FHitResult* Hit, float CoefficientScale)
+{
+	UAbilitySystemComponent* SourceASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Instigator);
+	UWHCombatSettings* Settings = GetMutableDefault<UWHCombatSettings>();
+	if (!TargetASC || !SourceASC || DamageId.IsNone())
+	{
+		return false;
+	}
+	if (!Settings->LoadedRowDamageEffect)
+	{
+		Settings->LoadedRowDamageEffect = WHKeepSettingsAsset(Settings->RowDamageEffect.LoadSynchronous());
+	}
+	if (!Settings->LoadedRowDamageEffect)
+	{
+		return false;
+	}
+
+	FGameplayEffectContextHandle Context = SourceASC->MakeEffectContext();
+	Context.AddInstigator(Instigator, EffectCauser);
+	if (Hit)
+	{
+		Context.AddHitResult(*Hit);
+	}
+	const FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(Settings->LoadedRowDamageEffect, 1.f, Context);
+	if (!Spec.IsValid() || !StampDamageRow(*Spec.Data.Get(), DamageId, Instigator))
+	{
+		return false;
+	}
+	if (CoefficientScale != 1.f)
+	{
+		const float Coefficient = Spec.Data->GetSetByCallerMagnitude(WHDamageTags::SetByCaller_Coefficient, false, 0.f);
+		Spec.Data->SetSetByCallerMagnitude(WHDamageTags::SetByCaller_Coefficient, Coefficient * CoefficientScale);
+	}
+	TargetASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+	return true;
+}
+
 void FWHCombatStatics::PlayCameraShake(const UObject* WorldContext, int32 Level, const FVector& Epicenter)
 {
 	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;

@@ -109,6 +109,14 @@ public:
 	UPROPERTY(Transient)
 	TSubclassOf<UGameplayEffect> LoadedStaggerEffect;
 
+	/** 능력(GA) 밖에서 타격 표 줄로 피해를 줄 때 쓰는 피해 GE (보스 패턴 액터·컴포넌트). FWHCombatStatics::ApplyRowDamage */
+	UPROPERTY(Config, EditAnywhere, Category = "Damage")
+	TSoftClassPtr<UGameplayEffect> RowDamageEffect;
+
+	/** RowDamageEffect를 처음 쓸 때 로드해 붙들어 둔다 (GC가 내리지 않게) */
+	UPROPERTY(Transient)
+	TSubclassOf<UGameplayEffect> LoadedRowDamageEffect;
+
 	/** 타격 표 (FWHDamageRowStruct). 피해 하나 = 한 줄 */
 	UPROPERTY(Config, EditAnywhere, Category = "Damage", meta = (RequiredAssetDataTags = "RowStructure=/Script/ProjectWH.WHDamageRowStruct"))
 	TSoftObjectPtr<UDataTable> DamageTable;

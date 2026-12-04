@@ -68,7 +68,7 @@ private:
 	TMap<TWeakObjectPtr<UAbilitySystemComponent>, FDelegateHandle> HealthListeners;
 	TArray<TWeakObjectPtr<AActor>> PendingMonsters;
 	TArray<FWHRuntimeDamageEvent> PendingDamage;
-	FDelegateHandle SpawnHandle, ProjectileChangedHandle;
+	FDelegateHandle SpawnHandle, ProjectileChangedHandle, ProjectileBonusChangedHandle;
 	TWeakObjectPtr<UAnimMontage> LastDashMontage;
 	TSet<TWeakObjectPtr<AActor>> DashHits;
 	FVector PreviousLocation = FVector::ZeroVector;

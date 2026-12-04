@@ -124,7 +124,9 @@ void UWHGameplayAbility::SpawnFannedProjectiles(
 	int32 NumProjectiles = 1;
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
 	{
-		NumProjectiles = FMath::Max(1, FMath::RoundToInt(ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetProjectileCountAttribute())));
+		// 공용 수(스킬2 장판과 같이 씀) + 투사체 전용 추가 수
+		NumProjectiles = FMath::Max(1, FMath::RoundToInt(ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetProjectileCountAttribute())
+			+ ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetProjectileBonusCountAttribute())));
 	}
 
 	UE_LOG(LogProjectWHGAS, Log, TEXT("SpawnFannedProjectiles: NumProjectiles=%d (Class=%s)"), NumProjectiles, *GetNameSafe(ProjectileClassToSpawn.Get()));

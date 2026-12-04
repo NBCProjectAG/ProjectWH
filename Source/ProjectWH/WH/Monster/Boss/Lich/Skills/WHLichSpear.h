@@ -30,7 +30,7 @@ public:
     void CancelForPhaseChange();
     UPROPERTY(EditAnywhere,Category="리치|검은 창",meta=(DisplayName="발사 예고 시간",ToolTip="조준을 시작한 순간부터 창을 던질 때까지의 시간입니다.",Units="s",ClampMin=".05")) float WarningTime=.35f;
     UPROPERTY(EditAnywhere,Category="리치|검은 창",meta=(DisplayName="최소 발사 간격",ToolTip="두 창의 발사 사이에 확보할 최소 시간입니다.",Units="s",ClampMin=".1")) float ShotInterval=1.f;
-    UPROPERTY(EditAnywhere,Category="리치|검은 창",meta=(DisplayName="적중 피해",ToolTip="창 한 자루가 플레이어에게 적중했을 때 적용하는 기본 피해입니다.",ClampMin="0")) float Damage=15.f;
+    UPROPERTY(EditAnywhere,Category="리치|검은 창",meta=(DisplayName="적중 피해 줄",ToolTip="창 한 자루가 플레이어에게 적중했을 때 쓰는 타격 표(DT_WHDamage) 줄. 피해 = 리치 공격력 × 줄 계수")) FName DamageId=TEXT("Lich_Spear");
     UPROPERTY(EditDefaultsOnly,Category="리치|검은 창",meta=(DisplayName="창 메시",ToolTip="원점이 창끝이고 앞쪽이 X축인 메시를 사용합니다.")) TObjectPtr<UStaticMesh> SpearMesh;
     UPROPERTY(EditDefaultsOnly,Category="리치|검은 창",meta=(DisplayName="창 재질",ToolTip="창 몸체와 창끝의 발광을 표시하는 재질입니다.")) TObjectPtr<UMaterialInterface> SpearMaterial;
     UPROPERTY(EditDefaultsOnly,Category="리치|검은 창",meta=(DisplayName="창끝 섬광 재질",ToolTip="발사 직전의 붉은 섬광과 비행 잔상을 표시하는 재질입니다.")) TObjectPtr<UMaterialInterface> TipMaterial;
@@ -92,12 +92,12 @@ public:
     float RainApproachSpeed=900.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="창비 피해 간격",Units="s",ClampMin=".1"))
     float RainHitInterval=.5f;
-    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="창비 1회 피해",ClampMin="0"))
-    float RainDamage=8.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="창비 1회 피해 줄",ToolTip="타격 표(DT_WHDamage) 줄. 피해 = 리치 공격력 × 줄 계수"))
+    FName RainDamageId=TEXT("Lich_SpearRain");
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="마무리 거대 창 크기 배율",ClampMin="1"))
     float FinalSpearScale=2.6f;
-    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="마무리 거대 창 피해",ClampMin="0"))
-    float FinalSpearDamage=32.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="마무리 거대 창 피해 줄",ToolTip="타격 표(DT_WHDamage) 줄. 피해 = 리치 공격력 × 줄 계수"))
+    FName FinalSpearDamageId=TEXT("Lich_FinalSpear");
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="마무리 창 비행 시간",ClampMin=".05",Units="s"))
     float FinalFlightTime=.16f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 창비",meta=(DisplayName="마무리 충격파 반경",ClampMin="0",Units="cm"))
@@ -185,5 +185,5 @@ private:
     void TickFinalSpear(float Elapsed);
     void UpdateWater(float Age,float Closing);
     void TickRain(float Dt,float Age);
-    void Strike(const FHitResult& Hit,float Amount);
+    void Strike(const FHitResult& Hit,FName DamageId);
 };

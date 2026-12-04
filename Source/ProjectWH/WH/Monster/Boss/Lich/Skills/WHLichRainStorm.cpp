@@ -11,7 +11,6 @@
 #include "GameFramework/GameStateBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "WH/Combat/WHCombatStatics.h"
-#include "WH/PCG/RoomTraps/WHTrapDamageEffect.h"
 
 namespace
 {
@@ -152,11 +151,7 @@ void AWHLichRainFinale::UpdateStorm(float Age,const TArray<ACharacter*>& Players
         auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
         if (!ASC || FWHCombatStatics::IsInvulnerable(ASC) || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging")))) continue;
         StormVictims.Add(Player);
-        auto Context=ASC->MakeEffectContext();
-        Context.AddInstigator(Cast<APawn>(GetOwner()),GetOwner());
-        FGameplayEffectSpec Spec(GetDefault<UWHTrapDamageEffect>(),Context,1);
-        Spec.SetSetByCallerMagnitude(FGameplayTag::RequestGameplayTag(TEXT("Data.Trap.Damage")),Spell->StormDamage);
-        ASC->ApplyGameplayEffectSpecToSelf(Spec);
+        FWHCombatStatics::ApplyRowDamage(GetOwner(),GetOwner(),ASC,Spell->StormDamageId);
     }
 }
 

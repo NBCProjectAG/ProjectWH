@@ -1,6 +1,7 @@
 #include "WHAbility_Skill2.h"
 #include "WHTargetActor_FieldGrid.h"
 #include "Abilities/Tasks/AbilityTask_WaitTargetData.h"
+#include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "AbilitySystemComponent.h"
@@ -97,10 +98,33 @@ void UWHAbility_Skill2::ActivateAbility(
 	WaitTask->ValidData.AddDynamic(this, &UWHAbility_Skill2::OnFieldTargetDataReady);
 	WaitTask->Cancelled.AddDynamic(this, &UWHAbility_Skill2::OnFieldTargetingCancelled);
 	WaitTask->ReadyForActivation();
+
+	// 조준은 본인 클라이언트가 확정해 서버로 보낸다. 그래서 자동 확정도 본인 쪽에서
+	if (MaxAimSeconds > 0.f && IsLocallyControlled())
+	{
+		MaxAimTask = UAbilityTask_WaitDelay::WaitDelay(this, MaxAimSeconds);
+		MaxAimTask->OnFinish.AddDynamic(this, &UWHAbility_Skill2::OnMaxAimTimeReached);
+		MaxAimTask->ReadyForActivation();
+	}
+}
+
+void UWHAbility_Skill2::OnMaxAimTimeReached()
+{
+	MaxAimTask = nullptr;
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->LocalInputConfirm();
+	}
 }
 
 void UWHAbility_Skill2::OnFieldTargetDataReady(const FGameplayAbilityTargetDataHandle& Data)
 {
+	if (MaxAimTask)
+	{
+		MaxAimTask->EndTask();
+		MaxAimTask = nullptr;
+	}
+
 	UE_LOG(LogProjectWHGAS, Log, TEXT("Skill2::OnFieldTargetDataReady: ENTER (HasAuthority=%d, TargetDataCount=%d)"),
 		HasAuthority(&CurrentActivationInfo), Data.Num());
 

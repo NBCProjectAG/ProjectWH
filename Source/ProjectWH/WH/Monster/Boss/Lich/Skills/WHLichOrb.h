@@ -19,7 +19,7 @@ public:
     void Launch(const FVector& Velocity);
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     void SetGuidance(APawn* Target, float Scale, float TurnRate, float BreakAngle, float Radius, float PullSpeed);
-    float DamageOnImpact=0.f;
+    FName DamageIdOnImpact;
     void UpdateCharge(USkeletalMeshComponent& HandMesh, const FVector& AimPoint, float Progress);
     virtual void Tick(float DeltaSeconds) override;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USphereComponent> Collision;
@@ -65,8 +65,8 @@ public:
     UWHLichOrbCast();
     friend class AWHLichRainFinale;
     friend class UWHLichSpearRack;
-    UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="마무리 광선 1회 피해",ClampMin="0")) float FinaleDamage=55.f;
-    UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="검은 낙뢰 피해",ClampMin="0")) float StormDamage=32.f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="마무리 광선 1회 피해 줄",ToolTip="타격 표(DT_WHDamage) 줄. 피해 = 리치 공격력 × 줄 계수")) FName FinaleDamageId=TEXT("Lich_Finale");
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="검은 낙뢰 피해 줄",ToolTip="타격 표(DT_WHDamage) 줄. 피해 = 리치 공격력 × 줄 계수")) FName StormDamageId=TEXT("Lich_Storm");
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="마무리 광선 타격 간격",ClampMin="0.05",Units="s")) float FinaleHitInterval=.35f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="그로기 지속 시간",Units="s",ClampMin="0.2")) float FinaleGroggySeconds=4.f;
     UPROPERTY(Transient) TObjectPtr<class AWHLichRainFinale> Finale;
@@ -85,7 +85,7 @@ public:
     UPROPERTY(EditDefaultsOnly,Category="리치|동작", meta=(DisplayName="대기 모션", ToolTip="리치의 기본 대기 자세입니다.")) TObjectPtr<UAnimSequence> IdleAnimation;
     UPROPERTY(EditDefaultsOnly,Category="리치|동작", meta=(DisplayName="대경직 모션", ToolTip="대경직에 걸렸을 때 가슴의 보석을 짚는 모션입니다.")) TObjectPtr<UAnimSequence> HeavyStaggerAnimation;
     UFUNCTION(NetMulticast,Reliable) void SetHeavyStagger(bool bActive, float Duration);
-    UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="리치|검은 구",meta=(ClampMin="0", DisplayName="적중 피해", ToolTip="검은 구가 대상에 적중했을 때 주는 기본 피해량입니다.")) float HitDamage=25.f;
+    UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="리치|검은 구",meta=(DisplayName="적중 피해 줄", ToolTip="검은 구가 대상에 적중했을 때 쓰는 타격 표(DT_WHDamage) 줄. 피해 = 리치 공격력 × 줄 계수")) FName HitDamageId=TEXT("Lich_Orb");
     UPROPERTY(EditAnywhere,Category="리치|검은 구",meta=(ClampMin="1", DisplayName="시전 사거리", ToolTip="공격 대상을 탐색하는 최대 거리입니다. 단위는 cm입니다.")) float CastRange=900.f;
     UPROPERTY(EditAnywhere,Category="리치|검은 구",meta=(ClampMin=".1", DisplayName="다음 공격까지 대기시간", ToolTip="시전을 마친 뒤 다음 공격을 탐색할 때까지 기다리는 시간입니다. 단위는 초입니다.")) float Cooldown=5.f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 구",meta=(ClampMin="0",Units="cm",DisplayName="인력 반경")) float OrbPullRadius=250.f;
