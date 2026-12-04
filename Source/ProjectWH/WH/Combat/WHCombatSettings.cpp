@@ -1,12 +1,13 @@
 #include "WHCombatSettings.h"
 #include "Engine/CurveTable.h"
 #include "Engine/DataTable.h"
+#include "WH/Core/WHSettingsAssetUtils.h"
 
 UDataTable* UWHCombatSettings::GetDamageTable()
 {
 	if (!LoadedDamageTable)
 	{
-		LoadedDamageTable = DamageTable.LoadSynchronous();
+		LoadedDamageTable = WHKeepSettingsAsset(DamageTable.LoadSynchronous());
 	}
 	return LoadedDamageTable;
 }
@@ -15,7 +16,7 @@ UDataTable* UWHCombatSettings::GetMonsterStatTable()
 {
 	if (!LoadedMonsterStatTable)
 	{
-		LoadedMonsterStatTable = MonsterStatTable.LoadSynchronous();
+		LoadedMonsterStatTable = WHKeepSettingsAsset(MonsterStatTable.LoadSynchronous());
 	}
 	return LoadedMonsterStatTable;
 }
@@ -24,7 +25,7 @@ UDataTable* UWHCombatSettings::GetHeroStatTable()
 {
 	if (!LoadedHeroStatTable)
 	{
-		LoadedHeroStatTable = HeroStatTable.LoadSynchronous();
+		LoadedHeroStatTable = WHKeepSettingsAsset(HeroStatTable.LoadSynchronous());
 	}
 	return LoadedHeroStatTable;
 }
@@ -33,7 +34,7 @@ UDataTable* UWHCombatSettings::GetMonsterGradeTable()
 {
 	if (!LoadedMonsterGradeTable)
 	{
-		LoadedMonsterGradeTable = MonsterGradeTable.LoadSynchronous();
+		LoadedMonsterGradeTable = WHKeepSettingsAsset(MonsterGradeTable.LoadSynchronous());
 	}
 	return LoadedMonsterGradeTable;
 }
@@ -42,7 +43,7 @@ float UWHCombatSettings::GetFloorCurveValue(FName RowName, int32 Floor, float Fa
 {
 	if (!LoadedFloorScalingCurves)
 	{
-		LoadedFloorScalingCurves = FloorScalingCurves.LoadSynchronous();
+		LoadedFloorScalingCurves = WHKeepSettingsAsset(FloorScalingCurves.LoadSynchronous());
 	}
 	const FRealCurve* Curve = LoadedFloorScalingCurves && !RowName.IsNone()
 		? LoadedFloorScalingCurves->FindCurve(RowName, TEXT("WHCombatSettings"), false)
