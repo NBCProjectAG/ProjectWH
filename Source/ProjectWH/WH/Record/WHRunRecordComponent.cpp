@@ -133,6 +133,11 @@ void UWHRunRecordComponent::HandleFloorAdvanced()
 	UpdatePlaySeconds();
 }
 
+int64 UWHRunRecordComponent::GetPlaySeconds() const
+{
+	return RunStartSeconds < 0.0 ? -1 : FMath::FloorToInt64(GetWorld()->GetTimeSeconds() - RunStartSeconds);
+}
+
 void UWHRunRecordComponent::UpdatePlaySeconds() const
 {
 	const AWHGameState* GS = Cast<AWHGameState>(GetOwner());

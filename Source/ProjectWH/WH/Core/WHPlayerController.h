@@ -63,6 +63,10 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_NotifyAllPeersReady();
 
+	/** ESC 메뉴 "등반 포기": 솔로 중단 저장을 지운다 (이어서 클라가 허브로 나간다. 기록은 중단 판으로 남는다) */
+	UFUNCTION(Server, Reliable)
+	void Server_AbandonRun();
+
 	/** 관전 중 다음 살아있는 팀원으로 카메라 전환 (사망 상태에서 좌클릭, AWHCharacter::Input_BasicAttack) */
 	UFUNCTION(Server, Reliable)
 	void Server_SpectateNextTarget();
@@ -188,6 +192,9 @@ protected:
 	TObjectPtr<class UInputAction> RelicStorageAction;
 
 	void ToggleRelicStorage();
+
+	/** 캐릭터 정보 창 여닫기 (WH UI 설정 → Character Info → ToggleAction, 기본 U) */
+	void ToggleCharacterInfo();
 
 private:
 	/** 튜토리얼 나가기 입력 (WH UI 설정 → Tutorial). 진행을 받을 때·폰을 새로 잡을 때 매핑이 없으면 붙인다. 액션 연결은 한 번만 */

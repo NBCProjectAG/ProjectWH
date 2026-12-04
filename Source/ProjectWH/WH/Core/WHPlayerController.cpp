@@ -19,6 +19,7 @@
 #include "WH/UI/Core/WHUISettings.h"
 #include "UObject/ConstructorHelpers.h"
 #include "WH/Item/UI/RelicUI/WHRelicStorageWidget.h"
+#include "WH/UI/Widgets/WHCharacterInfoWidget.h"
 #include "WH/Record/WHRecordSubsystem.h"
 #include "WH/Core/Message/WHMessageTags.h"
 #include "WH/Core/Session/WHSessionTypes.h"
@@ -92,11 +93,21 @@ void AWHPlayerController::SetupInputComponent()
 	{
 		Input->BindAction(RelicStorageAction, ETriggerEvent::Started, this, &ThisClass::ToggleRelicStorage);
 	}
+	const UInputAction* CharacterInfoAction = GetDefault<UWHUISettings>()->CharacterInfo.ToggleAction.LoadSynchronous();
+	if (UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(InputComponent); Input && CharacterInfoAction)
+	{
+		Input->BindAction(CharacterInfoAction, ETriggerEvent::Started, this, &ThisClass::ToggleCharacterInfo);
+	}
 }
 
 void AWHPlayerController::ToggleRelicStorage()
 {
 	UWHRelicStorageWidget::Toggle(this);
+}
+
+void AWHPlayerController::ToggleCharacterInfo()
+{
+	UWHCharacterInfoWidget::Toggle(this);
 }
 
 void AWHPlayerController::BeginPlay()
@@ -105,7 +116,7 @@ void AWHPlayerController::BeginPlay()
 
 	if (IsLocalController())
 	{
-		// 기존 인벤토리·장비 창(I·U) 봉인: 화면과 입력을 걷어 낸다. I는 유물 보관함이 쓴다
+		// 기존 인벤토리·장비 창(I·U) 봉인: 화면과 입력을 걷어 낸다. I는 유물 보관함, U는 캐릭터 정보 창이 쓴다
 		if (UGridInventoryUIComponent* InventoryUI = FindComponentByClass<UGridInventoryUIComponent>())
 		{
 			InventoryUI->SetSuspended(true);
@@ -265,6 +276,15 @@ void AWHPlayerController::Server_NotifyFloorReady_Implementation(AActor* StartRo
 	if (AWHGameMode* WHGameMode = GetWorld()->GetAuthGameMode<AWHGameMode>())
 	{
 		WHGameMode->NotifyFloorReady(this, StartRoom);
+	}
+}
+
+void AWHPlayerController::Server_AbandonRun_Implementation()
+{
+	if (AWHGameMode* WHGameMode = GetWorld()->GetAuthGameMode<AWHGameMode>())
+	{
+		UE_LOG(LogTemp, Log, TEXT("[WHPlayerController] Run abandoned from the pause menu"));
+		WHGameMode->ClearRunCheckpoint();
 	}
 }
 
