@@ -91,6 +91,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Wormhole|Sound")
 	TObjectPtr<USoundBase> PortalOpenSound;
 
+	/** 별조각이 마법진에서 떨어지기 시작할 때마다 그 자리에서 (타겟마다). 감쇠는 FieldSoundAttenuation */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Wormhole|Sound")
+	TObjectPtr<USoundBase> StrikeFallSound;
+
+	/** 별조각 소리 음높이 무작위 범위 (같은 소리 반복이 티 나지 않게) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Wormhole|Sound", meta = (ClampMin = "0.1"))
+	float StrikeFallSoundPitchMin = 0.9f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Wormhole|Sound", meta = (ClampMin = "0.1"))
+	float StrikeFallSoundPitchMax = 1.1f;
+
 	/** 타겟마다 하나, 머리 꼭대기에: 조각이 닿을 때마다 터지는 폭발 (같은 User 파라미터로 발마다 반복) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Wormhole|VFX")
 	TObjectPtr<UNiagaraSystem> StrikeHitVFX;
@@ -150,6 +161,8 @@ private:
 		TWeakObjectPtr<UNiagaraComponent> Portal;
 		TWeakObjectPtr<UNiagaraComponent> Hit;
 		FTimerHandle HitStartTimer;
+		FTimerHandle FallSoundTimer;
+		int32 FallSoundsPlayed = 0;
 		float PortalStartTime = 0.0f;
 	};
 	TMap<TWeakObjectPtr<AActor>, FWormhole> Wormholes;
