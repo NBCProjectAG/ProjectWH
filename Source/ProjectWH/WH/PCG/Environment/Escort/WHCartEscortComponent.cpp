@@ -55,10 +55,7 @@ void UWHCartEscortComponent::BeginPlay()
 	Super::BeginPlay();
 	AActor* Cart = GetOwner();
 	if (!Cart) return;
-	AActor* RoomActor = RoomActorOverride;
-	if (!RoomActor) RoomActor = Cart->GetParentActor();
-	if (!RoomActor) RoomActor = Cart->GetOwner();
-	if (RoomActor) Room = RoomActor->FindComponentByClass<UWHRoomComponent>();
+	RefreshRoomReference();
 	if (Cart->HasAuthority() && bUseManualRoomClear && Room.IsValid() && !Room->ConfigureManualClearRule())
 		UE_LOG(LogTemp, Warning, TEXT("[CartEscort] Could not set manual clear rule on %s"), *GetNameSafe(Room->GetOwner()));
 	if (Cart->HasAuthority() && bDisableRoomStartSpawns && Room.IsValid())
@@ -96,6 +93,15 @@ void UWHCartEscortComponent::BeginPlay()
 		Cart->OnTakeAnyDamage.AddDynamic(this, &ThisClass::HandleAnyDamage);
 		if (bShowLockedChestOnCart) SpawnLockedRewardChest();
 	}
+}
+
+void UWHCartEscortComponent::RefreshRoomReference()
+{
+	if (Room.IsValid() || !GetOwner()) return;
+	AActor* RoomActor = RoomActorOverride;
+	if (!RoomActor) RoomActor = GetOwner()->GetParentActor();
+	if (!RoomActor) RoomActor = GetOwner()->GetOwner();
+	if (RoomActor) Room = RoomActor->FindComponentByClass<UWHRoomComponent>();
 }
 
 void UWHCartEscortComponent::EndPlay(const EEndPlayReason::Type Reason)
@@ -237,13 +243,18 @@ void UWHCartEscortComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty
 	DOREPLIFETIME(ThisClass, bIsBeingPushed);
 	DOREPLIFETIME(ThisClass, CurrentHealth);
 	DOREPLIFETIME(ThisClass, DistanceAlongRoute);
+	DOREPLIFETIME(ThisClass, bRoomActive);
 }
 
 bool UWHCartEscortComponent::CanInteract(const APawn* Instigator) const
 {
+	// Clients cannot read RoomState (not replicated), so they use the server's replicated copy.
+	const bool bRoomReady = GetOwner() && GetOwner()->HasAuthority()
+		? (!Room.IsValid() || Room->GetRoomState() == EWHRoomStateType::Active)
+		: bRoomActive;
 	return Instigator && Instigator->IsPlayerControlled()
 		&& (State == EWHCartEscortState::Waiting || State == EWHCartEscortState::Escorting)
-		&& (!Room.IsValid() || Room->GetRoomState() == EWHRoomStateType::Active)
+		&& bRoomReady
 		&& !HasNearbyBlockingMonster();
 }
 
@@ -341,7 +352,62 @@ void UWHCartEscortComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 			CreateDestinationCircle();
 	}
 	if (DestinationNiagara.IsValid() && !DestinationNiagara->IsActive()) DestinationNiagara->Activate(true);
-	if (GetOwner()->HasAuthority() && State == EWHCartEscortState::Escorting) Advance(DeltaTime);
+	if (GetOwner()->HasAuthority())
+	{
+		bRoomActive = !Room.IsValid() || Room->GetRoomState() == EWHRoomStateType::Active;
+		if (State == EWHCartEscortState::Escorting) Advance(DeltaTime);
+	}
+	else TickClientSmoothing(DeltaTime);
+}
+
+bool UWHCartEscortComponent::IsClientRouteSmoothingActive() const
+{
+	return bClientRouteSmoothing && GetOwner() && !GetOwner()->HasAuthority();
+}
+
+void UWHCartEscortComponent::TickClientSmoothing(float DeltaTime)
+{
+	// ReplicatedMovement reaches clients at the server net rate and snaps without interpolation.
+	// The route spline is rebuilt identically on clients, so place the cart from the replicated distance instead.
+	if (bClientRouteFallback) return;
+	const USplineComponent* Route = State != EWHCartEscortState::Waiting ? ResolveRoute() : nullptr;
+	if (!Route)
+	{
+		bClientRouteSmoothing = false;
+		return;
+	}
+	if (!bClientRouteSmoothing)
+	{
+		// A replicated child actor can begin play before its parent room link exists on clients.
+		// The waypoints live on the room, so wait until it resolves.
+		RefreshRoomReference();
+		if (!Room.IsValid()) return;
+		// The dungeon generator can move the room after BeginPlay. Rebuild the route like the server does at escort start.
+		BuildRouteFromWaypoints();
+		if (Route->GetSplineLength() <= KINDA_SMALL_NUMBER) return;
+		const FVector Expected = Route->GetLocationAtDistanceAlongSpline(DistanceAlongRoute, ESplineCoordinateSpace::World);
+		if (FVector::Dist2D(Expected, GetOwner()->GetActorLocation()) > ClientSnapDistance)
+		{
+			// The local route does not match the server cart. Keep the stepped but correct replicated movement.
+			bClientRouteFallback = true;
+			UE_LOG(LogTemp, Warning, TEXT("[CartEscort] Client route mismatch on %s: route=%s cart=%s dist=%.1f len=%.1f attachParent=%s. Using replicated movement."),
+				*GetNameSafe(GetOwner()), *Expected.ToCompactString(), *GetOwner()->GetActorLocation().ToCompactString(),
+				DistanceAlongRoute, Route->GetSplineLength(), *GetNameSafe(GetOwner()->GetAttachParentActor()));
+			return;
+		}
+		ClientDistanceAlongRoute = DistanceAlongRoute;
+		bClientRouteSmoothing = true;
+	}
+	const float RouteLength = Route->GetSplineLength();
+	if (State == EWHCartEscortState::Escorting && bIsBeingPushed)
+		ClientDistanceAlongRoute += FMath::Max(0.f, MoveSpeed) * DeltaTime;
+	const float Error = DistanceAlongRoute - ClientDistanceAlongRoute;
+	if (FMath::Abs(Error) > ClientSnapDistance) ClientDistanceAlongRoute = DistanceAlongRoute;
+	else ClientDistanceAlongRoute += Error * FMath::Min(1.f, ClientCorrectionRate * DeltaTime);
+	ClientDistanceAlongRoute = FMath::Clamp(ClientDistanceAlongRoute, 0.f, RouteLength);
+	const FVector Location = Route->GetLocationAtDistanceAlongSpline(ClientDistanceAlongRoute, ESplineCoordinateSpace::World)
+		+ FVector(0.f, 0.f, CartHeightOffset);
+	GetOwner()->SetActorLocationAndRotation(Location, GetFacingRotationAtDistance(Route, ClientDistanceAlongRoute), false);
 }
 
 void UWHCartEscortComponent::Advance(float DeltaTime)
@@ -601,11 +667,18 @@ void UWHCartEscortComponent::OnRep_State()
 	if (GetOwner() && GetOwner()->HasAuthority())
 		if (UWHDefenseTargetComponent* DefenseTarget = GetOwner()->FindComponentByClass<UWHDefenseTargetComponent>())
 			DefenseTarget->SetTargetEnabled(State == EWHCartEscortState::Escorting);
-	if (AWHCartActor* Cart = Cast<AWHCartActor>(GetOwner())) Cart->RefreshHealthBar();
-	if (AWHCartActor* Cart = Cast<AWHCartActor>(GetOwner())) Cart->RefreshPushMagicEffect();
-	if (AWHCartActor* Cart = Cast<AWHCartActor>(GetOwner())) Cart->RefreshLockedChestShield();
-	if (AWHCartActor* Cart = Cast<AWHCartActor>(GetOwner())) Cart->RefreshDestroyedVisual();
-	if (State == EWHCartEscortState::Arrived) PlayArrivalEffect();
+	if (AWHCartActor* Cart = Cast<AWHCartActor>(GetOwner()))
+	{
+		Cart->RefreshHealthBar();
+		Cart->RefreshPushMagicEffect();
+		Cart->RefreshLockedChestShield();
+		Cart->RefreshDestroyedVisual();
+		Cart->RefreshClimbBlockers();
+	}
+	else if (State == EWHCartEscortState::Arrived)
+	{
+		PlayArrivalEffect();
+	}
 	OnEscortStateChanged(State);
 	FText Message;
 	switch (State)

@@ -9,6 +9,7 @@
 UWHBonfirePortalComponent::UWHBonfirePortalComponent()
 {
 	InteractionText = NSLOCTEXT("WHBonfire", "PortalVote", "출발 투표");
+	bPromptAtBoundsCenter = true;
 }
 
 bool UWHBonfirePortalComponent::CanInteract(const APawn* Instigator) const

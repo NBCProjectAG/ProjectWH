@@ -47,6 +47,8 @@ public:
 	virtual float GetHoldReleaseDistance(float) const override { return HoldReleaseDistance; }
 	/** Server: only the pawn that began pushing may release the hold. */
 	void StopPush(APawn* Instigator);
+	/** Client: true while the cart transform comes from the replicated route distance instead of stepped ReplicatedMovement. */
+	bool IsClientRouteSmoothingActive() const;
 
 	/** Optional explicit route. A child cart automatically uses its parent room's Route spline. */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Escort|Route") TObjectPtr<AActor> RouteActor;
@@ -59,6 +61,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Escort|Route", meta=(ClampMin="1.0", Units="cm")) float HoldReleaseDistance = 650.f;
 	/** Wagon02's tongue faces local -Y; +90 degrees aligns it with the spline tangent. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Escort|Route", meta=(Units="deg")) float FacingYawOffset = 90.f;
+	/** Client: how quickly the locally predicted route distance is pulled toward the server value (per second). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Escort|Route|Network", meta=(ClampMin="0.1")) float ClientCorrectionRate = 3.f;
+	/** Client: snap to the server route distance when the local prediction is off by more than this. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Escort|Route|Network", meta=(ClampMin="1.0", Units="cm")) float ClientSnapDistance = 200.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Escort|Health", meta=(ClampMin="0.0", Units="cm")) float HeightTolerance = 300.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Escort|Health", meta=(ClampMin="1.0")) float MaxHealth = 500.f;
 	/** Nearby room monsters damage the cart while they remain in this radius. */
@@ -99,6 +105,8 @@ public:
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Pushing, Category="Escort|State") bool bIsBeingPushed = false;
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Health, Category="Escort|State") float CurrentHealth = 0.f;
 	UPROPERTY(BlueprintReadOnly, Replicated, Category="Escort|State") float DistanceAlongRoute = 0.f;
+	/** Server copy of "the owning room is Active (or there is no room)". RoomState itself does not replicate. */
+	UPROPERTY(BlueprintReadOnly, Replicated, Category="Escort|State") bool bRoomActive = false;
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Escort") void ApplyCartDamage(float Damage);
 	UFUNCTION(BlueprintImplementableEvent, Category="Escort|Events") void OnEscortStateChanged(EWHCartEscortState NewState);
 	UFUNCTION(BlueprintImplementableEvent, Category="Escort|Events") void OnPushChanged(bool bPushing);
@@ -110,6 +118,8 @@ private:
 	UFUNCTION() void OnRep_Health();
 	UFUNCTION() void HandleAnyDamage(AActor* DamagedActor, float Damage, const UDamageType* DamageType, AController* InstigatedBy, AActor* DamageCauser);
 	void Advance(float DeltaTime);
+	void TickClientSmoothing(float DeltaTime);
+	void RefreshRoomReference();
 	void ActivateWave(int32 Index);
 	void FinishSuccess();
 	void FinishFailure();
@@ -139,4 +149,6 @@ private:
 	TSet<int32> ActivatedAutomaticWaves;
 	FTimerHandle FailureCheckTimer;
 	TWeakObjectPtr<APawn> ActivePusher;
-};
+	float ClientDistanceAlongRoute = 0.f;
+	bool bClientRouteSmoothing = false;
+	bool bClientRouteFallback = false;};

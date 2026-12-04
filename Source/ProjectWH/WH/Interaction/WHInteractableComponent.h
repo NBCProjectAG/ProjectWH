@@ -31,6 +31,7 @@ public:
 	virtual const FText& GetInteractionText() const { return InteractionText; }
 
 	bool IsHoldInteraction() const { return bHoldInteraction; }
+	bool IsPromptAtBoundsCenter() const { return bPromptAtBoundsCenter; }
 	/** Maximum distance while holding F, measured from the pawn to the target's collision surface. */
 	virtual float GetHoldReleaseDistance(float DefaultDistance) const { return DefaultDistance; }
 
@@ -41,4 +42,8 @@ protected:
 	/** true면 F를 누르고 있는 동안 이어지는 상호작용 (예: 수레 밀기). 누르는 동안 이동 외 입력이 막히고, 뗄 때 EndHoldInteract가 불린다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Interaction")
 	bool bHoldInteraction = false;
+
+	/** true면 상호작용 안내를 대상 꼭대기 대신 충돌 바운드 중앙(높이 중간)에 띄운다 (예: 키 큰 포탈). HeightOffset은 쓰지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Interaction")
+	bool bPromptAtBoundsCenter = false;
 };
