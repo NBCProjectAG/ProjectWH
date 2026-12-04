@@ -5,9 +5,12 @@
 #include "GameplayTagContainer.h"
 #include "WHCosmicCollapse.generated.h"
 
+class UAudioComponent;
 class UGameplayEffect;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class USoundAttenuation;
+class USoundBase;
 
 /**
  * AWHCosmicCollapse
@@ -125,6 +128,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic", meta = (ClampMin = "0", ClampMax = "5"))
 	int32 StartShakeLevel = 0;
 
+	/** 붕괴가 생기는 순간 그 자리에서 한 번 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Sound")
+	TObjectPtr<USoundBase> CollapseSound;
+
+	/** 끌어당기는 동안 붙어서 나는 소리. 끌어당김이 끝나면 PullSoundFadeOutSeconds 동안 줄어들며 꺼진다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Sound")
+	TObjectPtr<USoundBase> PullSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Sound", meta = (ClampMin = "0.0", Units = "s"))
+	float PullSoundFadeOutSeconds = 0.3f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Sound")
+	TObjectPtr<USoundAttenuation> SoundAttenuation;
+
 	void TickPulse();
 
 	UFUNCTION(NetMulticast, Unreliable)
@@ -147,4 +164,12 @@ private:
 	FTimerHandle PullTimerHandle;
 	FTimerHandle PulseTimerHandle;
 	FTimerHandle EndTimerHandle;
+
+	/** 클라: 끌어당김이 끝나는 시각(Duration, 흡수되면 다시)에 PullAudio를 줄여 끈다 */
+	void SchedulePullSoundFade();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> PullAudio;
+
+	FTimerHandle PullSoundFadeTimerHandle;
 };

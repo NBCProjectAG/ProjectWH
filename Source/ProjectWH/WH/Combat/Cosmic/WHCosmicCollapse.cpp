@@ -6,6 +6,8 @@
 #include "EngineUtils.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "WH/Combat/WHCombatMessageTypes.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "WH/Core/Message/WHMessageTags.h"
@@ -37,6 +39,20 @@ void AWHCosmicCollapse::BeginPlay()
 
 	// 복제되는 액터라 각 머신이 스스로 흔든다 (데디 서버는 PlayCameraShake가 무시)
 	FWHCombatStatics::PlayCameraShake(this, StartShakeLevel, GetActorLocation());
+
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		if (CollapseSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, CollapseSound, GetActorLocation(), 1.0f, 1.0f, 0.0f, SoundAttenuation);
+		}
+		if (PullSound)
+		{
+			PullAudio = UGameplayStatics::SpawnSoundAttached(PullSound, RootComponent, NAME_None, FVector::ZeroVector,
+				EAttachLocation::KeepRelativeOffset, true, 1.0f, 1.0f, 0.0f, SoundAttenuation);
+			SchedulePullSoundFade();
+		}
+	}
 
 	if (!HasAuthority())
 	{
@@ -180,6 +196,23 @@ void AWHCosmicCollapse::EndCollapse()
 void AWHCosmicCollapse::Multicast_SetVFXScale_Implementation(float Scale)
 {
 	VFXComponent->SetWorldScale3D(FVector(Scale));
+	// 흡수되면 끌어당김이 Duration만큼 다시 이어진다
+	SchedulePullSoundFade();
+}
+
+void AWHCosmicCollapse::SchedulePullSoundFade()
+{
+	if (!PullAudio)
+	{
+		return;
+	}
+	GetWorldTimerManager().SetTimer(PullSoundFadeTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (PullAudio)
+		{
+			PullAudio->FadeOut(PullSoundFadeOutSeconds, 0.0f);
+		}
+	}), Duration, false);
 }
 
 void AWHCosmicCollapse::Multicast_Explode_Implementation(float Scale)

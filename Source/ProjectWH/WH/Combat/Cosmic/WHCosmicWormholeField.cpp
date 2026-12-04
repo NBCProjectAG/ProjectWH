@@ -136,6 +136,7 @@ void AWHCosmicWormholeField::SyncWormholes()
 		{
 			FWormhole& Wormhole = It.Value();
 			GetWorldTimerManager().ClearTimer(Wormhole.HitStartTimer);
+			GetWorldTimerManager().ClearTimer(Wormhole.FallSoundTimer);
 			if (Wormhole.Portal.IsValid())
 			{
 				const float PortalAge = GetWorld()->GetTimeSeconds() - Wormhole.PortalStartTime;
@@ -195,6 +196,26 @@ void AWHCosmicWormholeField::SyncWormholes()
 			}
 			Wormhole.Portal = Portal;
 			Wormhole.PortalStartTime = GetWorld()->GetTimeSeconds();
+
+			// 발마다 조각이 떨어지기 시작하는 순간 (NS와 같은 값: 펼침 뒤 첫 조각, 그 뒤 간격마다)
+			if (StrikeFallSound && StrikeCount > 0)
+			{
+				const TWeakObjectPtr<AActor> WeakTarget = Target;
+				GetWorldTimerManager().SetTimer(Wormhole.FallSoundTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakTarget]()
+				{
+					FWormhole* Found = Wormholes.Find(WeakTarget);
+					if (!Found || !Found->Portal.IsValid())
+					{
+						return;
+					}
+					UGameplayStatics::PlaySoundAtLocation(this, StrikeFallSound, Found->Portal->GetComponentLocation(), 1.0f,
+						FMath::FRandRange(StrikeFallSoundPitchMin, StrikeFallSoundPitchMax), 0.0f, FieldSoundAttenuation);
+					if (++Found->FallSoundsPlayed >= StrikeCount)
+					{
+						GetWorldTimerManager().ClearTimer(Found->FallSoundTimer);
+					}
+				}), StrikeInterval, true, StrikeLeadSeconds);
+			}
 		}
 		if (UNiagaraComponent* Hit = Spawn(StrikeHitVFX, HeadTopZ, StrikeHitVFXScale))
 		{
