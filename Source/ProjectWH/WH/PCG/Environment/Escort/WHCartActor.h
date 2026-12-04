@@ -5,12 +5,14 @@
 #include "WHCartActor.generated.h"
 
 class UStaticMeshComponent;
+class UStaticMesh;
 class USceneComponent;
 class UWHCartEscortComponent;
 class UWHDefenseTargetComponent;
 class UWidgetComponent;
 class UNiagaraComponent;
 class UMaterialInterface;
+class UMaterialInstanceDynamic;
 
 /** Movable cart actor for the escort encounter. Art can be changed in a Blueprint child. */
 UCLASS(Blueprintable)
@@ -21,10 +23,13 @@ public:
 	AWHCartActor();
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void PostNetReceiveLocationAndRotation() override;
 	void RefreshHealthBar();
 	void RefreshPushMagicEffect();
 	void RefreshLockedChestShield();
 	void RefreshDestroyedVisual();
+	/** Turns off every BoxComponent (anti-climb blockers in BP_WHCart) once the escort has ended. */
+	void RefreshClimbBlockers();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Escort") TObjectPtr<UStaticMeshComponent> CartMesh;
 	/** Assign a wrecked wagon mesh in BP_WHCart. It replaces the visible cart body on failure, while CartMesh keeps collision. */
@@ -50,5 +55,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Escort|Destroyed") bool bHideIntactWheelsWhenDestroyed = true;
 
 private:
+	void PlayChestShieldRelease();
+	void UpdateChestShieldRelease(float DeltaSeconds);
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> ChestShieldReleaseSphere;
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> ChestShieldReleaseMaterial;
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> ChestShieldReleaseMesh;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ChestShieldReleaseMaterialInstance;
+	float ChestShieldReleaseAge = 0.f;
+	bool bChestShieldReleasePlayed = false;
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> WheelMeshes;
 };
