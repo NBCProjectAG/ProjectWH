@@ -313,32 +313,6 @@ void AWHMonsterCharacterBase::BecomeCorpse()
 {
 	if (!HasAuthority() || bIsDead) return;
 	EnterDeadState(false);
-	// 서버와 클라이언트 모두 루팅 완료 구독
-	AllLootedHandle =
-		UGameplayMessageSubsystem::Get(this)
-		.RegisterListener<FWHLootAllLootedMessageStruct>(
-			WHMessageTags::Loot_AllLooted,
-			[this](
-				FGameplayTag Channel,
-				const FWHLootAllLootedMessageStruct& Message)
-			{
-				HandleAllLooted(Channel, Message);
-			});
-
-	// 구독 전에 완료된 경우 현재 상태로 보완
-	if (const UWHLootComponent* Loot =
-		FindComponentByClass<UWHLootComponent>())
-	{
-		if (Loot->IsAllLooted())
-		{
-			FWHLootAllLootedMessageStruct Message;
-			Message.LootOwner = this;
-
-			HandleAllLooted(
-				WHMessageTags::Loot_AllLooted, Message);
-		}
-	}
-	
 }
 
 void AWHMonsterCharacterBase::EnterDeadState(bool bReportNoise)
@@ -350,7 +324,37 @@ void AWHMonsterCharacterBase::EnterDeadState(bool bReportNoise)
 	}
 
 	bIsDead = true;
-	if (bReportNoise) ScheduleCorpseDissolve(3.f);
+	DeathTimeSeconds = GetWorld()->GetTimeSeconds();
+
+	// 루팅할 게 있는 시체(정예·보스·시작 방 보급)는 다 가져갈 때까지 남기고, 루팅이 끝나면 사라진다
+	const UWHLootComponent* Loot = FindComponentByClass<UWHLootComponent>();
+	if (Loot && !Loot->IsLootSuppressed())
+	{
+		AllLootedHandle =
+			UGameplayMessageSubsystem::Get(this)
+			.RegisterListener<FWHLootAllLootedMessageStruct>(
+				WHMessageTags::Loot_AllLooted,
+				[this](
+					FGameplayTag Channel,
+					const FWHLootAllLootedMessageStruct& Message)
+				{
+					HandleAllLooted(Channel, Message);
+				});
+
+		// 구독 전에 완료된 경우 현재 상태로 보완
+		if (Loot->IsAllLooted())
+		{
+			FWHLootAllLootedMessageStruct Message;
+			Message.LootOwner = this;
+
+			HandleAllLooted(
+				WHMessageTags::Loot_AllLooted, Message);
+		}
+	}
+	else if (bReportNoise)
+	{
+		ScheduleCorpseDissolve(3.f);
+	}
 	FWHMonsterDiedMessageStruct DiedMessage;
 	DiedMessage.Monster = this;
 	WHMessageTags::Broadcast(this, WHMessageTags::Combat_MonsterDied, DiedMessage);

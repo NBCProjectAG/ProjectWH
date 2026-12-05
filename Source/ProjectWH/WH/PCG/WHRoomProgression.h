@@ -12,6 +12,7 @@ class AWHCharacter;
 class UWHRoomComponent;
 class UWHFloorModeData;
 class UWHDungeonConfigData;
+class AWHTreasureChest;
 
 /**
  * 한 층 동안 방 사이 이동을 맡는다 (서버, UWHRunState_Floor가 층마다 만든다). PCG_DUNGEON_INTEGRATION_v2.md §5
@@ -56,6 +57,8 @@ private:
 
 	/** 화톳불 방이 시작됨 = 층 클리어 (AWHGameMode::NotifyBonfireRoomEntered) */
 	void NotifyBonfireRoomReached(const UWHRoomComponent* Room) const;
+	/** 일반 방을 처치로 클리어하면 확률로 마지막에 쓰러진 몬스터 자리에 보상 상자 */
+	void TrySpawnRoomClearChest(UWHRoomComponent* Room) const;
 	void RefreshPortals();
 
 	/** 이 연결로 다음 방에 갈 수 있으면 갈 방을 돌려준다 */
@@ -86,6 +89,11 @@ private:
 	float CountdownSeconds = 20.0f;
 	float FadeSeconds = 0.3f;
 	float ArrivalHoldSeconds = 0.25f;
+
+	float RoomClearChestChance = 0.f;
+
+	UPROPERTY(Transient)
+	TSubclassOf<AWHTreasureChest> RoomClearChestClass;
 
 	int32 CountdownConnection = INDEX_NONE;
 	float AdvanceEndTimeSeconds = -1.0f;

@@ -7,6 +7,7 @@
 #include "WHDungeonConfigData.generated.h"
 
 class AWHMonsterCharacterBase;
+class AWHTreasureChest;
 class ADungeonRoomBase;
 class ULevelSequence;
 class UWHFloorModeData;
@@ -111,6 +112,16 @@ public:
 	/** 보급 시체가 주는 보상 (몬스터 기본 드롭 대신) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StartRoom", meta = (RowType = "WHLootTableRowStruct"))
 	FDataTableRowHandle StarterCorpseLootProfile;
+
+	// ── 방 클리어 보상 ──
+
+	/** 일반 방(EWHRoomType::Normal)을 처치로 클리어하면 마지막으로 쓰러진 몬스터 자리에 보상 상자가 나올 확률 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "RoomReward", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float RoomClearChestChance = 0.5f;
+
+	/** 방 클리어 보상 상자. 내용물은 상자 BP의 루팅 줄을 따른다 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "RoomReward")
+	TSubclassOf<AWHTreasureChest> RoomClearChestClass;
 
 	// ── 방 이동 ──
 
