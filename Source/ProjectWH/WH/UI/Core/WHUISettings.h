@@ -231,6 +231,14 @@ struct FWHInteractionPromptSettingsStruct
 	/** 대상 몸 꼭대기에서 안내 아래쪽까지 높이 */
 	UPROPERTY(EditAnywhere, Category = "Layout", meta = (Units = "cm"))
 	float HeightOffset = 30.0f;
+
+	/** 안내가 올라갈 수 있는 최대 높이 (플레이어 발밑 기준). 키 큰 대상에 다가가도 안내가 화면 위로 나가지 않게 한다 */
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (Units = "cm", ClampMin = "0.0"))
+	float MaxHeightAboveFeet = 180.0f;
+
+	/** 안내가 화면 가장자리에서 떨어져 있을 최소 거리 */
+	UPROPERTY(EditAnywhere, Category = "Layout", meta = (ClampMin = "0.0"))
+	float ScreenEdgeMargin = 24.0f;
 };
 
 /** 체력바 위 버프·디버프 아이콘 줄 (적 체력바, 내 HUD, 파티원 공통) */

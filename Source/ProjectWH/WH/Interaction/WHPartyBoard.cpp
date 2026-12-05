@@ -6,7 +6,7 @@
 
 UWHPartyBoardComponent::UWHPartyBoardComponent()
 {
-	InteractionText = NSLOCTEXT("WHParty", "OpenPartyBoard", "탑 공략조");
+	InteractionText = NSLOCTEXT("WHParty", "OpenPartyBoard", "탑 등반 시작");
 }
 
 void UWHPartyBoardComponent::Interact(APawn* Instigator)
