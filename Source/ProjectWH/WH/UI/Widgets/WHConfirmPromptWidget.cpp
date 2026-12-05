@@ -53,6 +53,8 @@ void UWHConfirmPromptWidget::Setup(FWHConfirmPromptArgs&& InArgs)
 	Args = MoveTemp(InArgs);
 	TitleText->SetText(Args.Title);
 	TitleText->SetVisibility(Args.Title.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	DetailText->SetText(Args.Detail);
+	DetailText->SetVisibility(Args.Detail.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	ConfirmLabel->SetText(Args.ConfirmLabel);
 	CancelLabel->SetText(Args.CancelLabel);
 	WHUISound::ApplyClickSound(ConfirmButton, Args.ConfirmSound.LoadSynchronous());
@@ -159,6 +161,15 @@ void UWHConfirmPromptWidget::BuildLayout()
 	if (UVerticalBoxSlot* MessageSlot = Column->AddChildToVerticalBox(MessageText))
 	{
 		MessageSlot->SetHorizontalAlignment(HAlign_Fill);
+	}
+
+	DetailText = ConfirmMakeText(WidgetTree, 14, TEXT("Light"), ConfirmSubTextColor);
+	DetailText->SetAutoWrapText(true);
+	DetailText->SetVisibility(ESlateVisibility::Collapsed);
+	if (UVerticalBoxSlot* DetailSlot = Column->AddChildToVerticalBox(DetailText))
+	{
+		DetailSlot->SetHorizontalAlignment(HAlign_Fill);
+		DetailSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
 	}
 
 	UHorizontalBox* Buttons = WidgetTree->ConstructWidget<UHorizontalBox>();

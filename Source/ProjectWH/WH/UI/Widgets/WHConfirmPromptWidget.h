@@ -16,6 +16,10 @@ struct FWHConfirmPromptArgs
 
 	/** AutoCancelSeconds > 0 이면 {0} 자리에 남은 초가 들어간다 */
 	FText Message;
+
+	/** 본문 아래 작은 설명. 비우면 안 보인다 */
+	FText Detail;
+
 	FText ConfirmLabel;
 	FText CancelLabel;
 	TFunction<void()> OnConfirm;
@@ -69,6 +73,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> MessageText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> DetailText;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> ConfirmButton;

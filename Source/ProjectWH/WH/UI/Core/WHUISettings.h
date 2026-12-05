@@ -6,6 +6,7 @@
 #include "InputCoreTypes.h"
 #include "Layout/Margin.h"
 #include "Styling/SlateBrush.h"
+#include "WH/Item/Types/WHItemRarityType.h"
 #include "WH/PCG/WHRoomTypes.h"
 #include "WHUISettings.generated.h"
 
@@ -741,6 +742,160 @@ struct FWHTutorialSettingsStruct
 	TSoftObjectPtr<UInputAction> ExitAction;
 };
 
+/** 게임 중 ESC 메뉴 (UWHPauseMenuWidget). 기본값은 디자인 시스템 토큰 */
+USTRUCT()
+struct FWHPauseMenuSettingsStruct
+{
+	GENERATED_BODY()
+
+	/** "일시 정지" (Font_WHUI_Title) */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo TitleFont;
+
+	/** 층·지역 (Font_WHUI_NotoSerifKR Light 13) */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo LabelFont;
+
+	/** 메뉴 버튼 (Font_WHUI_NotoSerifKR Light 16). 기본 버튼(계속하기)은 PrimaryButtonFont */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo ButtonFont;
+
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo PrimaryButtonFont;
+
+	/** 버튼 오른쪽 작은 안내 (ESC, 허브로) */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo ButtonHintFont;
+
+	/** 뒤 화면 흐림 세기 (0 = 흐리지 않음) */
+	UPROPERTY(EditAnywhere, Category = "Look", meta = (ClampMin = "0.0"))
+	float BlurStrength = 6.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor DimColor = FLinearColor(FColor(0x05, 0x04, 0x0A, 0x9E));
+
+	/** 버튼 테두리·층 줄 (accent-dialog) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor AccentColor = FLinearColor(FColor(0xA8, 0x90, 0x60));
+
+	/** 제목 아래 구분선 (gold-pale) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor GoldPaleColor = FLinearColor(FColor(0xE8, 0xCD, 0x8E));
+
+	/** 버튼 바탕 (button-bg) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor ButtonColor = FLinearColor(FColor(0x14, 0x12, 0x10));
+
+	/** "등반 포기" 버튼에 마우스를 올렸을 때 (hp) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor DangerColor = FLinearColor(FColor(0xD2, 0x34, 0x40));
+
+	/** 제목 (text) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor TextColor = FLinearColor(FColor(0xEF, 0xE7, 0xD6));
+
+	/** 보조 버튼 안내 (text-sub) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor TextSubColor = FLinearColor(FColor(0xA9, 0x9D, 0x86));
+
+	/** 버튼 글자 (기본 / 보조: text-dialog / text-dialog-sub) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor ButtonTextColor = FLinearColor(FColor(0xDA, 0xD3, 0xC5));
+
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor ButtonSubTextColor = FLinearColor(FColor(0xB8, 0xB0, 0xA2));
+
+	/** 화면 가운데 메뉴 열 너비 */
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	float MenuWidth = 440.0f;
+
+	/** 버튼 안쪽 여백 (누르면 1px 내려감). 위·아래는 글꼴 줄 높이 여유를 빼서 글자 기준 왼쪽·위·아래 간격이 같게 */
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	FMargin ButtonPadding = FMargin(16.0f, 15.0f, 16.0f, 15.0f);
+};
+
+/** U 캐릭터 정보 창 (UWHCharacterInfoWidget): 직업·능력치 + 이번 등반. 기본값은 디자인 시스템 토큰 */
+USTRUCT()
+struct FWHCharacterInfoSettingsStruct
+{
+	GENERATED_BODY()
+
+	/** 창을 여닫는 입력 (U) */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TSoftObjectPtr<UInputAction> ToggleAction;
+
+	/** 직업 이름, "이번 등반" (Font_WHUI_NotoSerifKR Medium 20) */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo TitleFont;
+
+	/** 구역 라벨 (Font_WHUI_NotoSerifKR Light 13) */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo LabelFont;
+
+	/** 능력치 이름, 증강 이름 (Font_WHUI_Body 15) */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo BodyFont;
+
+	/** 수치 이름 (Font_WHUI_Body 12) */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo SmallFont;
+
+	/** 능력치 값 (Font_WHUI_Number 16) */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo StatValueFont;
+
+	/** 진행 시간·처치·피해 수치 (Font_WHUI_Number 22) */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo NumberFont;
+
+	/** 구역 라벨 (accent-dialog) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor AccentColor = FLinearColor(FColor(0xA8, 0x90, 0x60));
+
+	/** 창 금테·구분선 (gold) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor GoldColor = FLinearColor(FColor(0xC9, 0xA4, 0x5C));
+
+	/** 창 바탕 (panel-top) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor PanelColor = FLinearColor(FColor(0x1A, 0x1A, 0x26, 0xE0));
+
+	/** 본문 (text) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor TextColor = FLinearColor(FColor(0xEF, 0xE7, 0xD6));
+
+	/** 수치 이름 (text-sub) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor TextSubColor = FLinearColor(FColor(0xA9, 0x9D, 0x86));
+
+	/** 유물 칸 바탕 (slot-bottom) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor RelicSlotColor = FLinearColor(FColor(0x0C, 0x0B, 0x12));
+
+	/** 유물 칸 테두리 (등급색). 없는 등급은 일반 색 */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	TMap<EWHItemRarityType, FLinearColor> RarityColors = {
+		{ EWHItemRarityType::Common, FLinearColor(FColor(0xC4, 0xC4, 0xC4)) },
+		{ EWHItemRarityType::Uncommon, FLinearColor(FColor(0x7C, 0xE7, 0x89)) },
+		{ EWHItemRarityType::Rare, FLinearColor(FColor(0x6C, 0xB3, 0xFF)) },
+		{ EWHItemRarityType::Epic, FLinearColor(FColor(0xD3, 0x89, 0xF9)) },
+		{ EWHItemRarityType::Legendary, FLinearColor(FColor(0xFF, 0xD3, 0x59)) } };
+
+	/** 왼쪽(캐릭터)·오른쪽(이번 등반) 열 너비 */
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	float ColumnWidth = 380.0f;
+
+	/** 두 열 사이 */
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	float ColumnGap = 48.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	float JobIconSize = 32.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	float RelicSlotSize = 56.0f;
+};
+
 /**
  * 프로젝트 설정 → Game → WH UI. UI 매니저가 띄우는 위젯 클래스를 한 곳에서 지정한다.
  * C++에 에셋 경로를 하드코딩하지 않는다.
@@ -871,6 +1026,14 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Tutorial")
 	FWHTutorialSettingsStruct Tutorial;
+
+	/** 게임 중 ESC 메뉴 */
+	UPROPERTY(Config, EditAnywhere, Category = "Pause Menu")
+	FWHPauseMenuSettingsStruct PauseMenu;
+
+	/** U 캐릭터 정보 창 */
+	UPROPERTY(Config, EditAnywhere, Category = "Character Info")
+	FWHCharacterInfoSettingsStruct CharacterInfo;
 
 	/** C++로 만드는 UI 버튼을 누를 때 소리 (WBP 버튼은 각자 버튼 스타일의 Pressed Sound) */
 	UPROPERTY(Config, EditAnywhere, Category = "Sound")

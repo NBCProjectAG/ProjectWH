@@ -43,6 +43,9 @@ public:
 	/** 서버: 이어 하기. 탐험 시간을 이어 세고, 저장된 층은 이미 센 층이라 다음 층 진입 한 번은 층 수를 더하지 않는다 */
 	void LoadRunState(const UWHRunSaveGame& SaveGame);
 
+	/** 서버: 지금까지의 탐험 시간 (초). 판 시작 전이면 -1. 플레이어 통계의 탐험 시간은 층이 바뀔 때만 갱신된다 */
+	int64 GetPlaySeconds() const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

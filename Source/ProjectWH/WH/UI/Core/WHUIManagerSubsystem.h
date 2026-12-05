@@ -97,8 +97,11 @@ public:
 	/** 로딩화면이 내려가면 이 레벨의 기본 화면을 띄운다 (각 PlayerController의 BeginPlay에서 호출) */
 	void ShowBaseScreenAfterLoading(EWHUIBaseScreenType InBaseScreen);
 
-	/** ESC. 맨 위 화면을 닫았으면 true (입력을 먹는다) */
+	/** ESC. 맨 위 화면을 닫았거나, 아무 창도 없는 게임 화면이라 ESC 메뉴를 열었으면 true (입력을 먹는다) */
 	bool HandleBackKey();
+
+	/** 설정 화면 뷰모델 (ESC 메뉴의 설정이 연다) */
+	UWHSettingsViewModel* GetSettingsViewModel() const;
 
 	/** 설정 화면이 키 입력을 기다리는 중이면 그 키를 넘긴다. 먹었으면 true */
 	bool HandleCapturedKey(const FKey& Key);
@@ -143,6 +146,9 @@ private:
 	void HandleAugmentSelectVisibilityChanged(bool bVisible);
 	void HandleScreenVisibilityChanged(bool bVisible, UWHScreenViewModelBase* ViewModel);
 
+	/** 아무 창도 없는 게임 화면에서 ESC → ESC 메뉴. 열 수 없는 때(로딩·컷신)면 false */
+	bool TryOpenPauseMenu();
+
 	/** 쌓인 Menu·Modal 창을 위에서부터 모두 닫는다 (HUD 등 Game 레이어는 그대로). 런 결과 화면 직전 */
 	void CloseAllWindows();
 	void ApplyInputMode();
@@ -169,6 +175,13 @@ private:
 	/** 층 로딩화면 클래스. 첫 층 이동 때 동기 로드로 끊기지 않게 시작할 때 비동기로 올려 쥐고 있는다 (폰트 포함) */
 	UPROPERTY(Transient)
 	TSubclassOf<class UWHFloorLoadingWidget> FloorLoadingWidgetClass;
+
+	/** 떠 있는 ESC 메뉴 (닫히면 스스로 PopWidget) */
+	UPROPERTY(Transient)
+	TWeakObjectPtr<class UWHPauseMenuWidget> PauseMenuWidget;
+
+	/** 마지막으로 받은 층의 지역 이름 (ESC 메뉴 머리 줄). 첫 층은 레벨 로딩화면이 덮어 층 로딩화면은 안 떠도 이름은 받는다 */
+	FText CurrentRegionName;
 
 	/** 떠 있는 솔로 등반 확인창 (닫히면 스스로 PopWidget) */
 	UPROPERTY(Transient)

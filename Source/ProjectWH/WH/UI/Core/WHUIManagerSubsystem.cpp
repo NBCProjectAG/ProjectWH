@@ -31,7 +31,9 @@
 #include "WH/UI/ViewModels/WHMainMenuViewModel.h"
 #include "WH/UI/ViewModels/WHSettingsViewModel.h"
 #include "WH/UI/Widgets/WHConfirmPromptWidget.h"
+#include "WH/UI/Widgets/WHPauseMenuWidget.h"
 #include "WH/UI/Widgets/WHRunStartPromptWidget.h"
+#include "WH/Core/WHPlayerController.h"
 #include "WH/Core/Flow/WHFrontendFlowSubsystem.h"
 #include "WH/Audio/WHMusicSubsystem.h"
 
@@ -376,6 +378,8 @@ void UWHUIManagerSubsystem::PopWidget(UUserWidget* Widget)
 
 void UWHUIManagerSubsystem::ShowFloorLoading(int32 Floor, const FText& RegionName, const FText& Lore)
 {
+	CurrentRegionName = RegionName;
+
 	// 맵 이동 직후의 층(1층, 이어 하기)은 레벨 로딩화면이 층 준비까지 덮는다 (AWHGameMode::ReleaseLoadingScreens)
 	const UWHLoadingSubsystem* LoadingSubsystem = GetLocalPlayer()->GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>();
 	if (LoadingSubsystem && LoadingSubsystem->IsLoadingScreenActive())
@@ -578,11 +582,20 @@ bool UWHUIManagerSubsystem::HandleBackKey()
 {
 	if (WidgetStack.IsEmpty())
 	{
-		return false;
+		return TryOpenPauseMenu();
 	}
 
 	// 이 플레이어 화면의 맨 위 위젯이 포커스를 가질 때만 (PIE 창이 여럿이면 다른 창의 ESC는 무시)
 	const FWHUIStackEntryStruct& Top = WidgetStack.Last();
+	if (Top.Widget && Top.Widget == PauseMenuWidget.Get())
+	{
+		if (!(Top.Widget->HasKeyboardFocus() || Top.Widget->HasFocusedDescendants()))
+		{
+			return false;
+		}
+		PauseMenuWidget->Resume();
+		return true;
+	}
 	UWHScreenViewModelBase* ViewModel = Top.ScreenViewModel;
 	if (!ViewModel || !ViewModel->CanCloseWithBack() || !Top.Widget
 		|| !(Top.Widget->HasKeyboardFocus() || Top.Widget->HasFocusedDescendants()))
@@ -591,6 +604,40 @@ bool UWHUIManagerSubsystem::HandleBackKey()
 	}
 
 	ViewModel->Close();
+	return true;
+}
+
+UWHSettingsViewModel* UWHUIManagerSubsystem::GetSettingsViewModel() const
+{
+	return SettingsViewModel;
+}
+
+bool UWHUIManagerSubsystem::TryOpenPauseMenu()
+{
+	// 게임 화면(HUD)이 떠 있고 로딩·층 로딩이 아닐 때만
+	APlayerController* PC = GetPlayerController();
+	if (!PC || BaseScreen != EWHUIBaseScreenType::InGame || !HUDWidget || !HUDWidget->IsInViewport() || FloorLoadingWidget)
+	{
+		return false;
+	}
+	const UWHLoadingSubsystem* LoadingSubsystem = GetLocalPlayer()->GetGameInstance()->GetSubsystem<UWHLoadingSubsystem>();
+	if (LoadingSubsystem && LoadingSubsystem->IsLoadingScreenActive())
+	{
+		return false;
+	}
+	// 컷신은 ESC가 건너뛰기 (컷신 입력)
+	const AWHPlayerController* WHPC = Cast<AWHPlayerController>(PC);
+	if (WHPC && WHPC->IsPlayingCutscene())
+	{
+		return false;
+	}
+	UWHPauseMenuWidget* Menu = Cast<UWHPauseMenuWidget>(PushWidget(EWHUILayerType::Modal, UWHPauseMenuWidget::StaticClass(), true));
+	if (!Menu)
+	{
+		return false;
+	}
+	Menu->Setup(CurrentRegionName);
+	PauseMenuWidget = Menu;
 	return true;
 }
 
