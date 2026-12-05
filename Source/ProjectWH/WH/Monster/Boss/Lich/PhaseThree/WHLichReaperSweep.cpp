@@ -28,11 +28,11 @@ namespace
     constexpr float ClipEnd = 3.5f;
     // Finish the off-hand pickup before the boss takes flight with the raised scythe.
     constexpr float LiftStart = 0.77f;
-    constexpr float Rate = 1.55f;
-    constexpr float RecoveryRate = 1.f;
+    constexpr float SweepRate = 1.55f;
+    constexpr float SweepRecoveryRate = 1.f;
     constexpr float CutEnd = WHLichReaperStrikeTiming::LastFrame / WHLichReaperStrikeTiming::SampleRate;
-    constexpr float CutSeconds = CutEnd / Rate;
-    constexpr float RecoverySeconds = (ClipEnd - CutEnd) / RecoveryRate;
+    constexpr float CutSeconds = CutEnd / SweepRate;
+    constexpr float RecoverySeconds = (ClipEnd - CutEnd) / SweepRecoveryRate;
     constexpr float ReaperSweepDuration = CutSeconds + RecoverySeconds;
     constexpr float FlightFrames = ClipEnd * WHLichReaperStrikeTiming::SampleRate;
     constexpr float Pass = ContactFrame / FlightFrames;
@@ -64,8 +64,8 @@ namespace
 
     float ClipPosition(float Elapsed)
     {
-        return Elapsed <= CutSeconds ? FMath::Max(0.f, Elapsed) * Rate
-            : CutEnd + (Elapsed - CutSeconds) * RecoveryRate;
+        return Elapsed <= CutSeconds ? FMath::Max(0.f, Elapsed) * SweepRate
+            : CutEnd + (Elapsed - CutSeconds) * SweepRecoveryRate;
     }
 }
 
@@ -203,7 +203,7 @@ void UWHLichCombatAI::OnRep_SweepStart()
                 {
                     ReaperVisual->PlayAnimation(ReaperIdle, true);
                 }
-            }), Tail / RecoveryRate, false);
+            }), Tail / SweepRecoveryRate, false);
             return;
         }
     }
@@ -211,7 +211,7 @@ void UWHLichCombatAI::OnRep_SweepStart()
     const float Age=(State?State->GetServerWorldTimeSeconds():GetWorld()->GetTimeSeconds())-SweepStart;
     if (SweepStart<0. || Age>=ReaperSweepDuration) { ReaperVisual->PlayAnimation(ReaperIdle,true); return; }
     ReaperVisual->PlayAnimation(SweepAnimation,false);
-    ReaperVisual->SetPlayRate(Age < CutSeconds ? Rate : RecoveryRate);
+    ReaperVisual->SetPlayRate(Age < CutSeconds ? SweepRate : SweepRecoveryRate);
     const float Position = ClipPosition(Age);
     ReaperVisual->SetPosition(Position,false);
     if (Age < CutSeconds)
@@ -221,7 +221,7 @@ void UWHLichCombatAI::OnRep_SweepStart()
         {
             const auto* Instance = ReaperVisual ? ReaperVisual->GetSingleNodeInstance() : nullptr;
             if (SweepStart == Start && Instance && Instance->GetAnimationAsset() == SweepAnimation)
-                ReaperVisual->SetPlayRate(RecoveryRate);
+                ReaperVisual->SetPlayRate(SweepRecoveryRate);
         }), CutSeconds - Age, false);
     }
     if (GetNetMode() != NM_DedicatedServer && SweepAnimation)

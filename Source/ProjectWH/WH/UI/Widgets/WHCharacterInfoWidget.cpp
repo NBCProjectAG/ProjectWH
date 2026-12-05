@@ -40,16 +40,16 @@
 
 namespace
 {
-	const UDataTable* LoadTable(const TSoftObjectPtr<UDataTable>& Table)
+	const UDataTable* LoadInfoTable(const TSoftObjectPtr<UDataTable>& Table)
 	{
 		return Table.IsNull() ? nullptr : Table.LoadSynchronous();
 	}
 
-	FText FindAugmentName(FName NodeId)
+	FText FindInfoAugmentName(FName NodeId)
 	{
 		for (const TSoftObjectPtr<UDataTable>& AugmentTable : GetDefault<UWHRecordSettings>()->AugmentTables)
 		{
-			const UDataTable* Table = LoadTable(AugmentTable);
+			const UDataTable* Table = LoadInfoTable(AugmentTable);
 			const FWHAugmentNodeRow* Row = Table ? Table->FindRow<FWHAugmentNodeRow>(NodeId, TEXT("WHCharacterInfo"), false) : nullptr;
 			if (Row && !Row->DisplayName.IsEmpty())
 			{
@@ -59,7 +59,7 @@ namespace
 		return FText::FromName(NodeId);
 	}
 
-	FText FormatSeconds(int64 Seconds)
+	FText FormatInfoSeconds(int64 Seconds)
 	{
 		Seconds = FMath::Max<int64>(Seconds, 0);
 		return FText::FromString(FString::Printf(TEXT("%lld:%02lld"), Seconds / 60, Seconds % 60));
@@ -419,7 +419,7 @@ void UWHCharacterInfoWidget::RefreshRun()
 	// 탐험 시간 통계는 층이 바뀔 때만 갱신되니, 서버(솔로)면 판 시작 시각에서 바로 센다
 	const UWHRunRecordComponent* RunRecord = GS->GetRunRecordComponent();
 	const int64 LiveSeconds = GS->HasAuthority() && RunRecord ? RunRecord->GetPlaySeconds() : -1;
-	PlayTimeText->SetText(FormatSeconds(LiveSeconds >= 0 ? LiveSeconds : PS->GetStat(EWHStatType::PlaySeconds)));
+	PlayTimeText->SetText(FormatInfoSeconds(LiveSeconds >= 0 ? LiveSeconds : PS->GetStat(EWHStatType::PlaySeconds)));
 	KillsText->SetText(FText::AsNumber(PS->GetStat(EWHStatType::MonstersKilled)));
 	DamageText->SetText(FText::AsNumber(PS->GetStat(EWHStatType::DamageDealt)));
 
@@ -430,7 +430,7 @@ void UWHCharacterInfoWidget::RefreshRun()
 	for (const FName& NodeId : Run.ChosenAugments)
 	{
 		UTextBlock* Name = MakeText(Settings.BodyFont, Settings.TextColor);
-		Name->SetText(FindAugmentName(NodeId));
+		Name->SetText(FindInfoAugmentName(NodeId));
 		if (UVerticalBoxSlot* NameSlot = AugmentList->AddChildToVerticalBox(Name))
 		{
 			NameSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
@@ -447,7 +447,7 @@ void UWHCharacterInfoWidget::RefreshRun()
 	// 유물: 등급색 테두리 칸 안에 아이콘
 	const UWHRelicComponent* Relics = PS->FindComponentByClass<UWHRelicComponent>();
 	const TArray<FWHRelicEntry> Entries = Relics ? Relics->GetRelics() : TArray<FWHRelicEntry>();
-	const UDataTable* ItemTable = LoadTable(GetDefault<UWHRecordSettings>()->ItemTable);
+	const UDataTable* ItemTable = LoadInfoTable(GetDefault<UWHRecordSettings>()->ItemTable);
 	RelicList->ClearChildren();
 	for (const FWHRelicEntry& Entry : Entries)
 	{

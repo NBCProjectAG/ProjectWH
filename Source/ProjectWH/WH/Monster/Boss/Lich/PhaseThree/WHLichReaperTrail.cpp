@@ -10,8 +10,8 @@
 
 namespace
 {
-    constexpr float Lifetime = .24f;
-    constexpr int32 Rows = 22, Columns = 21;
+    constexpr float TrailLifetime = .24f;
+    constexpr int32 TrailRows = 22, TrailColumns = 21;
     const FName PropBone(TEXT("Bip001-Prop1"));
 
     // Cutting edge from heel to point, in the equipped scythe bone's local space.
@@ -85,12 +85,12 @@ void UWHLichReaperTrail::Start(USkeletalMeshComponent& Visual, UAnimSequence& An
     SetWorldLocation(Visual.GetComponentLocation());
     AddTickPrerequisiteComponent(&Visual);
     RegisterComponent();
-    ExpiresAt = GetWorld()->GetTimeSeconds() + FMath::Max(0.f, StopTime + Lifetime - Position) + .25;
+    ExpiresAt = GetWorld()->GetTimeSeconds() + FMath::Max(0.f, StopTime + TrailLifetime - Position) + .25;
     if (ReleaseTime>Position)
         SetMaterial(2,GetMaterial(0));
     History.Reserve(48);
-    Vertices.SetNumUninitialized(Rows * Columns);
-    Colors.SetNumUninitialized(Rows * Columns);
+    Vertices.SetNumUninitialized(TrailRows * TrailColumns);
+    Colors.SetNumUninitialized(TrailRows * TrailColumns);
 }
 
 void UWHLichReaperTrail::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
@@ -105,7 +105,7 @@ void UWHLichReaperTrail::TickComponent(float DeltaTime, ELevelTick TickType, FAc
     }
 
     const float Now = Instance->GetCurrentTime();
-    if (Now >= StopTime + Lifetime)
+    if (Now >= StopTime + TrailLifetime)
     {
         DestroyComponent();
         return;
@@ -114,7 +114,7 @@ void UWHLichReaperTrail::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 
     const FTransform Weapon = Visual->GetSocketTransform(PropBone);
     UpdateHeldCrescent(Now,Weapon);
-    if (Now < Previous.Time || Now - Previous.Time > Lifetime ||
+    if (Now < Previous.Time || Now - Previous.Time > TrailLifetime ||
         FVector::DistSquared(Previous.Weapon.GetLocation(), Weapon.GetLocation()) > FMath::Square(1000.))
     {
         History.Reset();
@@ -143,33 +143,33 @@ void UWHLichReaperTrail::TickComponent(float DeltaTime, ELevelTick TickType, FAc
     }
     Previous = {Now, Weapon};
     int32 Trim = 0;
-    while (Trim + 1 < History.Num() && History[Trim + 1].Time < Now - Lifetime) ++Trim;
+    while (Trim + 1 < History.Num() && History[Trim + 1].Time < Now - TrailLifetime) ++Trim;
     if (Trim) History.RemoveAt(0, Trim, EAllowShrinking::No);
     if (History.Num() >= 2) Draw(Now);
 }
 
 void UWHLichReaperTrail::Draw(float Now)
 {
-    const float First = FMath::Max(History[0].Time, Now - Lifetime);
+    const float First = FMath::Max(History[0].Time, Now - TrailLifetime);
     const float Last = History.Last().Time;
     if (Last <= First) return;
     const FVector Origin = GetComponentLocation();
     int32 Segment = 1;
-    for (int32 Row = 0; Row < Rows; ++Row)
+    for (int32 Row = 0; Row < TrailRows; ++Row)
     {
-        const float Time = FMath::Lerp(First, Last, float(Row) / (Rows - 1));
+        const float Time = FMath::Lerp(First, Last, float(Row) / (TrailRows - 1));
         while (Segment + 1 < History.Num() && History[Segment].Time < Time) ++Segment;
         const FPose& A = History[Segment - 1];
         const FPose& B = History[Segment];
         const FTransform Weapon = Interpolate(A.Weapon, B.Weapon, FMath::GetRangePct(A.Time, B.Time, Time));
-        const float Age = FMath::Clamp((Now - Time) / Lifetime, 0.f, 1.f);
+        const float Age = FMath::Clamp((Now - Time) / TrailLifetime, 0.f, 1.f);
         const float Life = 1.f - FMath::SmoothStep(.04f, 1.f, Age);
         const float Onset = FMath::SmoothStep(StartTime, StartTime + .045f, Time);
-        for (int32 Col = 0; Col < Columns; ++Col)
+        for (int32 Col = 0; Col < TrailColumns; ++Col)
         {
-            const float Across = float(Col) / (Columns - 1);
+            const float Across = float(Col) / (TrailColumns - 1);
             const float U = FMath::Lerp(.62f * Age * Age, 1.f, Across);
-            const int32 I = Row * Columns + Col;
+            const int32 I = Row * TrailColumns + Col;
             Vertices[I] = Weapon.TransformPosition(EdgeAt(U)) - Origin;
             // A dark body on light floors, with a narrow amethyst edge that reads over dark scenery.
             const float Rim = FMath::Exp(-FMath::Square((Across - .87f) / .095f));
@@ -182,13 +182,13 @@ void UWHLichReaperTrail::Draw(float Now)
     if (!GetProcMeshSection(0) || GetProcMeshSection(0)->ProcVertexBuffer.IsEmpty())
     {
         TArray<int32> Indices;
-        Indices.Reserve((Rows - 1) * (Columns - 1) * 6);
-        for (int32 Row = 1; Row < Rows; ++Row)
+        Indices.Reserve((TrailRows - 1) * (TrailColumns - 1) * 6);
+        for (int32 Row = 1; Row < TrailRows; ++Row)
         {
-            for (int32 Col = 1; Col < Columns; ++Col)
+            for (int32 Col = 1; Col < TrailColumns; ++Col)
             {
-                const int32 I = Row * Columns + Col;
-                Indices.Append({I - Columns - 1, I - Columns, I, I - Columns - 1, I, I - 1});
+                const int32 I = Row * TrailColumns + Col;
+                Indices.Append({I - TrailColumns - 1, I - TrailColumns, I, I - TrailColumns - 1, I, I - 1});
             }
         }
         CreateMeshSection_LinearColor(0, Vertices, Indices, {}, {}, Colors, {}, false);

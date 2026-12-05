@@ -14,7 +14,7 @@ namespace
 {
     constexpr int32 TetherSegments=6;
     constexpr int32 CoilSegments=8;
-    constexpr int32 Segments=TetherSegments+CoilSegments;
+    constexpr int32 LegWrapSegments=TetherSegments+CoilSegments;
     FName FindBone(const USkeletalMeshComponent* Mesh,std::initializer_list<const TCHAR*> Names)
     {
         for (const TCHAR* Name:Names) if (Mesh->GetBoneIndex(FName(Name))!=INDEX_NONE) return FName(Name);
@@ -90,7 +90,7 @@ void AWHBansheeRainLegWrap::AddArm(int32 Region)
         if (const auto* Hand = UWHBansheePullComponent::FindHand(Target.Get(), Source.Get())) Anchor = Hand->Anchor;
     GroundAnchors.Add(Anchor);ArmAges.Add(0.f);
     auto* MID=UMaterialInstanceDynamic::Create(WrapMaterial,this);MID->SetScalarParameterValue(TEXT("WrapOpacity"),0.f);ArmMaterials.Add(MID);
-    for(int32 I=0;I<Segments;++I)
+    for(int32 I=0;I<LegWrapSegments;++I)
     {
         auto* C=NewObject<USplineMeshComponent>(this);C->SetupAttachment(GetRootComponent());SetupVisual(C);
         C->SetStaticMesh(TubeMesh);C->SetForwardAxis(ESplineMeshAxis::Z,false);C->SetMaterial(0,MID);
@@ -185,11 +185,11 @@ void AWHBansheeRainLegWrap::UpdateArm(int32 Index)
         return P-Anchor;
     };
     auto Tangent=[&](float T){return (Point(T+.001f)-Point(T-.001f))/.002f;};
-    for(int32 I=0;I<Segments;++I)
+    for(int32 I=0;I<LegWrapSegments;++I)
     {
         const float A=I<TetherSegments?float(I)/TetherSegments:1.f+float(I-TetherSegments)/CoilSegments;
         const float B=I<TetherSegments?float(I+1)/TetherSegments:1.f+float(I+1-TetherSegments)/CoilSegments;
-        auto* C=Arms[Index*Segments+I].Get();C->SetWorldLocationAndRotation(Anchor,FRotator::ZeroRotator);
+        auto* C=Arms[Index*LegWrapSegments+I].Get();C->SetWorldLocationAndRotation(Anchor,FRotator::ZeroRotator);
         C->SetStartScale(FVector2D(FMath::Lerp(.045f,.023f,A/2.f)),false);
         C->SetEndScale(FVector2D(FMath::Lerp(.045f,.023f,B/2.f)),false);
         C->SetStartAndEnd(Point(A),Tangent(A)*(B-A),Point(B),Tangent(B)*(B-A),true);C->SetVisibility(true);
@@ -209,7 +209,7 @@ void AWHBansheeRainLegWrap::EmitAsh()
     for(int32 I=0;I<Arms.Num();++I)
     {
         if(CrumbledSegments.Contains(I)) continue;
-        auto* C=Arms[I].Get();const int32 ArmIndex=I/Segments;
+        auto* C=Arms[I].Get();const int32 ArmIndex=I/LegWrapSegments;
         const FVector P=C->GetComponentTransform().TransformPosition((C->GetStartPosition()+C->GetEndPosition())*.5f);
         const FVector End=Hands[ArmIndex]->GetComponentLocation(),Axis=End-GroundAnchors[ArmIndex];
         const float Along=FMath::Clamp(FVector::DotProduct(P-GroundAnchors[ArmIndex],Axis)/FMath::Max(1.f,Axis.SizeSquared()),0.f,1.f);

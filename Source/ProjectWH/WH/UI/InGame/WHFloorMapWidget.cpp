@@ -34,7 +34,7 @@
 
 namespace
 {
-	const FWHFloorMapSettingsStruct& Settings()
+	const FWHFloorMapSettingsStruct& FloorMapSettings()
 	{
 		return GetDefault<UWHUISettings>()->FloorMap;
 	}
@@ -141,7 +141,7 @@ void UWHFloorMapWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
-	const FWHFloorMapSettingsStruct& Map = Settings();
+	const FWHFloorMapSettingsStruct& Map = FloorMapSettings();
 	NodeMaterial = Map.NodeMaterial.LoadSynchronous();
 	LineMaterial = Map.LineMaterial.LoadSynchronous();
 	MarkerMaterial = Map.MarkerMaterial.LoadSynchronous();
@@ -171,7 +171,7 @@ void UWHFloorMapWidget::BuildLayout()
 	{
 		return;
 	}
-	const FWHFloorMapSettingsStruct& Map = Settings();
+	const FWHFloorMapSettingsStruct& Map = FloorMapSettings();
 
 	// 화면 정가운데 창 하나
 	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>();
@@ -321,12 +321,12 @@ const UWHFloorMapComponent* UWHFloorMapWidget::GetFloorMap() const
 const FWHFloorMapRoomDisplayStruct& UWHFloorMapWidget::GetRoomDisplay(int32 NodeId) const
 {
 	const UWHFloorMapComponent* FloorMap = GetFloorMap();
-	return Settings().GetRoomDisplay(FloorMap && FloorMap->GetNodes().IsValidIndex(NodeId) ? &FloorMap->GetNodes()[NodeId] : nullptr);
+	return FloorMapSettings().GetRoomDisplay(FloorMap && FloorMap->GetNodes().IsValidIndex(NodeId) ? &FloorMap->GetNodes()[NodeId] : nullptr);
 }
 
 const FWHFloorMapNodeStyleStruct& UWHFloorMapWidget::GetNodeStyle(ENodeState State) const
 {
-	const FWHFloorMapSettingsStruct& Map = Settings();
+	const FWHFloorMapSettingsStruct& Map = FloorMapSettings();
 	switch (State)
 	{
 	case ENodeState::Current:	return Map.CurrentNode;
@@ -339,7 +339,7 @@ const FWHFloorMapNodeStyleStruct& UWHFloorMapWidget::GetNodeStyle(ENodeState Sta
 
 UMaterialInstanceDynamic* UWHFloorMapWidget::MakeNodeMaterial(const FWHFloorMapNodeStyleStruct& Style, float Diameter, float GlowPadding, float Scale)
 {
-	const FWHFloorMapSettingsStruct& Map = Settings();
+	const FWHFloorMapSettingsStruct& Map = FloorMapSettings();
 	UMaterialInstanceDynamic* Material = MakeMaterial(NodeMaterial, this);
 	if (!Material)
 	{
@@ -368,7 +368,7 @@ UMaterialInstanceDynamic* UWHFloorMapWidget::MakeNodeMaterial(const FWHFloorMapN
 
 FVector2D UWHFloorMapWidget::GetNodeCenter(int32 Row, int32 Column, int32 RowCount) const
 {
-	const FWHFloorMapSettingsStruct& Map = Settings();
+	const FWHFloorMapSettingsStruct& Map = FloorMapSettings();
 	const float X = Map.GraphSize.X * 0.5f + (Column - (RowCount - 1) * 0.5f) * Map.ColumnSpacing;
 	const float Y = Map.GraphSize.Y - Map.RowBottomMargin - Row * Map.RowSpacing;
 	return FVector2D(X, Y);
@@ -389,7 +389,7 @@ void UWHFloorMapWidget::RebuildGraph()
 	{
 		return;
 	}
-	const FWHFloorMapSettingsStruct& Map = Settings();
+	const FWHFloorMapSettingsStruct& Map = FloorMapSettings();
 	if (TitleText)
 	{
 		// 런 밖(층 0)이면 비운다
@@ -586,7 +586,7 @@ void UWHFloorMapWidget::ShowTooltip(int32 NodeId)
 	{
 		return;
 	}
-	const FWHFloorMapSettingsStruct& Map = Settings();
+	const FWHFloorMapSettingsStruct& Map = FloorMapSettings();
 	const FWHFloorMapRoomDisplayStruct& Display = GetRoomDisplay(NodeId);
 	TooltipName->SetText(Display.Name);
 	TooltipDescription->SetText(Display.Description);
@@ -618,7 +618,7 @@ void UWHFloorMapWidget::HideTooltip()
 FText UWHFloorMapWidget::GetToggleKeyText() const
 {
 	const UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetOwningLocalPlayer());
-	const UInputAction* Action = Settings().ToggleAction.LoadSynchronous();
+	const UInputAction* Action = FloorMapSettings().ToggleAction.LoadSynchronous();
 	const TArray<FKey> Keys = InputSubsystem && Action ? InputSubsystem->QueryKeysMappedToAction(Action) : TArray<FKey>();
 	if (Keys.IsEmpty())
 	{
@@ -638,7 +638,7 @@ FReply UWHFloorMapWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKe
 
 	// 지도가 떠 있으면 게임 입력이 막혀 여닫기 입력이 안 오니 같은 키를 여기서 받아 닫는다
 	const UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetOwningLocalPlayer());
-	const UInputAction* Action = Settings().ToggleAction.LoadSynchronous();
+	const UInputAction* Action = FloorMapSettings().ToggleAction.LoadSynchronous();
 	if (!InKeyEvent.IsRepeat() && InputSubsystem && Action && InputSubsystem->QueryKeysMappedToAction(Action).Contains(InKeyEvent.GetKey()))
 	{
 		Close();
