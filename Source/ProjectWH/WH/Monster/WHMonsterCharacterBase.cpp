@@ -324,6 +324,7 @@ void AWHMonsterCharacterBase::EnterDeadState(bool bReportNoise)
 	}
 
 	bIsDead = true;
+	DeathTimeSeconds = GetWorld()->GetTimeSeconds();
 
 	// 루팅할 게 있는 시체(정예·보스·시작 방 보급)는 다 가져갈 때까지 남기고, 루팅이 끝나면 사라진다
 	const UWHLootComponent* Loot = FindComponentByClass<UWHLootComponent>();
