@@ -298,7 +298,9 @@ void UWHSettingsViewModel::RevertVideo()
 {
 	if (UWHGameUserSettings* UserSettings = UWHGameUserSettings::Get())
 	{
-		UserSettings->RevertVideoMode();
+		// 엔진의 마지막 확인값은 비어 있거나 오래된 값일 수 있어 적용 직전 값으로 되돌린다
+		UserSettings->SetFullscreenMode(Saved.WindowMode);
+		UserSettings->SetScreenResolution(Saved.Resolution);
 		UserSettings->ApplyResolutionSettings(false);
 		Saved.WindowMode = UserSettings->GetFullscreenMode();
 		Saved.Resolution = UserSettings->GetScreenResolution();
@@ -623,7 +625,7 @@ void UWHSettingsViewModel::PickWindowMode(int32 Index)
 
 void UWHSettingsViewModel::PickResolution(int32 Index)
 {
-	if (Resolutions.IsValidIndex(Index))
+	if (Pending.WindowMode != EWindowMode::WindowedFullscreen && Resolutions.IsValidIndex(Index))
 	{
 		Pending.Resolution = Resolutions[Index];
 		RefreshValues();
@@ -634,7 +636,9 @@ void UWHSettingsViewModel::BuildResolutionOptions()
 {
 	Resolutions.Reset();
 	UKismetSystemLibrary::GetSupportedFullscreenResolutions(Resolutions);
-	for (const FIntPoint& Extra : { Saved.Resolution, Pending.Resolution })
+	const UWHGameUserSettings* UserSettings = UWHGameUserSettings::Get();
+	const FIntPoint DesktopResolution = UserSettings ? UserSettings->GetDesktopResolution() : FIntPoint::ZeroValue;
+	for (const FIntPoint& Extra : { Saved.Resolution, Pending.Resolution, DesktopResolution })
 	{
 		if (Extra.X > 0 && Extra.Y > 0)
 		{
@@ -695,7 +699,12 @@ void UWHSettingsViewModel::RefreshValues()
 		}
 	}
 	UE_MVVM_SET_PROPERTY_VALUE(WindowModeIndex, ModeIndex);
-	UE_MVVM_SET_PROPERTY_VALUE(ResolutionIndex, Resolutions.IndexOfByKey(Pending.Resolution));
+	const bool bBorderless = Pending.WindowMode == EWindowMode::WindowedFullscreen;
+	const UWHGameUserSettings* UserSettings = UWHGameUserSettings::Get();
+	const FIntPoint ShownResolution = bBorderless && UserSettings ? UserSettings->GetDesktopResolution() : Pending.Resolution;
+	UE_MVVM_SET_PROPERTY_VALUE(ResolutionIndex, Resolutions.IndexOfByKey(ShownResolution));
+	UE_MVVM_SET_PROPERTY_VALUE(bCanPickResolution, !bBorderless);
+	UE_MVVM_SET_PROPERTY_VALUE(ResolutionOpacity, bBorderless ? GetDefault<UWHUISettings>()->DisabledOpacity : 1.0f);
 
 	RefreshDirty();
 }
