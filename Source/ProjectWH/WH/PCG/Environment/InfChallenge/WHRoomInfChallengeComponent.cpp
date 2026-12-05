@@ -375,6 +375,7 @@ float UWHRoomInfChallengeComponent::GetElapsedSeconds() const
 	return State==EWHInfChallengeStateType::Combat?FMath::Max(0.f,InfServerTime(this)-ChallengeStartServerTime):CompletionElapsed;
 }
 float UWHRoomInfChallengeComponent::GetRemainingSeconds() const { return bUseTimeLimit?FMath::Max(0.f,TimeLimit-GetElapsedSeconds()):0.f; }
+float UWHRoomInfChallengeComponent::GetDecisionRemainingSeconds() const { return State==EWHInfChallengeStateType::Deciding?FMath::Max(0.f,DecisionEndServerTime-InfServerTime(this)):0.f; }
 
 void UWHRoomInfChallengeComponent::FinishCombat(bool bAbort)
 {
