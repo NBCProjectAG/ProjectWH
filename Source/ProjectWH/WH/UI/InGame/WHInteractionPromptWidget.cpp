@@ -3,6 +3,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
@@ -39,6 +40,28 @@ namespace
 		}
 
 		return GetTopLocation(Actor) + FVector(0.0f, 0.0f, GetDefault<UWHUISettings>()->InteractionPrompt.HeightOffset);
+	}
+
+	/** 안내 높이를 플레이어 발밑 + MaxHeightAboveFeet 아래로 내린다. 대상 바닥보다 아래로는 내리지 않는다 */
+	FVector ClampPromptHeight(const FVector& PromptLocation, const AActor* Actor, const APawn* Viewer)
+	{
+		const ACharacter* ViewerCharacter = Cast<ACharacter>(Viewer);
+		if (!ViewerCharacter)
+		{
+			return PromptLocation;
+		}
+
+		const float FeetZ = ViewerCharacter->GetActorLocation().Z - ViewerCharacter->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const float MaxZ = FeetZ + GetDefault<UWHUISettings>()->InteractionPrompt.MaxHeightAboveFeet;
+		if (PromptLocation.Z <= MaxZ)
+		{
+			return PromptLocation;
+		}
+
+		FVector Origin, Extent;
+		Actor->GetActorBounds(true, Origin, Extent);
+		const float BottomZ = Extent.IsNearlyZero() ? Actor->GetActorLocation().Z : Origin.Z - Extent.Z;
+		return FVector(PromptLocation.X, PromptLocation.Y, FMath::Max(MaxZ, BottomZ));
 	}
 }
 
@@ -94,11 +117,21 @@ void UWHInteractionPromptWidget::NativeTick(const FGeometry& MyGeometry, float I
 	FVector2D ScreenPosition = FVector2D::ZeroVector;
 	const bool bShow = TargetActor && PC
 		&& UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC,
-			GetPromptLocation(TargetActor), ScreenPosition, false);
+			ClampPromptHeight(GetPromptLocation(TargetActor), TargetActor, PC->GetPawn()), ScreenPosition, false);
 
 	Prompt->SetVisibility(bShow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	if (bShow)
 	{
+		// 접혀 있던 안내는 크기가 0으로 남아 있어 첫 프레임에 정렬이 틀어진 채 그려진다. 위치를 잡기 전에 크기를 바로 계산한다
+		Prompt->ForceLayoutPrepass();
+
+		// 안내 아래쪽 가운데가 ScreenPosition에 붙으므로, 안내 전체가 화면 안에 들어오게 당겨 넣는다
+		const float Margin = GetDefault<UWHUISettings>()->InteractionPrompt.ScreenEdgeMargin;
+		const FVector2D ViewSize = UWidgetLayoutLibrary::GetViewportSize(this) / UWidgetLayoutLibrary::GetViewportScale(this);
+		const FVector2D PromptSize = Prompt->GetDesiredSize();
+		ScreenPosition.X = FMath::Clamp(ScreenPosition.X, Margin + PromptSize.X * 0.5f, FMath::Max(Margin + PromptSize.X * 0.5f, ViewSize.X - Margin - PromptSize.X * 0.5f));
+		ScreenPosition.Y = FMath::Clamp(ScreenPosition.Y, Margin + PromptSize.Y, FMath::Max(Margin + PromptSize.Y, ViewSize.Y - Margin));
+
 		if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Prompt->Slot))
 		{
 			CanvasSlot->SetPosition(ScreenPosition);
