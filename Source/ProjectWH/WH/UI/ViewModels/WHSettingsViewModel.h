@@ -277,6 +277,13 @@ protected:
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
 	int32 ResolutionIndex = 0;
 
+	/** 테두리 없는 창모드는 엔진이 항상 모니터 해상도를 쓰므로 해상도 선택을 막는다 */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	bool bCanPickResolution = true;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "WH|UI")
+	float ResolutionOpacity = 1.0f;
+
 private:
 	/** 적용 전/후를 비교하는 값 묶음 (키는 따로) */
 	struct FValues
