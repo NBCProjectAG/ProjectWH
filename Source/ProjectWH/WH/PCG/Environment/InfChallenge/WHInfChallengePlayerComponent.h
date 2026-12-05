@@ -43,14 +43,19 @@ protected:
 private:
 	UFUNCTION() void ChooseRisk();
 	UFUNCTION() void ChoosePass();
+	UButton* MakeChoiceButton(class UVerticalBox* Column, bool bRisk, TObjectPtr<UTextBlock>& OutLabel);
+	/** 고른 버튼은 금테로 남기고 다른 버튼은 흐리게 */
+	void MarkPicked(EWHInfChoiceType Choice);
 	UPROPERTY(Transient) TObjectPtr<UWHRoomInfChallengeComponent> Decision;
 	UPROPERTY(Transient) TObjectPtr<UWHInfChallengePlayerComponent> Transport;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> Warning;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> VoteStatus;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> RiskLabel;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> PassLabel;
 	UPROPERTY(Transient) TObjectPtr<UButton> Risk;
 	UPROPERTY(Transient) TObjectPtr<UButton> Pass;
+	UPROPERTY(Transient) TObjectPtr<class UProgressBar> TimeBar;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TimeText;
+	EWHInfChoiceType Picked = EWHInfChoiceType::None;
 	int32 AssignedDecisionId = 0;
 };
 

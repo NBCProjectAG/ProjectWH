@@ -99,6 +99,8 @@ public:
 	UFUNCTION(BlueprintPure) bool CanInteract(const APawn* Pawn) const;
 	UFUNCTION(BlueprintPure) float GetElapsedSeconds() const;
 	UFUNCTION(BlueprintPure) float GetRemainingSeconds() const;
+	/** 선택 마감까지 남은 초 (선택 대기 중이 아니면 0) */
+	UFUNCTION(BlueprintPure) float GetDecisionRemainingSeconds() const;
 	UFUNCTION(BlueprintPure) float GetLiftHeight() const;
 	UFUNCTION(BlueprintPure) bool IsLocalViewerInRoom(const APawn* Pawn) const;
 	/** Zero-based wave index. Includes every village and the spawner's per-village count. */

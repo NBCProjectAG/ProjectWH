@@ -904,6 +904,81 @@ struct FWHCharacterInfoSettingsStruct
 	float RelicSlotSize = 56.0f;
 };
 
+/** 무한 도전 방의 도전/지나가기 선택 창 (UWHInfChallengeChoiceWidget). 기본값은 디자인 시스템 토큰 */
+USTRUCT()
+struct FWHInfChallengeChoiceSettingsStruct
+{
+	GENERATED_BODY()
+
+	/** "무한 도전" (Font_WHUI_NotoSerifKR Medium 14) */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo TitleFont;
+
+	/** 경고 문구 (Font_WHUI_NotoSerifKR Light 20) */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo BodyFont;
+
+	/** 지나가기 버튼 (Font_WHUI_NotoSerifKR Light 17). 도전 버튼은 RiskButtonFont */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo ButtonFont;
+
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo RiskButtonFont;
+
+	/** "N초 뒤 그냥 지나감" (Font_WHUI_NotoSerifKR Light 13) */
+	UPROPERTY(EditAnywhere, Category = "Font")
+	FSlateFontInfo TimerFont;
+
+	/** 창 바탕 (dialog-bg) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor PanelColor = FLinearColor(FColor(0x0A, 0x09, 0x08, 0xEB));
+
+	/** 창 테두리·제목·버튼 테두리·시간 막대 (accent-dialog) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor AccentColor = FLinearColor(FColor(0xA8, 0x90, 0x60));
+
+	/** 제목 아래 구분선, 고른 버튼 테두리 (gold-pale) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor GoldPaleColor = FLinearColor(FColor(0xE8, 0xCD, 0x8E));
+
+	/** 버튼 바탕 (button-bg) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor ButtonColor = FLinearColor(FColor(0x14, 0x12, 0x10));
+
+	/** 도전 버튼 테두리, 마감이 가까운 시간 막대 (hp) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor DangerColor = FLinearColor(FColor(0xD2, 0x34, 0x40));
+
+	/** 경고 문구, 도전 버튼 글자 (text-dialog) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor TextColor = FLinearColor(FColor(0xDA, 0xD3, 0xC5));
+
+	/** 지나가기 버튼 글자 (text-dialog-sub) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor ButtonSubTextColor = FLinearColor(FColor(0xB8, 0xB0, 0xA2));
+
+	/** 남은 시간 글자 (text-sub) */
+	UPROPERTY(EditAnywhere, Category = "Look")
+	FLinearColor TextSubColor = FLinearColor(FColor(0xA9, 0x9D, 0x86));
+
+	/** 고르지 않은 버튼 불투명도 */
+	UPROPERTY(EditAnywhere, Category = "Look", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float UnpickedOpacity = 0.45f;
+
+	/** 남은 시간이 이 초 이하면 막대를 DangerColor로 */
+	UPROPERTY(EditAnywhere, Category = "Look", meta = (ClampMin = "0.0"))
+	float WarningSeconds = 5.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	float PanelWidth = 560.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	FMargin PanelPadding = FMargin(36.0f, 32.0f, 36.0f, 28.0f);
+
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	FMargin ButtonPadding = FMargin(24.0f, 15.0f, 24.0f, 15.0f);
+};
+
 /**
  * 프로젝트 설정 → Game → WH UI. UI 매니저가 띄우는 위젯 클래스를 한 곳에서 지정한다.
  * C++에 에셋 경로를 하드코딩하지 않는다.
@@ -1042,6 +1117,10 @@ public:
 	/** U 캐릭터 정보 창 */
 	UPROPERTY(Config, EditAnywhere, Category = "Character Info")
 	FWHCharacterInfoSettingsStruct CharacterInfo;
+
+	/** 무한 도전 선택 창 */
+	UPROPERTY(Config, EditAnywhere, Category = "Inf Challenge")
+	FWHInfChallengeChoiceSettingsStruct InfChallengeChoice;
 
 	/** C++로 만드는 UI 버튼을 누를 때 소리 (WBP 버튼은 각자 버튼 스타일의 Pressed Sound) */
 	UPROPERTY(Config, EditAnywhere, Category = "Sound")
