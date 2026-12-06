@@ -193,6 +193,8 @@ public:
 			&& RoomState == EWHRoomStateType::Unvisited;
 	}
 
+	bool AllowsClearRewardChest() const { return bAllowClearRewardChest; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -208,6 +210,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly,
 		Category = "WH|Room|Start")
 	bool bRequireStartTrigger = false;
+
+	/** 일반 방 클리어 보상 상자(DA_WHDungeonConfig RoomReward) 대상인지. 자기 보상이 있는 방(예: 보물 구역이 있는 오두막)은 끈다 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "WH|Room|Reward")
+	bool bAllowClearRewardChest = true;
 
 private:
 	UFUNCTION()

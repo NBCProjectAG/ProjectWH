@@ -19,6 +19,8 @@
 #include "WH/Core/WHGameState.h"
 #include "WH/Core/WHPlayerController.h"
 #include "WH/Interaction/WHBonfire.h"
+#include "WH/Interaction/WHTreasureChest.h"
+#include "WH/Monster/WHMonsterCharacterBase.h"
 #include "TimerManager.h"
 
 namespace
@@ -42,6 +44,8 @@ void UWHRoomProgression::Start(ADungeonGenerator* Generator, const UWHFloorModeD
 	CountdownSeconds = Config->RoomAdvanceCountdownSeconds;
 	FadeSeconds = Config->RoomTransitionFadeSeconds;
 	ArrivalHoldSeconds = Config->RoomArrivalHoldSeconds;
+	RoomClearChestChance = Config->RoomClearChestChance;
+	RoomClearChestClass = Config->RoomClearChestClass;
 	Connections = Generator->GetConnections();
 	CurrentRoom = Generator->GetStartRoom();
 	for (ADungeonRoomBase* NodeRoom : Generator->GetRooms()) NodeRooms.Add(NodeRoom);
@@ -239,7 +243,54 @@ void UWHRoomProgression::HandleRoomStateChanged(UWHRoomComponent* Room)
 		return;
 	}
 
+	TrySpawnRoomClearChest(Room);
 	RefreshPortals();
+}
+
+void UWHRoomProgression::TrySpawnRoomClearChest(UWHRoomComponent* Room) const
+{
+	if (!RoomClearChestClass
+		|| !Room->AllowsClearRewardChest()
+		|| Room->GetRoomType() != EWHRoomType::Normal
+		|| Room->GetCompletionResult() != EWHRoomCompletionResultType::Success)
+	{
+		return;
+	}
+
+	// 마지막에 쓰러진 몬스터. 몬스터 없이 끝난 방(전투 없음)은 상자도 없다
+	const AWHMonsterCharacterBase* LastDead = nullptr;
+	for (AActor* Actor : Room->GetRoomMonsters())
+	{
+		const AWHMonsterCharacterBase* Monster = Cast<AWHMonsterCharacterBase>(Actor);
+		if (IsValid(Monster) && Monster->IsDead()
+			&& (!LastDead || Monster->GetDeathTimeSeconds() > LastDead->GetDeathTimeSeconds()))
+		{
+			LastDead = Monster;
+		}
+	}
+	if (!LastDead || FMath::FRand() >= RoomClearChestChance)
+	{
+		return;
+	}
+
+	// 공중·경사에서 쓰러진 경우를 위해 바닥에 내려 놓는다
+	UWorld* World = GetWorld();
+	FVector Location = LastDead->GetActorLocation();
+	FHitResult Hit;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(RoomClearChest), false, LastDead);
+	if (World->LineTraceSingleByChannel(Hit, Location + FVector(0.f, 0.f, 100.f), Location - FVector(0.f, 0.f, 1000.f), ECC_WorldStatic, Query))
+	{
+		Location = Hit.ImpactPoint;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	AWHTreasureChest* Chest = World->SpawnActor<AWHTreasureChest>(RoomClearChestClass, Location, FRotator(0.f, LastDead->GetActorRotation().Yaw, 0.f), Params);
+	if (Chest)
+	{
+		Room->AddRoomActor(Chest);
+		UE_LOG(LogTemp, Log, TEXT("[WHRoomProgression] %s clear reward chest at %s"), *GetNameSafe(Room->GetOwner()), *Location.ToCompactString());
+	}
 }
 
 void UWHRoomProgression::HandleRoomCombatStarted(UWHRoomComponent* Room)

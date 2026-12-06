@@ -56,6 +56,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Monster|State")
 	bool IsDead() const { return bIsDead; }
 
+	/** 서버: 쓰러진 월드 시각. 살아 있으면 -1 */
+	double GetDeathTimeSeconds() const { return DeathTimeSeconds; }
+
 	/** 몬스터 종류 (도감/처치 수/사망 원인). DT_WHMonsters 행과 같은 태그 */
 	UFUNCTION(BlueprintPure, Category = "Monster|Species")
 	FGameplayTag GetSpeciesTag() const { return SpeciesTag; }
@@ -259,6 +262,8 @@ protected:
 
 	UPROPERTY(ReplicatedUsing = OnRep_IsDead, BlueprintReadOnly, Category = "Monster|State")
 	bool bIsDead = false;
+
+	double DeathTimeSeconds = -1.0;
 
 	// 체력 변경 구독 해제용ㅇ
 	FDelegateHandle HealthChangedDelegateHandle;
