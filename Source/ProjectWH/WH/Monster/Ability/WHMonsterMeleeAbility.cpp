@@ -129,6 +129,8 @@ void UWHMonsterMeleeAbility::ActivateAbility(
                 || ActiveAttackPattern.AdditionalHitboxIds.Contains(Box->HitboxId))
             {
                 Box->OnWeaponContact.AddUniqueDynamic(this, &ThisClass::OnWeaponHit);
+                if (ActiveAttackPattern.PatternName == TEXT("LungeBite") && Box->HitboxId == TEXT("Bite"))
+                    Box->OnWindowFinished.AddUObject(this, &ThisClass::OnBiteWindowFinished);
                 Box->BeginAttack();
                 ActiveHitboxes.Add(Box);
             }
@@ -321,6 +323,7 @@ void UWHMonsterMeleeAbility::EndAbility(
         if (auto* Box = WeakBox.Get())
         {
             Box->OnWeaponContact.RemoveDynamic(this, &ThisClass::OnWeaponHit);
+            Box->OnWindowFinished.RemoveAll(this);
             Box->EndAttack();
         }
     ActiveHitboxes.Reset();
@@ -331,6 +334,7 @@ void UWHMonsterMeleeAbility::EndAbility(
         World->GetTimerManager().ClearTimer(
             AttackTurnTimerHandle);
         World->GetTimerManager().ClearTimer(PatternLungeTimerHandle);
+        World->GetTimerManager().ClearTimer(MissRecoveryTimer);
     }
 
     AttackTurnTarget.Reset();
@@ -818,7 +822,30 @@ void UWHMonsterMeleeAbility::OnWeaponHit(const FHitResult& Hit)
     Spec.Data->GetContext().AddHitResult(Hit,true);
     // 기존 타격표와 전투 계산을 그대로 사용하고, 맞았는지를 결정하는 부분만 교체한다.
     FWHCombatStatics::StampDamageRow(*Spec.Data.Get(),DamageId,Monster);
+    // Dodged damage still goes through the attribute set to trigger the player dodge feedback.
+    static const FGameplayTag DodgingTag = FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"));
+    bHitProcessed |= !ASC->HasMatchingGameplayTag(DodgingTag);
     ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+}
+
+void UWHMonsterMeleeAbility::OnBiteWindowFinished()
+{
+    if (IsActive() && !bHitProcessed)
+    {
+        // Leave notify processing before stopping the montage that owns the window.
+        MissRecoveryTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(
+            this, &ThisClass::RecoverFromMissedBite);
+    }
+}
+
+void UWHMonsterMeleeAbility::RecoverFromMissedBite()
+{
+    auto* ASC = GetAbilitySystemComponentFromActorInfo();
+    if (!IsActive() || bHitProcessed || !ASC || ASC->GetAnimatingAbility() != this
+        || ASC->GetCurrentMontage() != ActiveAttackPattern.Montage.Get()) return;
+
+    ASC->CurrentMontageStop(0.12f);
+    OnAttackCompleted();
 }
 
 void UWHMonsterMeleeAbility::BeginPatternLunge()

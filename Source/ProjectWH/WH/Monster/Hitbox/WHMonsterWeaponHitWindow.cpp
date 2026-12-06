@@ -16,5 +16,9 @@ void UWHMonsterWeaponHitWindow::NotifyEnd(USkeletalMeshComponent* Mesh, UAnimSeq
     if (!Mesh || !Mesh->GetOwner()) return;
     TInlineComponentArray<UWHMonsterWeaponHitbox*> Hitboxes(Mesh->GetOwner());
     for (auto* Box : Hitboxes)
-        if (HitboxId.IsNone() || Box->HitboxId == HitboxId) Box->CloseWindow();
+        if ((HitboxId.IsNone() || Box->HitboxId == HitboxId) && Box->IsHitWindowOpen())
+        {
+            Box->CloseWindow();
+            Box->OnWindowFinished.Broadcast();
+        }
 }

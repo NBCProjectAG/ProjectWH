@@ -81,6 +81,7 @@ public:
     bool CanChooseSpell() const;
     bool CanUsePreTransformMagic() const;
     bool CanUseRain() const;
+    bool StartLastStand(APawn* Target, const FVector& Floor);
     bool TryCastRain(APawn* Target, float Now);
     UFUNCTION(BlueprintCallable, Category="Lich") bool CastAt(APawn* Target);
     UPROPERTY(EditDefaultsOnly,Category="리치|검은 구", meta=(DisplayName="검은 구 시전 모션", ToolTip="오른손에 구체를 모아 발사할 때 재생하는 모션입니다.")) TObjectPtr<UAnimSequence> CastAnimation;

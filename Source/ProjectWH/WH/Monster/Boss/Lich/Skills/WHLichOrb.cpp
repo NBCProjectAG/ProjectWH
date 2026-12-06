@@ -571,6 +571,20 @@ bool UWHLichOrbCast::CanUsePreTransformMagic() const
     return !AI || !AI->IsTransformedReaper();
 }
 
+bool UWHLichOrbCast::StartLastStand(APawn* Target, const FVector& Floor)
+{
+    if (!CanChooseSpell() || IsValid(Finale) || !Rain || !IsValid(Target)) return false;
+    FActorSpawnParameters Params;
+    Params.Owner = GetOwner();
+    auto* Field = GetWorld()->SpawnActor<AWHLichRainFinale>(Floor, FRotator::ZeroRotator, Params);
+    if (!Field) return false;
+    if (!Field->Start(this, Target, true)) { Field->Destroy(); return false; }
+    Finale = Field;
+    Casting = true;
+    Aim = Target;
+    return true;
+}
+
 bool UWHLichOrbCast::CanUseRain() const
 {
     return CanUsePreTransformMagic() && Rain && RainAnimation && Rain->bEnabled && Rain->RainClass && !Rain->ActiveRain.IsValid()
