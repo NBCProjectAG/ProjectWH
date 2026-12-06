@@ -92,10 +92,6 @@ void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attr
 	{
 		NewValue = FMath::Max(NewValue, 1.f);
 	}
-	else if (Attribute == GetProjectileBonusCountAttribute())
-	{
-		NewValue = FMath::Max(NewValue, 0.f);
-	}
 	else if (Attribute == GetSkillCooldownReductionPercentAttribute())
 	{
 		NewValue = FMath::Clamp(NewValue, 0.f, 0.9f);

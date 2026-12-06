@@ -68,6 +68,7 @@ public:
 	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, ProjectileCount)
 
 	// 투사체(SpawnFannedProjectiles: 기본 공격·스킬1)에만 더하는 수. 스킬2 장판 수엔 안 들어간다 (유물 300012)
+	// 음수도 된다 (공용 증강 3단계: 공용 8 + 전용 -1 = 투사체 7). 합계는 쓰는 쪽에서 1 이상으로 막는다
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_ProjectileBonusCount, Category = "Attributes")
 	FGameplayAttributeData ProjectileBonusCount;
 	WH_ATTRIBUTE_ACCESSORS(UWHCharacterAttributeSet, ProjectileBonusCount)
