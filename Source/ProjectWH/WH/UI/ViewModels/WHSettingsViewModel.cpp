@@ -125,6 +125,7 @@ void UWHSettingsViewModel::ForceClose()
 	{
 		StopWaiting();
 		RevertKeys();
+		PlayVolumes(Saved);
 		Super::Close();
 	}
 }
@@ -169,6 +170,7 @@ void UWHSettingsViewModel::DiscardAndClose()
 {
 	RevertKeys();
 	Pending = Saved;
+	PlayVolumes(Saved);
 	Super::Close();
 }
 
@@ -340,6 +342,7 @@ void UWHSettingsViewModel::ResetTab()
 		{
 			Pending.Volumes[Channel] = GetDefault<UWHGameUserSettings>()->GetVolume(static_cast<EWHVolumeChannelType>(Channel));
 		}
+		PlayVolumes(Pending);
 		break;
 	default:
 		if (const UWHGameUserSettings* UserSettings = UWHGameUserSettings::Get())
@@ -611,7 +614,20 @@ void UWHSettingsViewModel::SetUIVolume(float Value)
 void UWHSettingsViewModel::SetVolume(int32 Channel, float Value)
 {
 	Pending.Volumes[Channel] = FMath::Clamp(FMath::RoundToFloat(Value), 0.0f, 100.0f) / 100.0f;
+	PlayVolumes(Pending);
 	RefreshValues();
+}
+
+void UWHSettingsViewModel::PlayVolumes(const FValues& Values) const
+{
+	if (UWHGameUserSettings* UserSettings = UWHGameUserSettings::Get())
+	{
+		for (int32 Channel = 0; Channel < static_cast<int32>(UE_ARRAY_COUNT(Values.Volumes)); ++Channel)
+		{
+			UserSettings->SetVolume(static_cast<EWHVolumeChannelType>(Channel), Values.Volumes[Channel]);
+		}
+		UserSettings->ApplyAudioVolumes(GetController());
+	}
 }
 
 void UWHSettingsViewModel::PickWindowMode(int32 Index)

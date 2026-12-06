@@ -69,6 +69,7 @@ private:
  *  - 탭: 키 설정(키 + 마우스 감도·반전) / 사운드(음량 4개) / 화면(화면 모드·해상도)
  *  - 바꾼 값은 탭을 오가도 남고, 적용을 눌러야 저장된다. 취소·ESC는 버리고 닫는다 (바꾼 게 있으면 확인창).
  *  - 키는 바꾸는 즉시 입력 사용자 설정(메모리)에 들어가고, 취소하면 열 때 키로 되돌린다. 저장은 적용 때.
+ *  - 음량도 바를 움직이는 즉시 들리고, 취소하면 열 때 음량으로 되돌린다. 저장은 적용 때.
  *  - 키 입력 대기 중의 다음 키는 UI 매니저의 Slate 입력 전처리기가 HandleCapturedKey로 넘긴다.
  *  - 해상도·화면 모드는 적용 후 확인창에서 N초 안에 유지를 안 누르면 되돌린다.
  */
@@ -308,6 +309,8 @@ private:
 
 	void SetTab(int32 InTabIndex);
 	void SetVolume(int32 Channel, float Value);
+	/** 음량을 저장하지 않고 바로 들리게 한다 (게임 사용자 설정 메모리 + 믹스) */
+	void PlayVolumes(const FValues& Values) const;
 	void SetInvertLookX(bool bInvert);
 	void SetInvertLookY(bool bInvert);
 	void RefreshValues();
