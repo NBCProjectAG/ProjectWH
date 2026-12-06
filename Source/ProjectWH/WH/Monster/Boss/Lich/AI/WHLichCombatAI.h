@@ -72,8 +72,11 @@ public:
     bool FindEscapeDestination(const APawn& Threat, float Distance, FVector& Destination) const;
     void PlayCombatBlinkVeil(bool bArrival) { ShowBlinkVeil(GetOwner()->GetActorLocation(), bArrival); }
     bool UsesEmpoweredOrb() const { return CombatPhase != ECombatPhase::One; }
+    UAnimSequence* GetReaperIdle() const { return ReaperIdle; }
     USkeletalMeshComponent* GetReaperVisual() const { return ReaperVisual; }
     float GetReaperHeight() const { return ReaperHeight; }
+    UPROPERTY(EditDefaultsOnly, Category="리치|최후의 발악", meta=(DisplayName="발동 체력 비율", ClampMin="0", ClampMax="1"))
+    float LastStandHealthRatio = .1f;
     bool IsTransformedReaper() const { return bReaperForm; }
     bool TryBeginMarshWave(class UWHLichDeadWave& Wave);
     bool Plan();
@@ -120,6 +123,7 @@ private:
     bool bVesselRitual = false;
     bool bPhaseChangePending = false;
     TArray<TWeakObjectPtr<class AWHLichLifeVessel>> LifeVessels;
+    bool bSpentLastStand = false;
     enum class EAction : uint8 { Approach, Rain, Orb, Extra, RearBlinkSlash, ChargedSlash, ReaperSweep };
     struct FStep { EAction Action; UWHLichPlannedSkill* Skill=nullptr; };
     UPROPERTY(Transient) TObjectPtr<UWHLichOrbCast> Spells;

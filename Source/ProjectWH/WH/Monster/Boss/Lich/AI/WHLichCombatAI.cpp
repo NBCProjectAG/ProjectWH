@@ -240,6 +240,25 @@ bool UWHLichCombatAI::Plan()
             Players.Add(Pawn);
     }
 
+    if (bReaperForm && !bSpentLastStand && CombatArena)
+    {
+        const auto* ASC = Boss->GetAbilitySystemComponent();
+        const auto* Stats = ASC ? ASC->GetSet<UWHCharacterAttributeSet>() : nullptr;
+        FVector Floor;
+        if (Stats && Stats->GetHealth() > 0.f && Stats->GetHealth() <= Stats->GetMaxHealth()*LastStandHealthRatio
+            && GetArenaGroundCenter(Floor))
+        {
+            for (APawn* Player : Players)
+            {
+                if (!CombatArena->ContainsLocation(Player->GetActorLocation())) continue;
+                if (!Spells->StartLastStand(Player, Floor)) break;
+                bSpentLastStand = true;
+                if (Walk) Walk->RequestWalkVelocity(FVector::ZeroVector);
+                if (auto* Controller = Cast<AAIController>(Boss->GetController())) Controller->StopMovement();
+                return true;
+            }
+        }
+    }
     // Search per target. Range is a predicted horizontal distance; Grip and Fired are facts.
     // Only the first action is committed. Predicted grip must be observed before a follow-up.
     struct FState { float Range; bool Grip; bool Fired; };

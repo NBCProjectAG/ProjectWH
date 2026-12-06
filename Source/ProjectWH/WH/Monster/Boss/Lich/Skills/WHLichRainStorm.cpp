@@ -20,6 +20,12 @@ constexpr float LockLead = .50f;
 constexpr float FinaleLead = 1.f;
 constexpr float StrikeSpread = .37f;
 constexpr float ArcLife = .10f;
+constexpr int32 SkyBeamCount = 16;
+static_assert(SkyBeamCount <= 16, "VisibleSkyContacts has one bit per sky beam.");
+constexpr float SkyBeamRadius = 180.f;
+constexpr float SkyBeamHeight = 2400.f;
+constexpr float SkyBeamFall = .09f;
+constexpr float SkyBeamAfterglow = .27f;
 
 // A permutation of 48 temporal slots mixes all three distance bands.
 float StrikeDelay(int32 Seed,int32 Volley,int32 Index)
@@ -42,6 +48,11 @@ constexpr int32 BandCounts[] = {20,16,11};
 
 }
 
+float AWHLichRainFinale::StormImpactRadius(int32 Site) const
+{
+    return bLastStand && SkySiteIndices.Contains(Site) ? SkyBeamRadius : StrikeRadius;
+}
+
 FVector AWHLichRainFinale::StrikeLocation(int32 Index) const
 {
     if (Index==StormSites.Num()) return StormTracked;
@@ -51,6 +62,9 @@ FVector AWHLichRainFinale::StrikeLocation(int32 Index) const
 void AWHLichRainFinale::PickStormSites()
 {
     StormSites.Reset();
+    SkySiteIndices.Reset();
+    constexpr int32 LasersPerBand[]={2,8,6};
+    static_assert(LasersPerBand[0]+LasersPerBand[1]+LasersPerBand[2]==SkyBeamCount);
     StormSites.Reserve(47);
     const FTransform Arena=GetActorTransform();
     const FVector Local=Arena.InverseTransformPosition(GetOwner()->GetActorLocation());
@@ -68,15 +82,17 @@ void AWHLichRainFinale::PickStormSites()
     // Keep a capsule-wide radial passage past the near/middle boundary.
     const FVector2D ExitEnd=Center+Exit*(Near+StrikeRadius*2.);
     const FVector2D Route=ExitEnd-Center;
-    const auto InPassage=[&](const FVector2D& Point)
+    const auto InPassage=[&](const FVector2D& Point,float Radius)
     {
         const double Along=FMath::Clamp(FVector2D::DotProduct(Point-Center,Route)/FMath::Max(1.,Route.SizeSquared()),0.,1.);
-        return (Point-Center-Along*Route).SizeSquared()<FMath::Square(StrikeRadius+95.);
+        return (Point-Center-Along*Route).SizeSquared()<FMath::Square(Radius+95.);
     };
     for (int32 Band=0;Band<3;++Band)
     {
-        for (int32 I=0;I<BandCounts[Band];++I)
+        for (int32 I=0;I<(bLastStand ? (Band == 0 ? 4 : Band == 1 ? 16 : 27) : BandCounts[Band]);++I)
         {
+            const bool Laser=bLastStand && I<LasersPerBand[Band];
+            const float Footprint=Laser ? SkyBeamRadius : StrikeRadius;
             const double Inner=Edges[Band],Outer=Edges[Band+1];
             // The far corner also supplies a valid ray in narrow or off-centre arenas.
             FVector2D Site=Center+(Corner-Center).GetSafeNormal()*R.FRandRange(Inner,Outer);
@@ -93,15 +109,16 @@ void AWHLichRainFinale::PickStormSites()
                 if (Limit<=Inner) continue;
                 const double Radius=FMath::Sqrt(FMath::Lerp(Inner*Inner,Limit*Limit,double(R.FRand())));
                 const FVector2D Candidate=Center+Dir*Radius;
-                if (InPassage(Candidate)) continue;
+                if (InPassage(Candidate,Footprint)) continue;
                 const FVector World=Arena.TransformPosition(FVector(Candidate,0));
                 double Separation=TNumericLimits<double>::Max();
                 for (const FVector& Other : StormSites)
                     Separation=FMath::Min(Separation,FVector::DistSquared2D(Other,World));
                 if (Separation>BestSeparation) {Site=Candidate;BestSeparation=Separation;}
-                if (Separation>=FMath::Square(2.*StrikeRadius)) break;
+                if (Separation>=FMath::Square(2.*Footprint)) break;
             }
-            if (BestSeparation<0. && InPassage(Site)) continue;
+            if (BestSeparation<0. && InPassage(Site,Footprint)) continue;
+            if (Laser) SkySiteIndices.Add(StormSites.Num());
             StormSites.Add(Arena.TransformPosition(FVector(Site,0)));
         }
     }
@@ -110,7 +127,7 @@ void AWHLichRainFinale::PickStormSites()
 void AWHLichRainFinale::UpdateStorm(float Age,const TArray<ACharacter*>& Players)
 {
     const float Last = RainSeconds-FinaleLead;
-    if (StormStrikeTime<0.f || (bStrikeSpent && Age>=StormStrikeTime+StrikeSpread+ArcLife && StormStrikeTime+1.f<=Last+.001f))
+    if (StormStrikeTime<0.f || (bStrikeSpent && Age>=StormStrikeTime+StrikeSpread+(bLastStand ? SkyBeamAfterglow : ArcLife) && StormStrikeTime+1.f<=Last+.001f))
     {
         StormStrikeTime=StormStrikeTime<0.f ? FMath::Min(2.f,Last) : StormStrikeTime+1.f;
         ++StormVolley;
@@ -139,14 +156,15 @@ void AWHLichRainFinale::UpdateStorm(float Age,const TArray<ACharacter*>& Players
     for (ACharacter* Player : Players)
     {
         if (StormVictims.Contains(Player)) continue;
-        const auto Inside = [&](const FVector& Center)
+        const auto Inside = [&](int32 Site)
         {
+            const FVector Center=StrikeLocation(Site);
             const auto* Capsule=Player->GetCapsuleComponent();
-            return FVector::Dist2D(Player->GetActorLocation(),Center)<=StrikeRadius
+            return FVector::Dist2D(Player->GetActorLocation(),Center)<=StormImpactRadius(Site)
                 && FMath::Abs(Player->GetActorLocation().Z-Center.Z)<Capsule->GetScaledCapsuleHalfHeight()+220.f;
         };
         bool bHit=false;
-        for(int32 I=0;I<Count && !bHit;++I) bHit=(Due&(uint64(1)<<I)) && Inside(StrikeLocation(I));
+        for(int32 I=0;I<Count && !bHit;++I) bHit=(Due&(uint64(1)<<I)) && Inside(I);
         if (!bHit) continue;
         auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
         if (!ASC || FWHCombatStatics::IsInvulnerable(ASC) || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging")))) continue;
@@ -273,10 +291,155 @@ void AWHLichRainFinale::RenderThunder(float Since, int32 Count)
     }
 }
 
+namespace
+{
+constexpr int32 ArcLinks=10;
+constexpr int32 ArcBranches=2;
+}
+
+bool AWHLichRainFinale::RenderSkyContact(int32 Slot,const FVector& Ground,float T)
+{
+    const uint16 Bit=uint16(1u<<Slot);
+    const bool Visible=T>=0.f && T<SkyBeamAfterglow;
+    if (!Visible && !(VisibleSkyContacts&Bit)) return false;
+    if (Visible) VisibleSkyContacts|=Bit;
+    else VisibleSkyContacts&=~Bit;
+    const FTransform Hidden(FQuat::Identity,FVector::ZeroVector,FVector::ZeroVector);
+    FTransform Ring=Hidden;
+    float Opacity=0.f;
+    if (T>=0.f && T<SkyBeamAfterglow)
+    {
+        const float Age=T/SkyBeamAfterglow;
+        const float Radius=FMath::Lerp(SkyBeamRadius*.8f,380.f,1.f-FMath::Square(1.f-Age));
+        FVector Surface=Ground;
+        Surface.Z=FMath::Max(Ground.Z,GetMarshSurfaceZ())+3.f;
+        Ring=FTransform(FQuat::Identity,Surface,FVector(Radius*.02f,Radius*.02f,1.f));
+        Opacity=1.f-FMath::SmoothStep(.40f,1.f,Age);
+    }
+    SkyRipples->SetCustomDataValue(Slot,0,Opacity,false);
+    SkyRipples->UpdateInstanceTransform(Slot,Ring,true,false,true);
+
+    // Reveal only the moving section of each fixed zigzag, keeping adjacent links joined.
+    for (int32 Branch=0; Branch<ArcBranches; ++Branch)
+    {
+        // A strike keeps its shape across frames and across clients.
+        FRandomStream Shape(HashCombineFast(GetTypeHash(StormSeed),GetTypeHash(StormVolley*64+Slot*2+Branch)));
+        float Angle=Shape.FRandRange(-PI,PI);
+        const float Twist=Shape.FRandRange(-2.1f,2.1f);
+        const float Delay=Branch==0 ? 0.f : Shape.FRandRange(.012f,.048f);
+        const float Travel=Shape.FRandRange(.145f,.195f);
+        const float Head=FMath::Max(0.f,(T-Delay)/Travel);
+        const float Tail=FMath::Max(0.f,Head-Shape.FRandRange(.26f,.53f));
+        const float Height=SkyBeamHeight*(Branch==0 ? 1.f : Shape.FRandRange(.62f,.95f));
+        const float Width=Shape.FRandRange(.14f,.25f);
+        FVector Points[ArcLinks+1];
+        for (int32 J=0; J<=ArcLinks; ++J)
+        {
+            Angle+=Twist/ArcLinks+Shape.FRandRange(-.92f,.92f);
+            const float Rad=SkyBeamRadius*Shape.FRandRange(1.06f,1.39f);
+            const float Jitter=J==0 || J==ArcLinks ? 0.f : Shape.FRandRange(-.34f,.34f);
+            Points[J]=Ground+FVector(Rad*FMath::Cos(Angle),Rad*FMath::Sin(Angle),Height*(J+Jitter)/ArcLinks);
+        }
+        for (int32 K=0; K<ArcLinks; ++K)
+        {
+            const int32 Index=(Slot*ArcBranches+Branch)*ArcLinks+K;
+            FTransform Link=Hidden;
+            const float A=FMath::Max(0.f,Tail*ArcLinks-K);
+            const float B=FMath::Min(1.f,Head*ArcLinks-K);
+            if (B>A && T>=0.f && T<SkyBeamAfterglow)
+            {
+                const FVector Start=Points[K], Segment=Points[K+1]-Start;
+                const FVector Axis=Segment*(B-A);
+                Link=FTransform(FRotationMatrix::MakeFromZ(Axis).ToQuat(),Start+Segment*((A+B)*.5f),
+                    FVector(Width,Width,Axis.Size()*.0102f));
+                SkyElectricity->SetCustomDataValue(Index,0,Ground.Z,false);
+            }
+            SkyElectricity->UpdateInstanceTransform(Index,Link,true,false,true);
+        }
+    }
+    return true;
+}
+
+void AWHLichRainFinale::RenderSkyBarrage(float Age)
+{
+    const bool Active = Beat<=ELichRainBeat::Locked && Age<RainSeconds && StormStrikeTime>=0.f;
+    const float Cover = FMath::SmoothStep(0.f,1.25f,Age) *
+        (1.f-FMath::SmoothStep(RainSeconds-.65f,RainSeconds+.4f,Age));
+    StormCeiling->SetVisibility(Cover > 0.f);
+    if (Cover > 0.f && Extent.GetMin() > 0.f)
+    {
+        if (!StormCeilingMID)
+        {
+            StormCeiling->SetRelativeLocation(FVector(0,0,SkyBeamHeight+18.f));
+            const float HalfSize = Extent.Size()+SkyBeamHeight*9.f;
+            StormCeiling->SetRelativeScale3D(FVector(HalfSize*.02f,HalfSize*.02f,1.f));
+            StormCeilingMID=StormCeiling->CreateDynamicMaterialInstance(0);
+        }
+        if (StormCeilingMID) StormCeilingMID->SetScalarParameterValue(TEXT("Cover"),Cover);
+    }
+    const bool ShowFlashes=Active && Beat==ELichRainBeat::Rain && Age<RainSeconds-2.3f;
+    CloudFlashes->SetVisibility(ShowFlashes);
+    if (ShowFlashes) EnsureSlots(*CloudFlashes,SkyBeamCount);
+    SkySeals->SetVisibility(Active);
+    SkyBeams->SetVisibility(Active);
+    SkyRipples->SetVisibility(Active);
+    SkyElectricity->SetVisibility(Active);
+    if (!Active) return;
+    bool ContactsChanged=false;
+    EnsureSlots(*SkyBeams,SkyBeamCount);
+    EnsureSlots(*SkySeals,SkyBeamCount);
+    EnsureSlots(*SkyRipples,SkyBeamCount);
+    EnsureSlots(*SkyElectricity,SkyBeamCount*ArcBranches*ArcLinks);
+    for (int32 I=0; I<SkyBeamCount; ++I)
+    {
+        const int32 Site=SkySiteIndices.IsValidIndex(I) ? SkySiteIndices[I] : INDEX_NONE;
+        const bool Last=I==SkyBeamCount-1;
+        FTransform ColumnPose(FQuat::Identity,FVector::ZeroVector,FVector::ZeroVector);
+        FTransform Seal=ColumnPose;
+        FTransform Flash=ColumnPose;
+        ContactsChanged |= RenderSkyContact(I,StormSites.IsValidIndex(Site) ? FVector(StormSites[Site]) : FVector::ZeroVector,
+            StormSites.IsValidIndex(Site) ? Age-StormStrikeTime-StrikeDelay(StormSeed,StormVolley,Site) : -1.f);
+        if (StormSites.IsValidIndex(Site))
+        {
+            const FVector Ground=StormSites[Site];
+            const FVector Top=Ground+FVector::UpVector*SkyBeamHeight;
+            const float T=Age-StormStrikeTime-StrikeDelay(StormSeed,StormVolley,Site);
+            if (ShowFlashes && T>-.36f && T<-SkyBeamFall)
+            {
+                const float Pulse=FMath::SmoothStep(-.36f,-.19f,T)*(1.f-FMath::SmoothStep(-.16f,-SkyBeamFall,T));
+                Flash=FTransform(FQuat::Identity,Top,FVector(12.f*Pulse,10.f*Pulse,1.f));
+            }
+            if (T>=-LightningWarningLeadSeconds && T<SkyBeamAfterglow)
+            {
+                const float Open=FMath::SmoothStep(-LightningWarningLeadSeconds,-SkyBeamFall,T);
+                Seal=FTransform(FRotator(0,0,180),Top,FVector(Open*SkyBeamRadius*.027f));
+            }
+            if (T>=-SkyBeamFall && T<SkyBeamAfterglow)
+            {
+                const float Fall=FMath::Clamp((T+SkyBeamFall)/SkyBeamFall,0.f,1.f);
+                const float Length=SkyBeamHeight*Fall*Fall;
+                const float Fade=1.f-FMath::SmoothStep(.10f,SkyBeamAfterglow,T);
+                const float Width=SkyBeamRadius*.02f*Fade;
+                ColumnPose=FTransform(FQuat::Identity,Top-FVector::UpVector*(Length*.5f),
+                    FVector(Width,Width,Length*.01f));
+            }
+        }
+        if (ShowFlashes) CloudFlashes->UpdateInstanceTransform(I,Flash,true,Last,true);
+        SkySeals->UpdateInstanceTransform(I,Seal,true,Last,true);
+        SkyBeams->UpdateInstanceTransform(I,ColumnPose,true,Last,true);
+    }
+    if (ContactsChanged)
+    {
+        SkyRipples->MarkRenderStateDirty();
+        SkyElectricity->MarkRenderStateDirty();
+    }
+}
+
 void AWHLichRainFinale::RenderStorm(float Age)
 {
     const bool Active = Age<RainSeconds && Beat<ELichRainBeat::Fire && GetOwner() && Extent.GetMin()>0;
     StormInk->SetVisibility(Active);
+    if (bLastStand) RenderSkyBarrage(Age);
     bool ShowWarnings=false,ShowBolts=false;
     if (Active)
     {
@@ -329,7 +492,8 @@ void AWHLichRainFinale::RenderStorm(float Age)
                     {
                         FVector WarningPosition = StrikeLocation(K);
                         WarningPosition.Z = FMath::Max(WarningPosition.Z + 4., GetMarshSurfaceZ() + 1.);
-                        const FTransform Mark(FQuat::Identity,WarningPosition,FVector(StrikeRadius*.02f,StrikeRadius*.02f,1));
+                        const float Radius=StormImpactRadius(K);
+                        const FTransform Mark(FQuat::Identity,WarningPosition,FVector(Radius*.02f,Radius*.02f,1));
                         StormWarnings->UpdateInstanceTransform(K,Mark,true,false,true);
                         DirtyWarnings=true;
                     }

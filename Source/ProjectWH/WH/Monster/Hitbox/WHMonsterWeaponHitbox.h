@@ -41,6 +41,8 @@ public:
     UPROPERTY(BlueprintAssignable, Category="Monster|Hitbox")
     FWHMonsterWeaponContact OnWeaponContact;
 
+    FSimpleMulticastDelegate OnWindowFinished;
+
     // 기본은 플레이어 Pawn만 검사. 끄면 다른 Pawn도 전달하므로 수신 쪽에서 아군을 제외해야 함
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Hitbox")
     bool bOnlyPlayerTargets = true;

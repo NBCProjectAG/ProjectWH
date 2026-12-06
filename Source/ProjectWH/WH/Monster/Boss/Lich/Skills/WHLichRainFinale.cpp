@@ -1,4 +1,6 @@
 #include "WHLichRainFinale.h"
+#include "TimerManager.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundAttenuation.h"
@@ -132,8 +134,9 @@ void UpdateImpactMotes(UInstancedStaticMeshComponent& Mesh, float Age, float Str
     else Mesh.BatchUpdateInstancesTransforms(0,Poses,false,true,true);
 }
 // Speed near the caster matters for dodging. Let long arena beams finish filling promptly.
-float BeamTravel(float Age, float Distance)
+float BeamTravel(float Age, float Distance, bool bLastStand)
 {
+    if (bLastStand) return Distance * FMath::SmoothStep(0.f, .85f, Age);
     return FMath::Clamp(Age * 3800.f + Distance * FMath::SmoothStep(.12f, .40f, Age), 0.f, Distance);
 }
 bool LivingPlayer(ACharacter* P)
@@ -191,6 +194,10 @@ AWHLichRainFinale::AWHLichRainFinale()
     static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FX(TEXT("/Game/WH/Monster/VFX/Lich/Flick/NS_LichFlickFlash"));
     static ConstructorHelpers::FObjectFinder<UAnimSequence> BeamMotion(TEXT("/Game/WH/Monster/BP/Anima/Lich/Manny/A_Lich_RainBeam_Right"));
     BeamCastAnimation = BeamMotion.Object;
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Reach(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/A_Reaper_IdleToPalmReach"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Return(TEXT("/Game/WH/Monster/Mesh/Lich/AbyssalReaper/A_Reaper_PalmReach_ToIdle"));
+    PalmReach = Reach.Object;
+    PalmReturn = Return.Object;
     Drops=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("ArenaRain"));
     Line=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BeamWarning"));
     Charge=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PalmCharge"));
@@ -208,7 +215,22 @@ AWHLichRainFinale::AWHLichRainFinale()
     StormInk=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("StormInk"));
     StormWarnings=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("StormLightningWarnings"));
     StormArcs=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("StormLightning"));
-    for (auto* Part : {StormInk.Get(),StormWarnings.Get(),StormArcs.Get()})
+    StormCeiling=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LastStandStormCeiling"));
+    StormCeiling->SetupAttachment(RootComponent);
+    StormCeiling->SetStaticMesh(Plane.Object);
+    StormCeiling->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    StormCeiling->SetCanEverAffectNavigation(false);
+    StormCeiling->SetCastShadow(false);
+    StormCeiling->SetVisibility(false);
+    StormCeiling->SetTranslucentSortPriority(-5);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> CloudMat(TEXT("/Game/WH/Monster/VFX/Lich/RainFinale/M_LastStandStormCeiling"));
+    StormCeiling->SetMaterial(0,CloudMat.Object);
+    CloudFlashes=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("LastStandCloudFlashes"));
+    SkySeals=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("LastStandSkySeals"));
+    SkyBeams=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("LastStandSkyBeams"));
+    SkyRipples=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("LastStandImpactRipples"));
+    SkyElectricity=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("LastStandRisingLightning"));
+    for (auto* Part : {StormInk.Get(),StormWarnings.Get(),StormArcs.Get(),SkySeals.Get(),SkyBeams.Get(),SkyRipples.Get(),SkyElectricity.Get(),CloudFlashes.Get()})
     {
         Part->SetupAttachment(RootComponent);
         Part->SetStaticMesh(Sphere.Object);
@@ -225,6 +247,42 @@ AWHLichRainFinale::AWHLichRainFinale()
     Drops->SetMaterial(0,Rain.Object);
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Lane(TEXT("/Game/WH/Monster/VFX/Lich/RainFinale/M_RainFinaleLane"));
     Line->SetMaterial(0,Lane.Object);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Seal(TEXT("/Game/WH/Monster/VFX/Lich/BlackSpear/M_ReaperSpearSeal"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Barrage(TEXT("/Game/WH/Monster/VFX/Lich/RainFinale/M_LastStandSkyColumn"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Shaft(TEXT("/Engine/BasicShapes/Cylinder"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> FlashMat(TEXT("/Game/WH/Monster/VFX/Lich/RainFinale/M_LastStandCloudFlash"));
+    CloudFlashes->SetStaticMesh(Plane.Object);
+    CloudFlashes->SetMaterial(0,FlashMat.Object);
+    CloudFlashes->SetTranslucentSortPriority(-4);
+    SkySeals->SetStaticMesh(Plane.Object);
+    SkySeals->SetMaterial(0,Seal.Object);
+    SkyBeams->SetStaticMesh(Shaft.Object);
+    SkyBeams->SetMaterial(0,Barrage.Object);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Ripple(TEXT("/Game/WH/Monster/VFX/Lich/RainFinale/M_SkyImpactRipple"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Arc(TEXT("/Game/WH/Monster/VFX/Lich/RainFinale/M_SkyArcGradient"));
+    SkyRipples->SetStaticMesh(Plane.Object);
+    SkyRipples->SetMaterial(0,Ripple.Object);
+    SkyRipples->SetNumCustomDataFloats(1);
+    SkyRipples->SetTranslucentSortPriority(2);
+    SkyElectricity->SetNumCustomDataFloats(1);
+    SkyElectricity->SetStaticMesh(Shaft.Object);
+    SkyElectricity->SetMaterial(0,Arc.Object);
+    SkyElectricity->SetTranslucentSortPriority(3);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Light(TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial"));
+    CounterBeam=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlayerCounterBeam"));
+    ClashFlash=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BeamClashPoint"));
+    for (auto* Part : {CounterBeam.Get(),ClashFlash.Get()})
+    {
+        Part->SetupAttachment(RootComponent);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetCanEverAffectNavigation(false);
+        Part->SetCastShadow(false);
+        Part->SetVisibility(false);
+    }
+    CounterBeam->SetStaticMesh(Shaft.Object);
+    ClashFlash->SetStaticMesh(Sphere.Object);
+    CounterBeam->SetMaterial(0,Light.Object);
+    ClashFlash->SetMaterial(0,Light.Object);
     Charge->SetStaticMesh(Sphere.Object); Charge->SetMaterial(0,Spark.Object);
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder"));
     Core->SetStaticMesh(Cylinder.Object); Core->SetMaterial(0,Spark.Object);
@@ -269,8 +327,9 @@ AWHLichRainFinale::AWHLichRainFinale()
     Beam=CreateDefaultSubobject<UNiagaraComponent>(TEXT("Beam"));
     Beam->SetupAttachment(RootComponent); Beam->SetAutoActivate(false); Beam->SetAsset(FX.Object);
 }
-bool AWHLichRainFinale::Start(UWHLichOrbCast* Source, APawn* Target)
+bool AWHLichRainFinale::Start(UWHLichOrbCast* Source, APawn* Target, bool bDesperation)
 {
+    bLastStand = bDesperation;
     auto* AI=GetOwner()->FindComponentByClass<UWHLichCombatAI>();
     if (!AI || !AI->CombatArena || !AI->CombatArena->Bounds || !Source->Rain) return false;
     const auto* Box=AI->CombatArena->Bounds.Get();
@@ -297,6 +356,14 @@ FVector AWHLichRainFinale::Palm() const
 {
     if (auto* C=Cast<ACharacter>(GetOwner()))
     {
+        if (bLastStand)
+            if (const auto* AI=C->FindComponentByClass<UWHLichCombatAI>())
+                if (const auto* Reaper=AI->GetReaperVisual())
+                {
+                    // The axial spike between the blades, in the weapon bone's local space.
+                    static const FVector ShaftTip(-0.09009, -0.46986, 49.39072);
+                    return Reaper->GetSocketTransform(TEXT("Bip001-Prop1")).TransformPosition(ShaftTip);
+                }
         const auto* Mesh = C->GetMesh();
         const FVector Wrist = Mesh->GetSocketLocation(TEXT("hand_r"));
         const FVector Knuckles = (Mesh->GetSocketLocation(TEXT("index_01_r")) +
@@ -315,6 +382,38 @@ void AWHLichRainFinale::ReleaseBeamCurses()
     for (const auto& Target : CursedByBeam)
         if (Target.IsValid()) UWHBansheeRainDebuffComponent::Leave(Target.Get(), this);
     CursedByBeam.Reset();
+}
+
+FVector AWHLichRainFinale::CounterPalm() const
+{
+    if (const auto* Mesh=CounterCaster->GetMesh())
+        for (FName Socket : {FName(TEXT("hand_r")), FName(TEXT("Hand_R")), FName(TEXT("RightHand"))})
+            if (Mesh->DoesSocketExist(Socket)) return Mesh->GetSocketLocation(Socket);
+    return CounterCaster->GetActorLocation()+FVector::UpVector*25.f;
+}
+
+void AWHLichRainFinale::UpdateCounterBeam(const TArray<ACharacter*>& Players)
+{
+    if (bCounterWon) return;
+    // Only a player standing in the beam lane can intercept it. Keep the same holder while eligible.
+    auto CanPush=[&](ACharacter* P)
+    {
+        const FVector Pos=P->GetActorLocation();
+        const FVector2D Flat(Pos), Start(FireOrigin.X,FireOrigin.Y), End(BeamEnd.X,BeamEnd.Y);
+        const FVector2D Axis=End-Start;
+        const double T=FVector2D::DotProduct(Flat-Start,Axis)/FMath::Max(1.,Axis.SizeSquared());
+        if (T<0. || T>1.1 || (Flat-Start-T*Axis).Size()>BeamWidth+P->GetCapsuleComponent()->GetScaledCapsuleRadius()) return false;
+        const FVector Input=P->GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
+        return FVector::DotProduct(Input,(FireOrigin-Pos).GetSafeNormal2D())>.45;
+    };
+    ACharacter* P=Players.Contains(CounterCaster.Get()) && CanPush(CounterCaster) ? CounterCaster.Get() : nullptr;
+    if (!P) for (auto* Candidate : Players) if (CanPush(Candidate)) { P=Candidate; break; }
+    if (P!=CounterCaster) { CounterHold=0.f; CounterCaster=P; ForceNetUpdate(); }
+    if (!P) return;
+    CounterHold+=GetWorld()->GetDeltaSeconds();
+    const float Alpha=FMath::Clamp(CounterHold/1.1f,0.f,1.f);
+    ClashPoint=FMath::Lerp(CounterPalm(),FVector(FireOrigin),.22f+.76f*Alpha);
+    if (Alpha>=1.f) { bCounterWon=true; ForceNetUpdate(); }
 }
 
 void AWHLichRainFinale::UpdateAuthority(float Age)
@@ -342,7 +441,7 @@ void AWHLichRainFinale::UpdateAuthority(float Age)
     if(Beat==ELichRainBeat::Rain && Age>=RainSeconds-Warn)
     {
         Beat=ELichRainBeat::Aim;
-        Spell->PlayCast(BeamCastAnimation ? BeamCastAnimation.Get() : Spell->CastAnimation.Get(),1.f);
+        if (!bLastStand) Spell->PlayCast(BeamCastAnimation ? BeamCastAnimation.Get() : Spell->CastAnimation.Get(),1.f);
         ForceNetUpdate();
     }
     if(Beat==ELichRainBeat::Aim)
@@ -377,11 +476,14 @@ void AWHLichRainFinale::UpdateAuthority(float Age)
     }
     if(Beat==ELichRainBeat::Fire && Age<RainSeconds+Fire)
     {
-        const FVector Path = BeamEnd - FireOrigin;
-        const FVector Front = FireOrigin + Path.GetSafeNormal() * BeamTravel(Age - RainSeconds, Path.Size());
+        constexpr bool bEnableLastStandCounterBeam = false;
+        if (bLastStand && bEnableLastStandCounterBeam) UpdateCounterBeam(Players);
+        const FVector Path = (bLastStand && IsValid(CounterCaster) ? FVector(ClashPoint) : FVector(BeamEnd)) - FireOrigin;
+        const FVector Front = FireOrigin + Path.GetSafeNormal() * BeamTravel(Age - RainSeconds, Path.Size(), bLastStand);
         TSet<TWeakObjectPtr<ACharacter>> StillInBeam;
         for(auto* P:Players)
         {
+            if (bLastStand && P==CounterCaster) continue;
             const auto* Cap=P->GetCapsuleComponent();
             const FVector Axis=FVector::UpVector*(Cap->GetScaledCapsuleHalfHeight()-Cap->GetScaledCapsuleRadius());
             FVector A,B; FMath::SegmentDistToSegmentSafe(FireOrigin,Front,P->GetActorLocation()-Axis,P->GetActorLocation()+Axis,A,B);
@@ -409,6 +511,8 @@ void AWHLichRainFinale::UpdateAuthority(float Age)
     if(Beat==ELichRainBeat::Fire && Age>=RainSeconds+Fire)
     {
         ReleaseBeamCurses();
+        if (bLastStand && !bCounterWon) { Destroy(); return; }
+        CounterCaster=nullptr;
         Beat=ELichRainBeat::Recover; bOwnStagger=true;
         LowerBy=FMath::Clamp(float(Boss->GetActorLocation().Z-GetActorLocation().Z)-Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(),0.f,AI->PostVesselHoverHeight);
         Spell->SetHeavyStagger(true,GroggyTime); ForceNetUpdate();
@@ -475,13 +579,24 @@ void AWHLichRainFinale::Render(float Age)
         HeardBeat = Beat;
     }
     Line->SetVisibility(Telegraph);
-    const FVector Start = Palm(), End = BeamEnd;
+    const bool bClashing=Firing && bLastStand && IsValid(CounterCaster);
+    CounterBeam->SetVisibility(bClashing);
+    ClashFlash->SetVisibility(bClashing);
+    const FVector Start = Palm(), End = bClashing ? FVector(ClashPoint) : FVector(BeamEnd);
+    if (bClashing)
+    {
+        const FVector Hand=CounterPalm(), Axis=End-Hand;
+        CounterBeam->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Axis).ToQuat(),Hand+Axis*.5,
+            FVector(.32f,.32f,Axis.Size()*.01f)));
+        ClashFlash->SetWorldLocation(End);
+        ClashFlash->SetWorldScale3D(FVector(.56f+.08f*FMath::Sin(Age*46.f)));
+    }
     const FVector Direction = (End - Start).GetSafeNormal();
     const float Progress = FMath::Clamp((Age - RainSeconds + Warn) / Warn, 0.f, 1.f);
     const float ShotAge = FMath::Max(0.f, Age - RainSeconds);
     const float Distance = FVector::Distance(Start, End);
-    if (Firing && !bGroundImpactPlayed && !GroundHitNormal.IsNearlyZero() &&
-        Distance > 1.f && BeamTravel(ShotAge,Distance) >= Distance-.5f)
+    if (Firing && !bClashing && !bGroundImpactPlayed && !GroundHitNormal.IsNearlyZero() &&
+        Distance > 1.f && BeamTravel(ShotAge,Distance,bLastStand) >= Distance-.5f)
     {
         bGroundImpactPlayed = true;
         ContactStartAge = ShotAge;
@@ -496,7 +611,7 @@ void AWHLichRainFinale::Render(float Age)
         ContactVolume->SetWorldTransform(FTransform(FQuat::Identity,ContactCenter+GroundHitNormal*(28.f * ImpactVisualScale),FVector(2.8f * ImpactVisualScale)));
     }
     constexpr float ContactPulseInterval = .85f;
-    if (Firing && bGroundImpactPlayed && ShotAge >= NextContactPulse)
+    if (Firing && !bClashing && bGroundImpactPlayed && ShotAge >= NextContactPulse)
     {
         NextContactPulse = ShotAge + ContactPulseInterval;
         ContactBurst->Activate(true);
@@ -508,7 +623,7 @@ void AWHLichRainFinale::Render(float Age)
         else ContactBurst->Deactivate();
     }
     const float VolumeStrength = Firing ? 1.f : 1.f - FMath::SmoothStep(Fire, Fire+.22f, ShotAge);
-    const bool bShowVolume = bGroundImpactPlayed && VolumeStrength > .001f;
+    const bool bShowVolume = !bClashing && bGroundImpactPlayed && VolumeStrength > .001f;
     ContactMotes->SetVisibility(bShowVolume);
     if (bShowVolume) UpdateImpactMotes(*ContactMotes,ShotAge-ContactStartAge,VolumeStrength);
     ContactVolume->SetVisibility(bShowVolume);
@@ -577,12 +692,12 @@ void AWHLichRainFinale::Render(float Age)
         // the opaque floor clips every part of the shaft before the cylinder end cap.
         const double Incidence = -FVector::DotProduct(Direction, GroundHitNormal);
         double VisualDistance = Distance;
-        if (Incidence > UE_SMALL_NUMBER)
+        if (!bClashing && Incidence > UE_SMALL_NUMBER)
         {
             const double RimHeight = StreamRadius * Pressure * FMath::Sqrt(FMath::Max(0.,1.-Incidence*Incidence));
             VisualDistance += (RimHeight + 2.) / Incidence;
         }
-        const float Length = FMath::Max(0.f, BeamTravel(ShotAge,VisualDistance) - 2.f);
+        const float Length = FMath::Max(0.f, BeamTravel(ShotAge,VisualDistance,bLastStand) - 2.f);
         const FQuat Orientation = FRotationMatrix::MakeFromZ(Direction).ToQuat();
         if (!JetMouth->GetNumSections())
         {
@@ -610,17 +725,52 @@ void AWHLichRainFinale::Render(float Age)
     }
     else if(bPlayedBeam){Beam->DeactivateImmediate();bPlayedBeam=false;}
 }
+void AWHLichRainFinale::UpdatePalmPose(float Age)
+{
+    if (!bLastStand || !PalmReach || !GetOwner()) return;
+    if (Beat == ELichRainBeat::Recover) { ReturnFromPalmPose(); return; }
+    const float Elapsed = Age - RainSeconds + PalmReach->GetPlayLength();
+    if (bReached || Elapsed < 0.f) return;
+    auto* AI = GetOwner()->FindComponentByClass<UWHLichCombatAI>();
+    auto* Mesh = AI ? AI->GetReaperVisual() : nullptr;
+    if (!Mesh) return;
+    Mesh->PlayAnimation(PalmReach, false);
+    Mesh->SetPosition(FMath::Min(Elapsed, PalmReach->GetPlayLength()), false);
+    bReached = true;
+}
+
+void AWHLichRainFinale::ReturnFromPalmPose()
+{
+    if (!bReached) return;
+    bReached = false;
+    auto* Boss = Cast<AWHMonsterCharacterBase>(GetOwner());
+    if (!IsValid(Boss) || Boss->IsDead()) return;
+    auto* AI = Boss->FindComponentByClass<UWHLichCombatAI>();
+    auto* Mesh = AI ? AI->GetReaperVisual() : nullptr;
+    if (!Mesh || !Mesh->GetSingleNodeInstance() || Mesh->GetSingleNodeInstance()->GetCurrentAsset() != PalmReach || !PalmReturn) return;
+    Mesh->PlayAnimation(PalmReturn, false);
+    TWeakObjectPtr<UAnimSequence> ReturnClip = PalmReturn.Get();
+    FTimerHandle Timer;
+    GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(Mesh, [Mesh, AIRef=TWeakObjectPtr<UWHLichCombatAI>(AI), ReturnClip]()
+    {
+        if (AIRef.IsValid() && Mesh->GetSingleNodeInstance() && Mesh->GetSingleNodeInstance()->GetCurrentAsset() == ReturnClip.Get())
+            Mesh->PlayAnimation(AIRef->GetReaperIdle(), true);
+    }), PalmReturn->GetPlayLength(), false);
+}
+
 void AWHLichRainFinale::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     const auto* GS=GetWorld()->GetGameState();
     if(StartTime<0 || !GS) return;
     const float Age=GS->GetServerWorldTimeSeconds()-StartTime;
+    UpdatePalmPose(Age);
     if(HasAuthority()) UpdateAuthority(Age);
     if(!IsActorBeingDestroyed() && GetNetMode()!=NM_DedicatedServer) Render(Age);
 }
 void AWHLichRainFinale::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (Reason == EEndPlayReason::Destroyed) ReturnFromPalmPose();
     BeamFlowAudio->Stop();
     BeamAudio->Stop();
     if (HasAuthority()) ReleaseBeamCurses();
@@ -641,6 +791,9 @@ void AWHLichRainFinale::EndPlay(const EEndPlayReason::Type Reason)
 void AWHLichRainFinale::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AWHLichRainFinale,bLastStand);
+    DOREPLIFETIME(AWHLichRainFinale,CounterCaster);
+    DOREPLIFETIME(AWHLichRainFinale,ClashPoint);
     DOREPLIFETIME(AWHLichRainFinale,Extent);
     DOREPLIFETIME(AWHLichRainFinale,StartTime);
     DOREPLIFETIME(AWHLichRainFinale,RainSeconds);
@@ -651,6 +804,7 @@ void AWHLichRainFinale::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
     DOREPLIFETIME(AWHLichRainFinale,StormTracked);
     DOREPLIFETIME(AWHLichRainFinale,StormTarget);
     DOREPLIFETIME(AWHLichRainFinale,StormSites);
+    DOREPLIFETIME(AWHLichRainFinale,SkySiteIndices);
     DOREPLIFETIME(AWHLichRainFinale,GroundHitNormal);
     DOREPLIFETIME(AWHLichRainFinale,BeamEnd);
     DOREPLIFETIME(AWHLichRainFinale,FireOrigin);

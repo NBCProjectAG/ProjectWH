@@ -236,6 +236,9 @@ private:
     FTimerHandle PatternLungeTimerHandle;
     bool bPatternLungeStarted = false;
     void BeginPatternLunge();
+    FTimerHandle MissRecoveryTimer;
+    void OnBiteWindowFinished();
+    void RecoverFromMissedBite();
     
     // 공격 시작 시 선택하고 종료까지 유지
     UPROPERTY(Transient)
