@@ -5,7 +5,7 @@
 #include "WHLichRainFinale.generated.h"
 
 UENUM()
-enum class ELichRainBeat : uint8 { Rain, Aim, Locked, Fire, Recover };
+enum class ELichRainBeat : uint8 { Rain, Aim, Locked, Fire, Recover, WaitingForTarget };
 
 UCLASS()
 class PROJECTWH_API AWHLichRainFinale : public AActor
@@ -15,6 +15,20 @@ public:
     AWHLichRainFinale();
     float GetMarshSurfaceZ() const;
     bool HasVisibleRain() const;
+    static constexpr float HandLiftStart = .24f;
+    static constexpr float FirstContactDistance = 245.f;
+    static constexpr float BeamArrival = .85f;
+    static constexpr float BraceEnd = 1.95f;
+    bool HasReleasedCounter() const { return bCounterWon; }
+    float DuelShotAge() const;
+    float CounterAge() const { return bCounterWon ? FMath::Max(0.f,DuelShotAge()-WinShotAge) : 0.f; }
+    static constexpr float BreakthroughTime=.78f;
+    static constexpr float BeamImpactTime=BreakthroughTime+.18f;
+    static constexpr float CounterEnd=BeamImpactTime+1.45f;
+    bool HasCounterWallImpact() const { return !CounterWallNormal.IsNearlyZero() && CounterAge()>=BeamImpactTime+.45f; }
+    FVector GetBeamClashPoint() const { return ClashPoint; }
+    bool AcceptsDuelInput(const class AWHLichBeamDuel* Sender, const APawn* Player) const;
+    void CommitCounterVictory(const class AWHLichBeamDuel* Sender);
     bool IsOnMarsh(const FVector& Feet) const;
     bool Start(class UWHLichOrbCast* Source, APawn* Target, bool bDesperation = false);
     virtual void Tick(float DeltaSeconds) override;
@@ -33,12 +47,83 @@ private:
     void RenderSkyBarrage(float Age);
     uint16 VisibleSkyContacts=0;
     bool RenderSkyContact(int32 Slot, const FVector& Ground, float Elapsed);
+    friend class AWHLichBeamDuel;
     UPROPERTY(Replicated) TObjectPtr<ACharacter> CounterCaster;
-    UPROPERTY(Replicated) FVector_NetQuantize ClashPoint;
+    UPROPERTY(Replicated) FVector_NetQuantize10 ClashPoint;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> CounterBeam;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> ClashFlash;
-    float CounterHold=0.f;
-    bool bCounterWon=false;
+    UPROPERTY() TArray<TObjectPtr<class UNiagaraComponent>> ClashImpacts;
+    UPROPERTY() TObjectPtr<class UProceduralMeshComponent> CounterSheath;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> PlayerContactCap;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> LichContactCap;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> PalmPulse;
+    UPROPERTY(Replicated) uint8 ClashTaps=0;
+    uint8 ShownClashTaps=0;
+    float TapPressureStart=-1.f;
+    float TapPressureFrom=0.f;
+    float TapPressurePeak=0.f;
+    float TapPressureOffset=0.f;
+    TArray<FVector> StreamVertices;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> ClashWind;
+    TArray<FVector> WindPositions;
+    TArray<FLinearColor> WindColors;
+    void RenderClashWind(const FVector& Hand, const FVector& Contact, float Age);
+    float PulseStart=-10.f;
+    void RenderCounterStream(const FVector& Hand, const FVector& End, float Age);
+    struct FImpactBurst
+    {
+        FVector Origin=FVector::ZeroVector;
+        FQuat Basis=FQuat::Identity;
+        float Birth=-100.f;
+        float Strength=0.f;
+    };
+    static constexpr int32 BurstSlots=6;
+    FImpactBurst Bursts[BurstSlots];
+    int32 NextBurst=0;
+    float NextBurstAge=0.f;
+    bool bSurgeBurst=false;
+    uint8 LastImpactBeat=0;
+    void RenderImpactBursts(const FVector& End, const FQuat& Basis, float Age);
+    float NextClashImpact=0.f;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> DenseBeam;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ClashRings;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ClashSparks;
+    UPROPERTY() TObjectPtr<class AWHLichBeamDuel> Duel;
+    TWeakObjectPtr<class UAbilitySystemComponent> ProtectedASC;
+    static constexpr float DuelWindow = BraceEnd + 12.f;
+    float StormEndTime() const { return RainSeconds + (bLastStand ? DuelWindow+CounterEnd+.1f : 0.f); }
+    bool StormActive(float Age) const;
+    void WaitForDuelTarget(float Age);
+    UPROPERTY(Replicated) float FailedShotAge = -100.f;
+    UPROPERTY(Replicated) FVector_NetQuantize FailedShotHit;
+    UPROPERTY(Replicated) FVector_NetQuantizeNormal FailedHitNormal;
+    float NextSightCheck = 0.f;
+    void BeginDuel(ACharacter* Player);
+    void EndDuel();
+    float PushProgress=0.f;
+    bool bCheckedWall=false;
+    FVector WallStart=FVector::ZeroVector;
+    FVector WallStop=FVector::ZeroVector;
+    UPROPERTY(Replicated) FVector_NetQuantizeNormal CounterWallNormal=FVector::ZeroVector;
+    bool bWallBurstPlayed=false;
+    float LastFootTravel=0.f;
+    FVector DuelForward=FVector::ZeroVector;
+    int32 NextClashSlot=0;
+    float DuelStrideClock(float Age) const;
+    UPROPERTY(Replicated) float SecondStepAge=-1.f;
+    UPROPERTY(Replicated) float StepShotAge=-1.f;
+    UPROPERTY(Replicated) float WinShotAge=0.f;
+    UPROPERTY(Replicated) bool bCounterWon=false;
+    UPROPERTY(Replicated) TObjectPtr<ACharacter> DuelPoseTarget;
+    UPROPERTY() TObjectPtr<UAnimSequence> DuelRaise;
+    UPROPERTY() TObjectPtr<UAnimSequence> DuelBrace;
+    UPROPERTY() TObjectPtr<UAnimSequence> DuelPush;
+    UPROPERTY() TObjectPtr<class UAnimMontage> ActiveDuelMontage;
+    TWeakObjectPtr<class UAnimInstance> DuelAnimator;
+    void UpdateDuelPose();
+    void StopDuelPose();
+    bool bVictoryCommitted=false;
+    void ResolveCounterVictory();
     void UpdateCounterBeam(const TArray<ACharacter*>& Players);
     FVector CounterPalm() const;
     UPROPERTY() TObjectPtr<class UAnimSequence> PalmReach;
@@ -46,6 +131,12 @@ private:
     void UpdatePalmPose(float Age);
     void ReturnFromPalmPose();
     bool bReached = false;
+    bool bOpeningBlinkPending = false;
+    bool bDepartureShown = false;
+    void PushTowardEntrance(const class UBoxComponent& Bounds, const AActor* Room);
+    bool SpawnMarshHands();
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ChargeSpiral;
+    void RenderChargeSpiral(FVector Tip, FVector Center, FVector Axis, float Progress);
     UPROPERTY(Replicated) FVector2D Extent=FVector2D::ZeroVector;
     UPROPERTY(Replicated) double StartTime=-1;
     UPROPERTY(Replicated) float RainSeconds=8.f;
@@ -53,6 +144,8 @@ private:
     UPROPERTY(Replicated) FVector_NetQuantizeNormal GroundHitNormal = FVector::ZeroVector;
     UPROPERTY() TObjectPtr<class UNiagaraComponent> ContactBurst;
     UPROPERTY() TObjectPtr<class UStaticMeshComponent> ContactVolume;
+    UPROPERTY() TObjectPtr<class UStaticMeshComponent> FailedShotSmoke;
+    UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> FailedSmokeMID;
     UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> ContactMotes;
     float ContactStartAge = 0.f;
     float NextContactPulse = 0.f;
@@ -86,15 +179,29 @@ private:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> StormArcs;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MarshMID;
     UPROPERTY(Replicated) TObjectPtr<ACharacter> StormTarget;
-    UPROPERTY() TObjectPtr<class UAudioComponent> TrackedAudio;
     UPROPERTY() TObjectPtr<class UAudioComponent> BeamAudio;
     UPROPERTY() TObjectPtr<class UAudioComponent> BeamFlowAudio;
+    uint8 StepsHeard = 0;
+    UPROPERTY() TObjectPtr<class USoundWave> DuelFootfall;
+    UPROPERTY() TObjectPtr<class USoundWave> CounterImpact;
     UPROPERTY() TObjectPtr<class USoundWave> GatherSound;
     UPROPERTY() TObjectPtr<class USoundWave> ReleaseSound;
     UPROPERTY() TArray<TObjectPtr<class USoundWave>> ThunderSounds;
     UPROPERTY() TObjectPtr<class USoundAttenuation> ThunderAttenuation;
     UPROPERTY() TObjectPtr<class USoundConcurrency> ThunderConcurrency;
     TArray<TWeakObjectPtr<UAudioComponent>> ThunderVoices;
+    UPROPERTY() TArray<TObjectPtr<class USoundWave>> LastStandThunderRolls;
+    UPROPERTY() TObjectPtr<class USoundWave> SkyFallSound;
+    UPROPERTY() TObjectPtr<class USoundWave> SkyHitSound;
+    UPROPERTY() TObjectPtr<class USoundConcurrency> SkyFallConcurrency;
+    UPROPERTY() TObjectPtr<class USoundConcurrency> SkyHitConcurrency;
+    UPROPERTY() TObjectPtr<class USoundAttenuation> BarrageAttenuation;
+    UPROPERTY() TObjectPtr<class USoundConcurrency> StrikeConcurrency;
+    uint64 HeardLastStandStrikes = 0;
+    int32 SkySoundVolley = INDEX_NONE;
+    int32 ForegroundSkySlot = INDEX_NONE;
+    uint16 HeardSkyFalls = 0;
+    uint16 HeardSkyHits = 0;
     TWeakObjectPtr<UAudioComponent> DistantRumble;
     UPROPERTY() TArray<TObjectPtr<class USoundWave>> SkyThunderSounds;
     int32 ClosestThunderStrike = INDEX_NONE;
@@ -103,7 +210,6 @@ private:
     int32 DistantStrike = INDEX_NONE;
     void RenderThunder(float Since, int32 Count);
     float ThunderGain = .46f;
-    int32 HeardVolley = 0;
     ELichRainBeat HeardBeat = ELichRainBeat::Rain;
     bool bStrikeSpent=false;
     UPROPERTY(Replicated) TArray<FVector_NetQuantize> StormSites;
@@ -112,6 +218,7 @@ private:
     uint64 VisibleWarnings=0, VisibleArcs=0;
     int32 VisualVolley=0;
     UPROPERTY(Replicated) TArray<int32> SkySiteIndices;
+    bool InDuelStormLane(FVector Site,float Footprint) const;
     float StormImpactRadius(int32 Site) const;
     void PickStormSites();
     FVector StrikeLocation(int32 Index) const;

@@ -1,0 +1,340 @@
+#include "WHLichBeamDuel.h"
+#include "WHLichRainFinale.h"
+#include "AbilitySystemGlobals.h"
+#include "AbilitySystemComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "WH/Interaction/WHVerticalSlidingDoor.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputMappingContext.h"
+#include "InputAction.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "TimerManager.h"
+#include "GameFramework/Character.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
+#include "WH/PCG/WHRoomComponent.h"
+#include "Engine/GameViewportClient.h"
+#include "GameFramework/PlayerController.h"
+#include "Net/UnrealNetwork.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+
+AWHLichBeamDuel::AWHLichBeamDuel()
+{
+    bReplicates = true;
+    bOnlyRelevantToOwner = true;
+    GetCameraComponent()->SetAspectRatio(16.f/9.f);
+    GetCameraComponent()->SetConstraintAspectRatio(false);
+    SetReplicateMovement(false);
+    PrimaryActorTick.bCanEverTick = true;
+}
+
+namespace
+{
+FGameplayTagContainer DuelMovementAbilities()
+{
+    FGameplayTagContainer Tags;
+    Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dodge")));
+    Tags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Movement.Dash")));
+    return Tags;
+}
+}
+
+void AWHLichBeamDuel::LockParticipant(ACharacter& Player, APlayerController& Controller)
+{
+    if (LockedController.IsValid()) return;
+    LockedController = &Controller;
+    Controller.SetIgnoreMoveInput(true);
+    if (auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(&Player))
+    {
+        LockedAbilities = ASC;
+        const FGameplayTagContainer MovementTags = DuelMovementAbilities();
+        ASC->BlockAbilitiesWithTags(MovementTags);
+        ASC->CancelAbilities(&MovementTags);
+    }
+    Player.ConsumeMovementInputVector();
+    auto* Movement = Player.GetCharacterMovement();
+    Movement->StopMovementImmediately();
+    Movement->ClearAccumulatedForces();
+    if (HasAuthority())
+    {
+        LockedMovement = Movement;
+        PreviousMode = Movement->MovementMode;
+        PreviousCustomMode = Movement->CustomMovementMode;
+        Movement->DisableMovement();
+        Player.ForceNetUpdate();
+    }
+}
+
+void AWHLichBeamDuel::ServerTap_Implementation()
+{
+    const auto* PC = Cast<APlayerController>(GetOwner());
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (!PC || !Finale || !Finale->AcceptsDuelInput(this, PC->GetPawn()) ||
+        Taps >= Required || Now - LastTap < .075) return;
+    LastTap = Now;
+    ++Taps;
+    if (Taps == Required) Finale->CommitCounterVictory(this);
+    ForceNetUpdate();
+}
+
+void AWHLichBeamDuel::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    auto* PC = Cast<APlayerController>(GetOwner());
+    if (!PC || !PC->IsLocalController() || !PC->GetPawn() || !Finale || !Finale->GetOwner()) return;
+    if (!HasAuthority() && PC->GetCharacter() && Finale->CounterCaster == PC->GetCharacter())
+        LockParticipant(*PC->GetCharacter(), *PC);
+    if (bReturnedFromWall) return;
+    if (Finale->HasCounterWallImpact() && PC->PlayerCameraManager)
+    {
+        constexpr float FlashIn=.46f;
+        const double Now=GetWorld()->GetTimeSeconds();
+        if (WhiteoutStart<0.)
+        {
+            WhiteoutStart=Now;
+            PC->PlayerCameraManager->StartCameraFade(0.f,1.f,FlashIn,FLinearColor::White,false,true);
+        }
+        else if (Now-WhiteoutStart>=FlashIn+.18f)
+        {
+            for (const auto& Wall : HiddenWalls) PC->HiddenPrimitiveComponents.Remove(Wall);
+            HiddenWalls.Reset();
+            PC->SetViewTarget(PreviousView.IsValid() ? PreviousView.Get() : PC->GetPawn());
+            // Hold full white until the server has staged the defeated boss and ended the duel.
+            bReturnedFromWall=true;
+            return;
+        }
+    }
+    const FVector Player = PC->GetPawn()->GetActorLocation(), Boss = Finale->GetOwner()->GetActorLocation();
+    const FVector Axis = (Boss-Player).GetSafeNormal2D(), Side(-Axis.Y, Axis.X, 0);
+    // Each early percent moves the lens a little. The final tap finishes the rise at the same limited speed.
+    const float RiseTarget=FMath::SmoothStep(.40f, .72f, float(Taps) / Required);
+    ViewProgress=FMath::FInterpConstantTo(ViewProgress,RiseTarget,Dt,.47f);
+    const float Rise=ViewProgress;
+    const float ShotAge=Finale->DuelShotAge();
+    const FVector Pivot = Player + FVector::UpVector*16.f;
+    const FVector Cam=Pivot-Axis*(182.f+112.f*Rise)+Side*(90.f+195.f*Rise)
+        +FVector::UpVector*(37.f+4.f*Rise);
+    const FVector Chest=Player+FVector::UpVector*32.f;
+    constexpr float Lens=70.f;
+    const float TanHalf=FMath::Tan(FMath::DegreesToRadians(Lens*.5f));
+    const FVector ToChest=Chest-Cam;
+    const float Yaw=ToChest.Rotation().Yaw+FMath::RadiansToDegrees(FMath::Atan(.46f*TanHalf));
+    const float Depth=FVector::DotProduct(ToChest,FRotator(0,Yaw,0).Vector());
+    const float Pitch=FMath::RadiansToDegrees(FMath::Atan2(ToChest.Z,Depth)+
+        FMath::Atan((.30f-.34f*Rise)*TanHalf/(16.f/9.f)));
+    SetActorLocationAndRotation(Cam,FRotator(Pitch,Yaw,0));
+    GetCameraComponent()->SetFieldOfView(Lens);
+    const float WonAge=Finale->CounterAge();
+    if (WonAge>=.42f)
+    {
+        if (!bFollowingBeam)
+        {
+            FollowStart=GetActorTransform();
+            bFollowingBeam=true;
+        }
+        const float Travel=FMath::SmoothStep(.42f,AWHLichRainFinale::BeamImpactTime,WonAge);
+        const FVector Target=Finale->GetBeamClashPoint();
+        const FVector RailEnd=Boss-Axis*210.f+Side*495.f+FVector::UpVector*65.f;
+        const FVector Desired=FMath::Lerp(FollowStart.GetLocation(),RailEnd,Travel)+Side*60.f*FMath::Sin(PI*Travel);
+        const FVector RailEye=Desired;
+        const FQuat Look=(Target-RailEye).Rotation().Quaternion();
+        SetActorLocationAndRotation(RailEye,FQuat::Slerp(FollowStart.GetRotation(),Look,FMath::SmoothStep(.42f,AWHLichRainFinale::BeamImpactTime,WonAge)));
+        GetCameraComponent()->SetFieldOfView(FMath::Lerp(Lens,65.f,Travel));
+    }
+    const float Track=FMath::SmoothStep(.42f,AWHLichRainFinale::BeamImpactTime,WonAge);
+    // Keep the struck wall visible while removing foreground occluders.
+    const FVector ViewSubject=FMath::Lerp(Chest,Finale->GetBeamClashPoint(),Track);
+    const FVector Sightline=ViewSubject-GetActorLocation();
+    const float StopShort=WonAge>=AWHLichRainFinale::BeamImpactTime ? FMath::Min(350.f,float(Sightline.Size()*.35)) : 0.f;
+    UpdateWallVisibility(*PC,ViewSubject-Sightline.GetSafeNormal()*StopShort,GetActorLocation());
+    if (!PreviousView.IsValid())
+    {
+        PreviousView = PC->GetViewTarget();
+        if (auto* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
+        {
+            DuelInput = NewObject<UInputMappingContext>(this);
+            auto* Click = NewObject<UInputAction>(DuelInput);
+            Click->bConsumeInput = true;
+            DuelInput->MapKey(Click,EKeys::LeftMouseButton);
+            Input->AddMappingContext(DuelInput,MAX_int32);
+        }
+        bMouseDown = PC->IsInputKeyDown(EKeys::LeftMouseButton);
+        PC->SetViewTargetWithBlend(this,.12f,VTBlend_EaseInOut,2.f);
+        if (auto* Viewport = GetWorld()->GetGameViewport(); Viewport && PC->GetLocalPlayer())
+        {
+            static const FSlateRoundedBoxBrush Mouse(FLinearColor(.012f,.012f,.018f,.88f), 8.f,
+                FLinearColor(.82f,.80f,.86f), 1.5f);
+            static const FSlateRoundedBoxBrush Button(FLinearColor::White, FVector4(6.f,0.f,0.f,1.f));
+            Overlay = SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0,0,0,126)
+            [
+                SNew(SOverlay)
+                + SOverlay::Slot().HAlign(HAlign_Left)[SNew(SBox).WidthOverride(20).HeightOverride(29)
+                [
+                    SNew(SOverlay)
+                    + SOverlay::Slot()[SNew(SImage).Image(&Mouse)]
+                    + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(2,2,0,0)
+                    [
+                        SNew(SBox).WidthOverride(7.5f).HeightOverride(11)
+                        [SNew(SImage).Image(&Button).ColorAndOpacity_Lambda([this]
+                        {
+                            const float Pulse = .66f + .25f*FMath::Cos(GetWorld()->GetTimeSeconds()*15.f);
+                            return FSlateColor(FLinearColor(1.f,.93f,1.f,bMouseDown ? 1.f : Pulse));
+                        })]
+                    ]
+                ]
+                ]
+                + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(25,0,0,0)
+                [SNew(STextBlock).Text_Lambda([this]
+                {
+                    return FText::AsPercent(ProgressPercent()*.01);
+                })]            ];
+            Overlay->SetVisibility(EVisibility::Collapsed);
+            Viewport->AddViewportWidgetForPlayer(PC->GetLocalPlayer(),Overlay.ToSharedRef(),150);
+        }
+    }
+    if (Overlay)
+    {
+        const bool bPrompt = ShotAge >= AWHLichRainFinale::BraceEnd && !Finale->HasReleasedCounter();
+        const EVisibility Visibility = bPrompt ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+        if (Overlay->GetVisibility() != Visibility)
+        {
+            Overlay->SetVisibility(Visibility);
+            UE_LOG(LogTemp, Verbose, TEXT("Beam clash click prompt visible=%d shot age=%.2f"), bPrompt, ShotAge);
+        }
+    }
+    const bool bDown = PC->IsInputKeyDown(EKeys::LeftMouseButton);
+    if ((!bMouseDown && bDown) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left)) ServerTap();
+    bMouseDown = bDown;
+}
+
+void AWHLichBeamDuel::UpdateWallVisibility(APlayerController& Controller, const FVector& Subject, const FVector& Eye)
+{
+    WallViewOwner=&Controller;
+    TSet<TWeakObjectPtr<UPrimitiveComponent>> Blockers;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(LichDuelOcclusion),false,Controller.GetPawn());
+    Query.AddIgnoredActor(Finale->GetOwner());
+    Query.AddIgnoredActor(this);
+    for (const float Height : {-55.f,0.f,45.f})
+    {
+        FHitResult Hit;
+        for (int32 Layer=0; Layer<12 && GetWorld()->SweepSingleByChannel(Hit,
+            Subject+FVector::UpVector*Height,Eye,FQuat::Identity,ECC_Camera,FCollisionShape::MakeSphere(10.f),Query); ++Layer)
+        {
+            auto* Component=Hit.GetComponent();
+            if (!Component) break;
+            Query.AddIgnoredComponent(Component);
+            const auto* Mesh=Cast<UStaticMeshComponent>(Component);
+            if (!Mesh || !Mesh->GetStaticMesh()) continue;
+            const FString Name=Mesh->GetStaticMesh()->GetName();
+            const auto* Instances=Cast<UInstancedStaticMeshComponent>(Mesh);
+            if (Instances && Instances->GetInstanceCount()>1) continue;
+            const bool bDoorPanel=Mesh->GetOwner()->IsA<AWHVerticalSlidingDoor>() && Mesh->GetFName()==TEXT("DoorMesh");
+            const bool bWall=bDoorPanel || Name.Contains(TEXT("Wall")) || Name.Contains(TEXT("Pillar")) ||
+                Name.Contains(TEXT("Column")) || Name.Contains(TEXT("Door")) || Name.Contains(TEXT("Arch"));
+            if (bWall) Blockers.Add(Component);
+        }
+    }
+    // The village entrance also uses floor slabs rotated upright, including panels
+    // with no camera collision. Select them by shape and placement in the shot.
+    if (!bCachedRoomPanels)
+    {
+        bCachedRoomPanels = true;
+        for (TActorIterator<AActor> Room(GetWorld()); Room; ++Room)
+        {
+            if (!Room->FindComponentByClass<UWHRoomComponent>()) continue;
+            TInlineComponentArray<UStaticMeshComponent*> Meshes(*Room);
+            for (UStaticMeshComponent* Mesh : Meshes)
+            {
+                if (!Mesh->GetStaticMesh() || Mesh->IsA<UInstancedStaticMeshComponent>()) continue;
+                const FVector Half = Mesh->Bounds.BoxExtent;
+                const bool bVerticalSlab = Half.Z > 110.f && FMath::Min(Half.X, Half.Y) < Half.Z * .42f;
+                if (bVerticalSlab && FVector::DistSquared(Mesh->Bounds.Origin, Subject) < FMath::Square(4000.f))
+                    RoomWallPanels.Add(Mesh);
+            }
+        }
+    }
+    const FVector Forward = GetActorForwardVector();
+    const FVector Right = GetActorRightVector();
+    const float Distance = FMath::Max(0.f, FVector::DotProduct(Subject-Eye, Forward));
+    for (const auto& WeakPanel : RoomWallPanels)
+    {
+        UStaticMeshComponent* Panel = WeakPanel.Get();
+        if (!Panel) continue;
+        const FBox Bounds = Panel->Bounds.GetBox().ExpandBy(4.f);
+        for (const float Across : {-.55f, -.30f, 0.f, .30f, .55f})
+        {
+            const FVector End = Eye + (Forward + Right * Across) * Distance;
+            if (Bounds.IsInsideOrOn(Eye) || FMath::LineBoxIntersection(Bounds, Eye, End, End-Eye))
+            {
+                Blockers.Add(Panel);
+                break;
+            }
+        }
+    }
+    for (auto It=HiddenWalls.CreateIterator(); It; ++It)
+        if (!Blockers.Contains(*It))
+        {
+            Controller.HiddenPrimitiveComponents.Remove(*It);
+            It.RemoveCurrent();
+        }
+    for (const auto& Wall : Blockers)
+        if (!Controller.HiddenPrimitiveComponents.Contains(Wall))
+        {
+            Controller.HiddenPrimitiveComponents.Add(Wall);
+            HiddenWalls.Add(Wall);
+            UE_LOG(LogTemp,Verbose,TEXT("Beam duel view hides %s"),*GetNameSafe(Wall.Get()));
+        }
+}
+
+void AWHLichBeamDuel::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (auto* PC = Cast<APlayerController>(GetOwner()); PC && PC->IsLocalController())
+    {
+        if (WhiteoutStart>=0. && PC->PlayerCameraManager)
+        {
+            if (bReturnedFromWall)
+            {
+                auto* Camera=PC->PlayerCameraManager.Get();
+                FTimerHandle Settle;
+                GetWorldTimerManager().SetTimer(Settle,FTimerDelegate::CreateWeakLambda(Camera,[Camera]()
+                {
+                    Camera->StartCameraFade(1.f,0.f,1.15f,FLinearColor::White);
+                }),.30f,false);
+            }
+            else PC->PlayerCameraManager->StopCameraFade();
+        }
+        if (DuelInput)
+            if (auto* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
+                Input->RemoveMappingContext(DuelInput);
+        if (auto* V=GetWorld()->GetGameViewport(); V && Overlay && PC->GetLocalPlayer())
+            V->RemoveViewportWidgetForPlayer(PC->GetLocalPlayer(),Overlay.ToSharedRef());
+        if (PreviousView.IsValid() && PC->GetViewTarget()==this)
+            PC->SetViewTargetWithBlend(PreviousView.Get(),.25f);
+    }
+    if (auto* Controller = LockedController.Get()) Controller->SetIgnoreMoveInput(false);
+    if (auto* ASC = LockedAbilities.Get()) ASC->UnBlockAbilitiesWithTags(DuelMovementAbilities());
+    if (auto* Movement = LockedMovement.Get(); Movement && Movement->MovementMode == MOVE_None)
+    {
+        Movement->SetMovementMode(static_cast<EMovementMode>(PreviousMode), PreviousCustomMode);
+        Movement->GetOwner()->ForceNetUpdate();
+    }
+    if (auto* Controller=WallViewOwner.Get())
+        for (const auto& Wall : HiddenWalls) Controller->HiddenPrimitiveComponents.Remove(Wall);
+    HiddenWalls.Reset();
+    Super::EndPlay(Reason);
+}
+
+void AWHLichBeamDuel::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AWHLichBeamDuel,Finale);
+    DOREPLIFETIME(AWHLichBeamDuel,Taps);
+}

@@ -456,7 +456,7 @@ void AWHLichSpear::Tick(float Dt)
                 FVector Start=BossPos+ToTarget.GetSafeNormal2D()*FMath::Min(Settings->RainStartOffset,static_cast<float>(ToTarget.Size2D()));
                 FHitResult Floor;
                 if (GetWorld()->LineTraceSingleByObjectType(Floor,Start+FVector::UpVector*80.f,Start-FVector::UpVector*2000.f,
-                    FCollisionObjectQueryParams(ECC_WorldStatic),FCollisionQueryParams(SCENE_QUERY_STAT(LichRainStart),false,GetOwner())))
+                    FCollisionObjectQueryParams(ECC_WorldStatic),FCollisionQueryParams(SCENE_QUERY_STAT(LichRainStart),true,GetOwner())))
                     Start.Z=Floor.ImpactPoint.Z;
                 else if (RainTarget.IsValid()) Start.Z=RainTarget->GetNavAgentLocation().Z;
                 RainCenter=Start;
@@ -582,10 +582,16 @@ void AWHLichSpear::TickRain(float Dt,float Age)
                 RainVelocity=FMath::VInterpTo(RainVelocity,Desired,Dt,4.f);
                 Next+=RainVelocity*Dt;
             }
+            // Object queries can land on nonblocking room volumes. Trace the visible stone
+            // from just above the target's feet so overhead decorations stay out of the path.
+            FCollisionQueryParams FloorQuery(SCENE_QUERY_STAT(LichRainFloor),true,GetOwner());
+            FloorQuery.AddIgnoredActor(this);
+            for (auto It=GetWorld()->GetPlayerControllerIterator();It;++It)
+                if (const APlayerController* PC=It->Get()) FloorQuery.AddIgnoredActor(PC->GetPawn());
+            const FVector Probe(Next.X,Next.Y,FMath::Min(Next.Z+140.,Goal.Z+70.));
             FHitResult Floor;
-            FCollisionObjectQueryParams Terrain(ECC_WorldStatic);
-            if (GetWorld()->LineTraceSingleByObjectType(Floor,Next+FVector::UpVector*140,
-                Next-FVector::UpVector*350,Terrain,FCollisionQueryParams(SCENE_QUERY_STAT(LichRainFloor),false,GetOwner())))
+            if (GetWorld()->LineTraceSingleByChannel(Floor,Probe,Probe-FVector::UpVector*600.,
+                ECC_Visibility,FloorQuery) && Floor.ImpactNormal.Z>.45f)
                 Next.Z=Floor.ImpactPoint.Z;
             RainCenter=Next;
         }
@@ -788,7 +794,7 @@ void AWHLichSpear::TickGroundImpact(float ImpactAge)
                 }
             }
             ImpactMaterial=ImpactSurface->CreateDynamicMaterialInstance(0);
-            ImpactSurface->SetWorldLocation(Ground+FVector::UpVector*4.f);
+            ImpactSurface->SetWorldLocation(Ground+FVector::UpVector);
             ImpactSurface->SetWorldScale3D(FVector(Radius/50.f,Radius/50.f,1.f));
             ImpactSurface->SetVisibility(Radius>0.f);
         }
