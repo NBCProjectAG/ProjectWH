@@ -193,7 +193,8 @@ void AWHCartActor::RefreshDestroyedVisual()
 
 void AWHCartActor::RefreshClimbBlockers()
 {
-	if (!Escort || (Escort->State != EWHCartEscortState::Arrived && Escort->State != EWHCartEscortState::Destroyed)) return;
+	// Only a successful arrival frees the cart; a destroyed cart stays unclimbable.
+	if (!Escort || Escort->State != EWHCartEscortState::Arrived) return;
 	// Runs on the server and on every client through OnRep_State, so predicted character movement agrees.
 	TInlineComponentArray<UBoxComponent*> Boxes(this);
 	for (UBoxComponent* Box : Boxes)
