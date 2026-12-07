@@ -7,6 +7,8 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 #include "WH/Monster/Boss/Lich/PhaseTwo/WHLichLifeVessel.h"
+#include "WH/Monster/Boss/Lich/PhaseTwo/WHLichVesselSites.h"
+#include "Components/StaticMeshComponent.h"
 #include "WH/Monster/Boss/Lich/Movement/WHLichFacing.h"
 #include "WH/Monster/Boss/Lich/Skills/WHLichDeadWave.h"
 #include "WH/Monster/Boss/Lich/Skills/WHLichBlinkVeil.h"
@@ -125,6 +127,10 @@ UWHLichCombatAI::UWHLichCombatAI()
     SweepAnimation = Slash.Object;
     ReaperMesh = Reaper.Object;
     ReaperIdle = Idle.Object;
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> RestMaterial(TEXT("/Game/WH/Monster/Materials/Dissolve/Lich/M_AbyssalReaper_Dissolve"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Mote(TEXT("/Game/WH/Monster/VFX/Lich/RainFinale/M_DuelHotEmber"));
+    FinalBodyMaterial = RestMaterial.Object;
+    MoteMaterial = Mote.Object;
     ShieldMesh = Sphere.Object;
     ShieldMaterial = Violet.Object;
 }
@@ -253,6 +259,8 @@ bool UWHLichCombatAI::Plan()
                 if (!CombatArena->ContainsLocation(Player->GetActorLocation())) continue;
                 if (!Spells->StartLastStand(Player, Floor)) break;
                 bSpentLastStand = true;
+                // StartLastStand already committed this decision. The BT execute task must not replay the previous attack.
+                Target.Reset();
                 if (Walk) Walk->RequestWalkVelocity(FVector::ZeroVector);
                 if (auto* Controller = Cast<AAIController>(Boss->GetController())) Controller->StopMovement();
                 return true;
@@ -286,7 +294,7 @@ bool UWHLichCombatAI::Plan()
             Edges.Add({{EAction::ChargedSlash},ChargeRange,false,false,.08f});
         if (bReaperForm && SweepAnimation && Now >= NextSweep && Distance <= 1100.f)
             Edges.Add({{EAction::ReaperSweep},1100.f,false,false,.10f});
-        if (CanRain) Edges.Add({{EAction::Rain},Rain->CastRange,false,true,1.f});
+        if (CanRain) Edges.Add({{EAction::Rain},Rain->CastRange,false,true,.8f});
         if (!bReaperForm) Edges.Add({{EAction::Orb},Spells->CastRange,false,false,2.f});
         for (UWHLichPlannedSkill* Skill:Skills)
             if (IsValid(Skill) && Skill->IsActive() && Skill->CanPlanFor(Pawn))
@@ -327,7 +335,8 @@ bool UWHLichCombatAI::Plan()
                 if (Edge.Step.Action==EAction::Rain && Depth==0 && !Rain->CanTargetForCast(Boss,Pawn)) continue;
                 FState After=State;
                 After.Grip|=Edge.ProducesGrip;
-                After.Fired=!Edge.ProducesGrip;
+                // In solo combat, covering the target with rain is an attack goal on its own.
+                After.Fired=!Edge.ProducesGrip || Players.Num()==1;
                 Self(Self,After,Depth+1,Cost+Edge.Cost,Depth ? First : Edge.Step);
             }
         };
@@ -435,29 +444,50 @@ void UWHLichCombatAI::SpawnLifeVessels(const FVector& Center)
     const auto* Box = CombatArena->Bounds.Get();
     const FVector Extent = Box->GetScaledBoxExtent();
     const double Half = FMath::Clamp<double>(VesselSquareSide * .5, 0., FMath::Max(0., FMath::Min(Extent.X, Extent.Y) - 50.));
-    if (Half < 50.) return;
+    auto* Room = CombatArena->GetParentActor();
+    auto* SiteGroup = Room ? Room->FindComponentByClass<UWHLichVesselSites>() : nullptr;
+    TArray<UStaticMeshComponent*> Sites;
+    if (SiteGroup) SiteGroup->GetSites(Sites);
+    const bool bPlaced = Sites.Num() == 4;
+    if (!bPlaced && Half < 50.) return;
     const FRotator Facing(0., Box->GetComponentRotation().Yaw, 0.);
     FActorSpawnParameters Params;
     Params.Owner = GetOwner();
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(LichVesselGround), false, GetOwner());
     Query.AddIgnoredActor(CombatArena);
-    for (const int X : {-1, 1})
+    for (const auto* Site : Sites) Query.AddIgnoredComponent(Site);
+    for (int32 I = 0; I < 4; ++I)
     {
-        for (const int Y : {-1, 1})
-        {
-            FVector Spot = Center + Facing.RotateVector(FVector(X * Half, Y * Half, 0.));
+            FVector Spot = bPlaced ? Sites[I]->Bounds.Origin :
+                Center + Facing.RotateVector(FVector(I < 2 ? -Half : Half, I % 2 ? Half : -Half, 0.));
+            USceneComponent* GroundAnchor = nullptr;
+            if (bPlaced)
+            {
+                for (USceneComponent* Child : Sites[I]->GetAttachChildren())
+                    if (Child && Child->ComponentHasTag(TEXT("LifeVesselGround")))
+                    {
+                        GroundAnchor = Child;
+                        break;
+                    }
+            }
             FHitResult Hit;
-            if (GetWorld()->LineTraceSingleByObjectType(Hit, Spot + FVector::UpVector * 150.,
+            if (GroundAnchor)
+                Spot = GroundAnchor->GetComponentLocation();
+            else if (GetWorld()->LineTraceSingleByObjectType(Hit, Spot + FVector::UpVector * 150.,
                 Spot - FVector::UpVector * 300., FCollisionObjectQueryParams(ECC_WorldStatic), Query))
                 Spot.Z = Hit.ImpactPoint.Z;
             if (auto* Vessel = GetWorld()->SpawnActor<AWHLichLifeVessel>(LifeVesselClass, Spot, Facing, Params))
             {
                 if (bFinalRitualAttempted) Vessel->UseFinalRitualColors();
+                if (bPlaced)
+                {
+                    SiteGroup->BreakSite(I);
+                    Vessel->BeginEmergence();
+                }
                 LifeVessels.Add(Vessel);
                 Vessel->OnBroken.AddDynamic(this, &ThisClass::OnVesselBroken);
             }
-        }
     }
 }
 

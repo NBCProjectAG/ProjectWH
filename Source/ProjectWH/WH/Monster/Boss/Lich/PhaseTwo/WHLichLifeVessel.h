@@ -11,6 +11,7 @@ public:
     AWHLichLifeVessel();
     void UseFinalRitualColors();
     void BeginPedestalSink();
+    void BeginEmergence();
     bool IsPedestalSinking() const { return SinkStartTime >= 0.; }
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     virtual void Tick(float DeltaTime) override;
@@ -25,6 +26,8 @@ private:
     UPROPERTY() TObjectPtr<UMaterialInterface> CrimsonCurrent;
     UPROPERTY() TObjectPtr<UMaterialInterface> CrimsonShard;
     FVector PedestalStart;
+    FVector PedestalRest, CrystalRest;
+    UPROPERTY(Replicated) double EmergenceTime = -1.;
     double SinkDistance = 0.;
     TArray<FVector> Points;
     bool bCurrentReleased = false;

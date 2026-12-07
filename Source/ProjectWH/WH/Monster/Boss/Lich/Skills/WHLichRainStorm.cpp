@@ -48,6 +48,17 @@ constexpr int32 BandCounts[] = {20,16,11};
 
 }
 
+bool AWHLichRainFinale::InDuelStormLane(FVector Site,float Footprint) const
+{
+    if (!bLastStand || !IsValid(DuelPoseTarget) || !GetOwner()) return false;
+    const FVector2D Start(DuelPoseTarget->GetActorLocation());
+    // Protect the outgoing line beyond the lich as well, through the wall impact.
+    const FVector2D Direction=(FVector2D(FireOrigin)-Start).GetSafeNormal();
+    const FVector2D Delta=FVector2D(Site)-Start;
+    const double Along=FMath::Max(0.,FVector2D::DotProduct(Delta,Direction));
+    return (Delta-Direction*Along).SizeSquared() < FMath::Square(360.f+Footprint);
+}
+
 float AWHLichRainFinale::StormImpactRadius(int32 Site) const
 {
     return bLastStand && SkySiteIndices.Contains(Site) ? SkyBeamRadius : StrikeRadius;
@@ -111,13 +122,14 @@ void AWHLichRainFinale::PickStormSites()
                 const FVector2D Candidate=Center+Dir*Radius;
                 if (InPassage(Candidate,Footprint)) continue;
                 const FVector World=Arena.TransformPosition(FVector(Candidate,0));
+                if (InDuelStormLane(World,Footprint)) continue;
                 double Separation=TNumericLimits<double>::Max();
                 for (const FVector& Other : StormSites)
                     Separation=FMath::Min(Separation,FVector::DistSquared2D(Other,World));
                 if (Separation>BestSeparation) {Site=Candidate;BestSeparation=Separation;}
                 if (Separation>=FMath::Square(2.*Footprint)) break;
             }
-            if (BestSeparation<0. && InPassage(Site,Footprint)) continue;
+            if (BestSeparation<0. && (InPassage(Site,Footprint) || InDuelStormLane(Arena.TransformPosition(FVector(Site,0)),Footprint))) continue;
             if (Laser) SkySiteIndices.Add(StormSites.Num());
             StormSites.Add(Arena.TransformPosition(FVector(Site,0)));
         }
@@ -126,7 +138,7 @@ void AWHLichRainFinale::PickStormSites()
 
 void AWHLichRainFinale::UpdateStorm(float Age,const TArray<ACharacter*>& Players)
 {
-    const float Last = RainSeconds-FinaleLead;
+    const float Last = Beat == ELichRainBeat::WaitingForTarget ? Age+1.f : (bLastStand ? StormEndTime() : RainSeconds-FinaleLead);
     if (StormStrikeTime<0.f || (bStrikeSpent && Age>=StormStrikeTime+StrikeSpread+(bLastStand ? SkyBeamAfterglow : ArcLife) && StormStrikeTime+1.f<=Last+.001f))
     {
         StormStrikeTime=StormStrikeTime<0.f ? FMath::Min(2.f,Last) : StormStrikeTime+1.f;
@@ -160,7 +172,7 @@ void AWHLichRainFinale::UpdateStorm(float Age,const TArray<ACharacter*>& Players
         {
             const FVector Center=StrikeLocation(Site);
             const auto* Capsule=Player->GetCapsuleComponent();
-            return FVector::Dist2D(Player->GetActorLocation(),Center)<=StormImpactRadius(Site)
+            return !InDuelStormLane(Center,StormImpactRadius(Site)) && FVector::Dist2D(Player->GetActorLocation(),Center)<=StormImpactRadius(Site)
                 && FMath::Abs(Player->GetActorLocation().Z-Center.Z)<Capsule->GetScaledCapsuleHalfHeight()+220.f;
         };
         bool bHit=false;
@@ -177,16 +189,16 @@ float AWHLichRainFinale::MarshRadius(float Age) const
 {
     const FVector Local=GetActorTransform().InverseTransformPosition(GetOwner()->GetActorLocation());
     const float Far=FVector2D(Extent.X+FMath::Abs(Local.X),Extent.Y+FMath::Abs(Local.Y)).Size()*1.15f+60.f;
-    const float Pull=FMath::SmoothStep(RainSeconds-FMath::Min(2.3f,RainSeconds*.32f),RainSeconds,Age);
+    const float Pull=bLastStand ? 0.f : FMath::SmoothStep(RainSeconds-FMath::Min(2.3f,RainSeconds*.32f),RainSeconds,Age);
     return Far*FMath::Square(1.f-Pull);
 }
 
 bool AWHLichRainFinale::IsOnMarsh(const FVector& Feet) const
 {
     const auto* GS=GetWorld()->GetGameState();
-    if (!GS || !GetOwner() || StartTime<0 || Beat>=ELichRainBeat::Fire) return false;
+    if (!GS || !GetOwner() || StartTime<0) return false;
     const float Age=GS->GetServerWorldTimeSeconds()-StartTime;
-    if (Age<.12f || Age>=RainSeconds) return false;
+    if (Age<.12f || !StormActive(Age)) return false;
     const FVector Local=GetActorTransform().InverseTransformPosition(Feet);
     if (FMath::Abs(Local.X)>Extent.X || FMath::Abs(Local.Y)>Extent.Y) return false;
     const FVector Delta=Feet-GetOwner()->GetActorLocation();
@@ -231,6 +243,35 @@ bool AWHLichMarshHands::IsTargetInRange(ACharacter* Target) const
 void AWHLichRainFinale::RenderThunder(float Since, int32 Count)
 {
     if (Since < 0.f || Count < 1 || Count > 64 || ThunderSounds.Num() != 5) return;
+    if (bLastStand)
+    {
+        if (ThunderVolley != StormVolley)
+        {
+            ThunderVolley = StormVolley;
+            HeardLastStandStrikes = 0;
+        }
+        for (int32 Site = 0; Site < Count; ++Site)
+        {
+            const uint64 Bit = uint64(1) << Site;
+            const float Elapsed = Since - StrikeDelay(StormSeed, StormVolley, Site);
+            if ((HeardLastStandStrikes & Bit) || Elapsed < 0.f) continue;
+            HeardLastStandStrikes |= Bit;
+            const FVector Location = StrikeLocation(Site);
+            if (Elapsed >= .35f || InDuelStormLane(Location, StormImpactRadius(Site))) continue;
+            FRandomStream Variant(HashCombineFast(StormSeed, HashCombineFast(StormVolley, Site)));
+            auto* Sound = LastStandThunderRolls[Variant.RandRange(0, LastStandThunderRolls.Num()-1)].Get();
+            // Let one of the actual strikes ring out across the room, clear of the spatial voice limit.
+            if (!DistantRumble.IsValid() || !DistantRumble->IsPlaying())
+            {
+                DistantRumble = UGameplayStatics::SpawnSound2D(this, Sound, ThunderGain);
+                continue;
+            }
+            if (auto* Voice = UGameplayStatics::SpawnSoundAttached(Sound, GetRootComponent(), NAME_None,
+                Location, EAttachLocation::KeepWorldPosition, true, ThunderGain, 1.f, 0.f, BarrageAttenuation, StrikeConcurrency))
+                ThunderVoices.Add(Voice);
+        }
+        return;
+    }
     if (ThunderVolley != StormVolley)
     {
         const APawn* Listener = UGameplayStatics::GetPlayerPawn(this, 0);
@@ -242,6 +283,7 @@ void AWHLichRainFinale::RenderThunder(float Since, int32 Count)
         double FirstDist = FMath::Square(850.), SecondDist = FirstDist;
         for (int32 I = 0; I < Count; ++I)
         {
+            if (InDuelStormLane(StrikeLocation(I),StormImpactRadius(I))) continue;
             const double D = FVector::DistSquared2D(Listener->GetActorLocation(), StrikeLocation(I));
             if (D < FirstDist)
             {
@@ -257,12 +299,13 @@ void AWHLichRainFinale::RenderThunder(float Since, int32 Count)
             PendingNearThunder |= uint64(1) << Second;
         // One diffuse roll represents the whole remaining field.
         for (int32 I = 0; I < Count; ++I)
-            if (!(PendingNearThunder & (uint64(1) << I))) { DistantStrike = I; break; }
+            if (!(PendingNearThunder & (uint64(1) << I)) && !InDuelStormLane(StrikeLocation(I),StormImpactRadius(I))) { DistantStrike = I; break; }
     }
     for (int32 I = 0; I < Count; ++I)
     {
         const uint64 Bit = uint64(1) << I;
         if (!(PendingNearThunder & Bit) && I != DistantStrike) continue;
+        if (InDuelStormLane(StrikeLocation(I),StormImpactRadius(I))) continue;
         const float Elapsed = Since - StrikeDelay(StormSeed,StormVolley,I);
         if (Elapsed < 0.f) continue;
         FRandomStream Random(HashCombineFast(GetTypeHash(StormSeed), HashCombineFast(GetTypeHash(StormVolley), GetTypeHash(I))));
@@ -362,9 +405,9 @@ bool AWHLichRainFinale::RenderSkyContact(int32 Slot,const FVector& Ground,float 
 
 void AWHLichRainFinale::RenderSkyBarrage(float Age)
 {
-    const bool Active = Beat<=ELichRainBeat::Locked && Age<RainSeconds && StormStrikeTime>=0.f;
+    const bool Active = StormActive(Age) && StormStrikeTime>=0.f;
     const float Cover = FMath::SmoothStep(0.f,1.25f,Age) *
-        (1.f-FMath::SmoothStep(RainSeconds-.65f,RainSeconds+.4f,Age));
+        (Beat == ELichRainBeat::WaitingForTarget ? 1.f : 1.f-FMath::SmoothStep(StormEndTime()-.65f,StormEndTime()+.4f,Age));
     StormCeiling->SetVisibility(Cover > 0.f);
     if (Cover > 0.f && Extent.GetMin() > 0.f)
     {
@@ -377,7 +420,7 @@ void AWHLichRainFinale::RenderSkyBarrage(float Age)
         }
         if (StormCeilingMID) StormCeilingMID->SetScalarParameterValue(TEXT("Cover"),Cover);
     }
-    const bool ShowFlashes=Active && Beat==ELichRainBeat::Rain && Age<RainSeconds-2.3f;
+    const bool ShowFlashes=Active && (bLastStand || (Beat==ELichRainBeat::Rain && Age<RainSeconds-2.3f));
     CloudFlashes->SetVisibility(ShowFlashes);
     if (ShowFlashes) EnsureSlots(*CloudFlashes,SkyBeamCount);
     SkySeals->SetVisibility(Active);
@@ -385,6 +428,30 @@ void AWHLichRainFinale::RenderSkyBarrage(float Age)
     SkyRipples->SetVisibility(Active);
     SkyElectricity->SetVisibility(Active);
     if (!Active) return;
+    if (SkySoundVolley != StormVolley)
+    {
+        SkySoundVolley = StormVolley;
+        HeardSkyFalls = HeardSkyHits = 0;
+        ForegroundSkySlot = INDEX_NONE;
+    }
+    if (ForegroundSkySlot == INDEX_NONE)
+    {
+        if (const APawn* Listener = UGameplayStatics::GetPlayerPawn(this, 0))
+        {
+            double BestDistance = TNumericLimits<double>::Max();
+            for (int32 Slot = 0; Slot < SkySiteIndices.Num(); ++Slot)
+            {
+                const int32 Site = SkySiteIndices[Slot];
+                if (!StormSites.IsValidIndex(Site) || InDuelStormLane(StormSites[Site], SkyBeamRadius)) continue;
+                const double Distance = FVector::DistSquared2D(Listener->GetActorLocation(), StormSites[Site]);
+                if (Distance < BestDistance)
+                {
+                    BestDistance = Distance;
+                    ForegroundSkySlot = Slot;
+                }
+            }
+        }
+    }
     bool ContactsChanged=false;
     EnsureSlots(*SkyBeams,SkyBeamCount);
     EnsureSlots(*SkySeals,SkyBeamCount);
@@ -397,13 +464,33 @@ void AWHLichRainFinale::RenderSkyBarrage(float Age)
         FTransform ColumnPose(FQuat::Identity,FVector::ZeroVector,FVector::ZeroVector);
         FTransform Seal=ColumnPose;
         FTransform Flash=ColumnPose;
-        ContactsChanged |= RenderSkyContact(I,StormSites.IsValidIndex(Site) ? FVector(StormSites[Site]) : FVector::ZeroVector,
-            StormSites.IsValidIndex(Site) ? Age-StormStrikeTime-StrikeDelay(StormSeed,StormVolley,Site) : -1.f);
-        if (StormSites.IsValidIndex(Site))
+        const bool Allowed=StormSites.IsValidIndex(Site) && !InDuelStormLane(StormSites[Site],SkyBeamRadius);
+        ContactsChanged |= RenderSkyContact(I,Allowed ? FVector(StormSites[Site]) : FVector::ZeroVector,
+            Allowed ? Age-StormStrikeTime-StrikeDelay(StormSeed,StormVolley,Site) : -1.f);
+        if (Allowed)
         {
             const FVector Ground=StormSites[Site];
             const FVector Top=Ground+FVector::UpVector*SkyBeamHeight;
             const float T=Age-StormStrikeTime-StrikeDelay(StormSeed,StormVolley,Site);
+            const uint16 Bit = uint16(1) << I;
+            if (T >= -.22f && T < 0.f && !(HeardSkyFalls & Bit))
+            {
+                HeardSkyFalls |= Bit;
+                if (I == ForegroundSkySlot)
+                    UGameplayStatics::PlaySound2D(this, SkyFallSound, ThunderGain * 1.3f);
+                else UGameplayStatics::SpawnSoundAttached(SkyFallSound, GetRootComponent(), NAME_None,
+                    Ground + FVector::UpVector*330.f, EAttachLocation::KeepWorldPosition, true,
+                    ThunderGain*.38f, 1.1f, 0.f, BarrageAttenuation, SkyFallConcurrency);
+            }
+            if (T >= 0.f && T < SkyBeamAfterglow && !(HeardSkyHits & Bit))
+            {
+                HeardSkyHits |= Bit;
+                if (I == ForegroundSkySlot)
+                    UGameplayStatics::PlaySound2D(this, SkyHitSound, ThunderGain * 1.25f);
+                else UGameplayStatics::SpawnSoundAttached(SkyHitSound, GetRootComponent(), NAME_None,
+                    Ground, EAttachLocation::KeepWorldPosition, true, ThunderGain*.46f,
+                    .95f, 0.f, BarrageAttenuation, SkyHitConcurrency);
+            }
             if (ShowFlashes && T>-.36f && T<-SkyBeamFall)
             {
                 const float Pulse=FMath::SmoothStep(-.36f,-.19f,T)*(1.f-FMath::SmoothStep(-.16f,-SkyBeamFall,T));
@@ -437,7 +524,7 @@ void AWHLichRainFinale::RenderSkyBarrage(float Age)
 
 void AWHLichRainFinale::RenderStorm(float Age)
 {
-    const bool Active = Age<RainSeconds && Beat<ELichRainBeat::Fire && GetOwner() && Extent.GetMin()>0;
+    const bool Active = StormActive(Age) && GetOwner() && Extent.GetMin()>0;
     StormInk->SetVisibility(Active);
     if (bLastStand) RenderSkyBarrage(Age);
     bool ShowWarnings=false,ShowBolts=false;
@@ -449,7 +536,7 @@ void AWHLichRainFinale::RenderStorm(float Age)
             StormInk->AddInstance(FTransform(FQuat::Identity,FVector(0,0,7),FVector(Extent.X*.02,Extent.Y*.02,1)));
         }
         const FVector Center=GetOwner()->GetActorLocation();
-        const float Pull=FMath::SmoothStep(RainSeconds-FMath::Min(2.3f,RainSeconds*.32f),RainSeconds,Age);
+        const float Pull=bLastStand ? 0.f : FMath::SmoothStep(RainSeconds-FMath::Min(2.3f,RainSeconds*.32f),RainSeconds,Age);
         const float Fill=FMath::SmoothStep(0.f,1.0f,Age);
         StormInk->SetRelativeLocation(FVector::UpVector*(Fill*5.f*(1.f-Pull)));
         if (MarshMID)
@@ -476,18 +563,10 @@ void AWHLichRainFinale::RenderStorm(float Age)
             {
                 const float Elapsed=Since-StrikeDelay(StormSeed,StormVolley,K);
                 const uint64 Bit=uint64(1)<<K;
-                if (Elapsed>=-LightningWarningLeadSeconds && Elapsed<0)
+                const bool SafeLane=InDuelStormLane(StrikeLocation(K),StormImpactRadius(K));
+                if (!SafeLane && Elapsed>=-LightningWarningLeadSeconds && Elapsed<0)
                 {
                     WarningsNow|=Bit;
-                    if (K == Count-1 && HeardVolley != StormVolley && Beat == ELichRainBeat::Rain &&
-                        IsValid(StormTarget) && StormTarget->IsLocallyControlled())
-                    {
-                        HeardVolley = StormVolley;
-                        TrackedAudio->SetVolumeMultiplier(.68f);
-                        TrackedAudio->SetPitchMultiplier(1.3f);
-                        TrackedAudio->Play();
-                        TrackedAudio->FadeOut(FMath::Clamp(-Elapsed,.06f,.4f),0.f);
-                    }
                     if (NewVolley || !(VisibleWarnings&Bit) || K==Count-1)
                     {
                         FVector WarningPosition = StrikeLocation(K);
@@ -503,7 +582,7 @@ void AWHLichRainFinale::RenderStorm(float Age)
                     StormWarnings->UpdateInstanceTransform(K,Hidden,false,false,true);
                     DirtyWarnings=true;
                 }
-                if (Elapsed<0 || Elapsed>=ArcLife)
+                if (SafeLane || Elapsed<0 || Elapsed>=ArcLife)
                 {
                     if (VisibleArcs&Bit)
                     {
@@ -550,9 +629,10 @@ void AWHLichRainFinale::RenderStorm(float Age)
             ShowBolts=ArcsNow!=0;
         }
     }
-    const float TargetGain = Beat != ELichRainBeat::Rain ? .08f : (TrackedAudio->IsPlaying() ? .16f : .46f);
+    const bool bRain = Beat == ELichRainBeat::Rain;
+    const float TargetGain = bLastStand ? (bRain ? .92f : .24f) : (bRain ? .46f : .08f);
     ThunderGain = FMath::FInterpTo(ThunderGain, TargetGain, GetWorld()->GetDeltaSeconds(), TargetGain < ThunderGain ? 36.f : 7.f);
-    if (DistantRumble.IsValid()) DistantRumble->SetVolumeMultiplier(ThunderGain*.36f);
+    if (DistantRumble.IsValid()) DistantRumble->SetVolumeMultiplier(bLastStand ? ThunderGain : ThunderGain*.36f);
     ThunderVoices.RemoveAllSwap([this](const TWeakObjectPtr<UAudioComponent>& Entry)
     {
         UAudioComponent* Voice = Entry.Get();

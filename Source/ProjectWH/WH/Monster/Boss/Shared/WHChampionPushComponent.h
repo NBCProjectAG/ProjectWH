@@ -28,6 +28,7 @@ class PROJECTWH_API UWHChampionPushComponent : public UActorComponent
 public:
     UWHChampionPushComponent();
     bool IsPushing() const { return PushState.bActive; }
+    static void PushToLocation(ACharacter* Victim, FVector Goal, float Duration);
     static void PushToChargeRange(ACharacter* Victim, ACharacter* Boss, float MinDistance, float Speed);
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

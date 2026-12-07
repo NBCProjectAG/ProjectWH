@@ -46,6 +46,8 @@ AWHLichLifeVessel::AWHLichLifeVessel()
 void AWHLichLifeVessel::BeginPlay()
 {
     Super::BeginPlay();
+    PedestalRest = PropMesh->GetRelativeLocation();
+    CrystalRest = Crystal->GetRelativeLocation();
     ApplyRitualColors();
     if (HasAuthority()) OnBroken.AddDynamic(this, &ThisClass::OnGlassBroken);
     SetActorTickEnabled(IsPedestalSinking() || (GetNetMode() != NM_DedicatedServer && !bBroken));
@@ -55,6 +57,7 @@ void AWHLichLifeVessel::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AWHLichLifeVessel, SinkStartTime);
+    DOREPLIFETIME(AWHLichLifeVessel, EmergenceTime);
     DOREPLIFETIME_CONDITION(AWHLichLifeVessel, bFinalRitualColors, COND_InitialOnly);
 }
 
@@ -74,6 +77,16 @@ void AWHLichLifeVessel::ApplyRitualColors()
         Glow->SetScalarParameterValue(TEXT("CoreGlow"), 3.f);
     }
     if (bFinalRitualColors) LifeCurrent->SetMaterial(0, CrimsonCurrent);
+}
+
+void AWHLichLifeVessel::BeginEmergence()
+{
+    EmergenceTime = GetWorld()->GetTimeSeconds();
+    const FVector Offset = FVector::DownVector * 175.;
+    PropMesh->SetRelativeLocation(PedestalRest + Offset);
+    Crystal->SetRelativeLocation(CrystalRest + Offset);
+    SetActorTickEnabled(true);
+    ForceNetUpdate();
 }
 
 void AWHLichLifeVessel::BeginPedestalSink()
@@ -137,6 +150,16 @@ void AWHLichLifeVessel::ShowGlassFracture_Implementation()
 void AWHLichLifeVessel::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
+    if (EmergenceTime >= 0. && !IsPedestalSinking())
+    {
+        const auto* State = GetWorld()->GetGameState();
+        const double Now = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+        const double T = FMath::Clamp((Now - EmergenceTime) / .65, 0., 1.);
+        const FVector Offset = FVector::DownVector * (175. * (1. - FMath::SmoothStep(0., 1., T)));
+        PropMesh->SetRelativeLocation(PedestalRest + Offset);
+        Crystal->SetRelativeLocation(CrystalRest + Offset);
+        if (T >= 1.) EmergenceTime = -1.;
+    }
     if (IsPedestalSinking())
     {
         if (PropMesh->GetCollisionEnabled() != ECollisionEnabled::NoCollision)

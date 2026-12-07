@@ -37,6 +37,16 @@ public:
     UPROPERTY(EditAnywhere, Category="리치|전투 AI", meta=(ClampMin="1",Units="cm",DisplayName="감지 거리",ToolTip="전투 계획에서 주변 플레이어를 탐색하는 거리입니다. 검은 구 사거리가 더 크면 그 거리를 사용합니다.")) float NoticeRange=1400.f;
     UPROPERTY(EditAnywhere, Category="리치|전투 AI", meta=(ClampMin="1",Units="cm/s",DisplayName="접근 속도",ToolTip="시전 거리 밖의 대상에게 걸어갈 때의 초당 이동 거리입니다.")) float ApproachSpeed=90.f;
     UWHLichCombatAI();
+    void SetFinalRestPose();
+    void UpdateFinalDissolve();
+    FTimerHandle FinalDissolveTimer;
+    UPROPERTY(Replicated) double FinalRestTime = 0.;
+    UPROPERTY() TObjectPtr<class UMaterialInterface> FinalBodyMaterial;
+    UPROPERTY() TObjectPtr<class UMaterialInterface> MoteMaterial;
+    UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> FinalBodyMID;
+    UPROPERTY(Transient) TObjectPtr<class UInstancedStaticMeshComponent> FinalMotes;
+    UFUNCTION() void OnRep_FinalRestPose();
+    UPROPERTY(ReplicatedUsing=OnRep_FinalRestPose) bool bFinalRestPose=false;
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="리치|보스 에리어", meta=(DisplayName="전투 중 보스 에리어 지정"))
     void SetCombatArena(AWHChampionArena* Arena);
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="리치|전투 구역", meta=(DisplayName="보스 에리어",ToolTip="방에 등록되면 해당 방의 에리어가 자동 지정됩니다. 테스트 맵에서는 리치 인스턴스에 직접 지정할 수 있습니다."))

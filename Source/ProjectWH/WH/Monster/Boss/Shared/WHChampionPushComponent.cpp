@@ -32,6 +32,12 @@ void UWHChampionPushComponent::PushToChargeRange(ACharacter* Victim, ACharacter*
     Away.Z = 0.f;
     const float Distance = Away.Size();
     if (Distance >= MinDistance || !Away.Normalize()) return;
+    PushToLocation(Victim, Boss->GetActorLocation() + Away * MinDistance, (MinDistance - Distance) / Speed);
+}
+
+void UWHChampionPushComponent::PushToLocation(ACharacter* Victim, FVector Goal, float Duration)
+{
+    if (!IsValid(Victim) || !Victim->HasAuthority() || Duration <= 0.f) return;
     auto* Push = Victim->FindComponentByClass<UWHChampionPushComponent>();
     if (!Push)
     {
@@ -40,9 +46,9 @@ void UWHChampionPushComponent::PushToChargeRange(ACharacter* Victim, ACharacter*
     }
     Push->ClearLocalPush();
     Push->PushState.bActive = true;
-    Push->PushState.Goal = Boss->GetActorLocation() + Away * MinDistance;
+    Push->PushState.Goal = Goal;
     Push->PushState.Goal.Z = Victim->GetActorLocation().Z;
-    Push->PushState.Duration = FMath::Max(.05f, (MinDistance - Distance) / Speed);
+    Push->PushState.Duration = FMath::Max(.05f, Duration);
     Push->PushState.StartedAt = Push->ServerTime();
     Push->OnRep_PushState();
     Victim->ForceNetUpdate();
