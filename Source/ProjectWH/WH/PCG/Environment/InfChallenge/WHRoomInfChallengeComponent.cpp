@@ -85,6 +85,19 @@ void UWHRoomInfChallengeComponent::FindParts()
 void UWHRoomInfChallengeComponent::BeginPlay()
 {
 	Super::BeginPlay(); Room=GetOwner()->FindComponentByClass<UWHRoomComponent>(); FindParts();
+	// 하강 중 착지 구역 차단벽. 이동 예측이 어긋나지 않도록 서버·클라이언트가 각자 같은 조건으로 켜고 끈다.
+	LandingBlocker=NewObject<UBoxComponent>(GetOwner(),TEXT("InfLandingBlocker"));
+	LandingBlocker->SetupAttachment(GetOwner()->GetRootComponent());
+	LandingBlocker->SetAbsolute(false,false,true);
+	LandingBlocker->SetMobility(EComponentMobility::Movable);
+	LandingBlocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	LandingBlocker->SetCollisionObjectType(ECC_WorldDynamic);
+	LandingBlocker->SetCollisionResponseToAllChannels(ECR_Ignore);
+	LandingBlocker->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block);
+	LandingBlocker->SetGenerateOverlapEvents(false);
+	LandingBlocker->SetCanEverAffectNavigation(false);
+	LandingBlocker->SetHiddenInGame(true);
+	LandingBlocker->RegisterComponent();
 	if (!GetOwner()->HasAuthority()) return;
 	if (!Room.IsValid() || !Room->ConfigureManualClearRule()) { UE_LOG(LogTemp,Error,TEXT("[InfChallenge] Manual room rule unavailable")); return; }
 	Room->OnRoomMonsterRegistered.AddUObject(this,&ThisClass::HandleMonsterRegistered);
@@ -263,10 +276,10 @@ void UWHRoomInfChallengeComponent::BeginWave()
 	++CurrentWave;
 	if (bSpawnFromVillages)
 	{
-		PendingVillageSpawns.Reset(); NextVillageSpawnTimes.Reset();
+		// MaxLivingMonsters로 대기 중인 이전 웨이브 요청은 지우지 않고 뒤에 이어 붙인다.
 		for (auto* Exit:GetVillageExits()) for (FName Name:PendingSpawners)
 		{
-			if (auto* S=FindInfSpawner(GetOwner(),Name)) PendingVillageSpawns.Add({Name,Exit,S->MinSpawnCount,0});
+			if (auto* S=FindInfSpawner(GetOwner(),Name)) PendingVillageSpawns.Add({Name,Exit,S->MinSpawnCount,0,CurrentWave-1});
 		}
 		PendingSpawners.Reset();
 		UE_LOG(LogTemp,Log,TEXT("[InfChallenge] Wave %d: %d villages, %d monsters total"),CurrentWave,GetVillageExits().Num(),ExpectedCounts[CurrentWave-1]);
@@ -301,10 +314,17 @@ void UWHRoomInfChallengeComponent::SpawnVillagePending()
 		if (!Exit || !S || !S->MonsterSet || S->MonsterSet->Entries.IsEmpty()) { FinishCombat(true); return; }
 		auto& Next=NextVillageSpawnTimes.FindOrAdd(Exit);
 		if (Now<Next) { ++I; continue; }
+		auto& Living=VillageMonstersBySpawner.FindOrAdd(Request.Spawner);
+		if (S->MaxLivingMonsters>0)
+		{
+			// 스포너 MaxLivingMonsters는 움막 전체 합계 기준. 자리가 날 때까지 소환을 미루며 실패 횟수에는 넣지 않는다.
+			Living.RemoveAll([](const TWeakObjectPtr<AActor>& M){ const auto* Monster=Cast<AWHMonsterCharacterBase>(M.Get()); return !Monster || Monster->IsDead(); });
+			if (Living.Num()>=S->MaxLivingMonsters) { ++I; continue; }
+		}
 		const TSubclassOf<AWHMonsterCharacterBase> Class=S->MonsterSet->Entries[0].ContentClass.Get();
-		CurrentSpawningWave=CurrentWave-1;
+		CurrentSpawningWave=Request.WaveIndex;
 		auto* Monster=Exit->SpawnMonster(Class);
-		if (Monster) Room->RegisterRoomMonster(Monster);
+		if (Monster) { Room->RegisterRoomMonster(Monster); Living.Add(Monster); }
 		CurrentSpawningWave=INDEX_NONE;
 		Next=Now+Exit->SpawnInterval;
 		if (Monster) { --Request.Remaining; Request.Attempts=0; }
@@ -449,6 +469,20 @@ bool UWHRoomInfChallengeComponent::ClearLandingArea()
 	return true;
 }
 
+void UWHRoomInfChallengeComponent::UpdateLandingBlocker()
+{
+	if (!LandingBlocker) return;
+	// MoveLift(0)은 하강 시작 때 한 번만 호출되므로 ToHeight==0이면 하강이 시작된 것이다.
+	const bool bBlock=State==EWHInfChallengeStateType::Lowering && LiftMotion.Revision>0 && LiftMotion.ToHeight==0.f;
+	if (bBlock==(LandingBlocker->GetCollisionEnabled()!=ECollisionEnabled::NoCollision)) return;
+	if (bBlock)
+	{
+		LandingBlocker->SetWorldLocationAndRotation(GetOwner()->GetActorTransform().TransformPosition(LiftMotion.RestLocation),GetOwner()->GetActorQuat());
+		LandingBlocker->SetBoxExtent(LandingClearanceExtent,false);
+	}
+	LandingBlocker->SetCollisionEnabled(bBlock?ECollisionEnabled::QueryAndPhysics:ECollisionEnabled::NoCollision);
+}
+
 void UWHRoomInfChallengeComponent::FinishLanding()
 {
 	if (State!=EWHInfChallengeStateType::Lowering || !Room.IsValid()) return;
@@ -496,7 +530,7 @@ void UWHRoomInfChallengeComponent::UpdateLocalHUD()
 
 void UWHRoomInfChallengeComponent::TickComponent(float Delta,ELevelTick Type,FActorComponentTickFunction* Fn)
 {
-	Super::TickComponent(Delta,Type,Fn); FindParts(); ApplyLift(); UpdateLocalHUD();
+	Super::TickComponent(Delta,Type,Fn); FindParts(); ApplyLift(); UpdateLandingBlocker(); UpdateLocalHUD();
 	if (LiftAudio && InfServerTime(this)>=LiftMotion.StartServerTime+LiftMotion.Duration) { LiftAudio->Stop(); LiftAudio=nullptr; }
 	const float SinceLanding=InfServerTime(this)-(LiftMotion.StartServerTime+LiftMotion.Duration);
 	if (GetNetMode()!=NM_DedicatedServer && LiftMotion.Revision>0 && LiftMotion.ToHeight==0.f && SinceLanding>=0.f && LastLandingSoundRevision!=LiftMotion.Revision)
@@ -522,17 +556,20 @@ void UWHRoomInfChallengeComponent::TickComponent(float Delta,ELevelTick Type,FAc
 		UpdateCompleted();
 		if (bAllWavesCleared) { FinishCombat(); return; }
 		if (bUseTimeLimit && GetElapsedSeconds()>=TimeLimit) { FinishCombat(); return; }
-		if (!PendingSpawners.IsEmpty() || !PendingVillageSpawns.IsEmpty()) { if (InfServerTime(this)>=NextSpawnRetry) SpawnPending(); return; }
+		if (!PendingSpawners.IsEmpty()) { if (InfServerTime(this)>=NextSpawnRetry) SpawnPending(); return; }
+		// 움막 소환 대기는 웨이브 타이머를 막지 않는다. 대기 소환이 남아 있으면 '처치 완료'로는 넘어가지 않는다.
+		if (!PendingVillageSpawns.IsEmpty() && InfServerTime(this)>=NextSpawnRetry) SpawnVillagePending();
+		if (State!=EWHInfChallengeStateType::Combat) return;
 		bool bAlive=false; for (auto M:SpawnedMonsters) if (auto* Monster=Cast<AWHMonsterCharacterBase>(M.Get())) if (!Monster->IsDead()) bAlive=true;
-		const bool bClear=!bAlive;
+		const bool bClear=!bAlive && PendingVillageSpawns.IsEmpty();
 		if (CurrentWave==Waves.Num() && bClear) { FinishCombat(); return; }
 		const bool bTimer=InfServerTime(this)>=LastWaveTime+WaveInterval;
 		if (CurrentWave<Waves.Num() && ShouldAdvanceWave(AdvanceType,bClear,bTimer)) BeginWave();
 	}
 	if (State==EWHInfChallengeStateType::Lowering)
 	{
-		if (!ClearLandingArea()) return;
-		if (!bLandingStarted) { bLandingStarted=true; MoveLift(0.f); }
+		// 하강 시작 전에 한 번만 구역 밖으로 옮기고, 하강 중에는 순간이동 대신 차단벽으로 진입을 막는다.
+		if (!bLandingStarted) { if (!ClearLandingArea()) return; bLandingStarted=true; MoveLift(0.f); UpdateLandingBlocker(); }
 		else if (InfServerTime(this)>=LiftMotion.StartServerTime+LiftMotion.Duration) FinishLanding();
 	}
 }

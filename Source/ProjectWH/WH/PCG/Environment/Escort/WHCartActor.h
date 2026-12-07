@@ -28,7 +28,7 @@ public:
 	void RefreshPushMagicEffect();
 	void RefreshLockedChestShield();
 	void RefreshDestroyedVisual();
-	/** Turns off every BoxComponent (anti-climb blockers in BP_WHCart) once the escort has ended. */
+	/** Turns off every BoxComponent (anti-climb blockers in BP_WHCart) once the cart has arrived. */
 	void RefreshClimbBlockers();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Escort") TObjectPtr<UStaticMeshComponent> CartMesh;

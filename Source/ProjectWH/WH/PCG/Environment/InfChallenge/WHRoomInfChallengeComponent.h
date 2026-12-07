@@ -11,6 +11,7 @@ class AWHInfChallengeCage;
 class AWHInfChallengeChest;
 class AWHRoomLightController;
 class UWHInfChallengeHUDWidget;
+class UBoxComponent;
 class UWHInfChallengeChoiceWidget;
 class UAudioComponent;
 class USoundBase;
@@ -22,6 +23,8 @@ struct FWHInfVillageSpawnRequest
 	TWeakObjectPtr<UWHMonsterSpawnExitComponent> Exit;
 	int32 Remaining = 0;
 	int32 Attempts = 0;
+	/** 이 요청이 속한 웨이브. 다음 웨이브가 시작된 뒤 늦게 소환돼도 원래 웨이브로 집계합니다. */
+	int32 WaveIndex = INDEX_NONE;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FWHInfChallengeFinished, int32, ClearedWaves, bool, bAllWavesCleared, float, ElapsedSeconds, FName, Grade);
@@ -130,6 +133,8 @@ private:
 	void MoveLift(float Target);
 	void ApplyLift();
 	bool ClearLandingArea();
+	/** 감옥 하강 중에만 착지 구역을 플레이어(Pawn) 진입 불가로 막습니다. 서버·클라이언트 모두 복제된 State/LiftMotion으로 판단합니다. */
+	void UpdateLandingBlocker();
 	void UpdateLocalHUD();
 	void SetLighting(bool bCombat);
 	UFUNCTION() void HandleMonsterRegistered(AActor* Monster);
@@ -140,6 +145,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<AWHRoomLightController> Lighting;
 	UPROPERTY(ReplicatedUsing=OnRep_Lift) FWHInfLiftMotionStruct LiftMotion;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> LiftAudio;
+	UPROPERTY(Transient) TObjectPtr<UBoxComponent> LandingBlocker;
 	TMap<TWeakObjectPtr<APlayerState>, EWHInfChoiceType> Votes;
 	TArray<TWeakObjectPtr<APlayerState>> Voters;
 	TArray<TWeakObjectPtr<AActor>> SpawnedMonsters;
@@ -149,6 +155,8 @@ private:
 	TArray<FName> PendingSpawners;
 	TArray<FWHInfVillageSpawnRequest> PendingVillageSpawns;
 	TMap<TWeakObjectPtr<UWHMonsterSpawnExitComponent>,float> NextVillageSpawnTimes;
+	/** 움막 소환 몬스터를 스포너 이름별로 기록. 스포너의 MaxLivingMonsters를 움막 전체 합계로 지키는 데 사용합니다. */
+	TMap<FName, TArray<TWeakObjectPtr<AActor>>> VillageMonstersBySpawner;
 	TMap<TWeakObjectPtr<APlayerController>, TWeakObjectPtr<UWHInfChallengeHUDWidget>> LocalHUDs;
 	int32 CurrentSpawningWave = INDEX_NONE;
 	int32 SpawnAttempt = 0;

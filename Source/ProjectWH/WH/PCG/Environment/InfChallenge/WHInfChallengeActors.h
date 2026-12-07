@@ -75,6 +75,8 @@ public:
 	bool IsEligible(const APawn* Pawn) const;
 	void MarkOpened(APlayerState* Player);
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> Mesh;
+	/** 일반 보물상자와 같은 뒷모서리 힌지. 뚜껑은 이 힌지 Roll로 열린다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USceneComponent> LidHinge;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> Lid;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UBoxComponent> InteractionBounds;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UWHInfChestLootComponent> Loot;
@@ -82,10 +84,24 @@ public:
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Visual) TArray<TObjectPtr<APlayerState>> OpenedPlayers;
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Visual) FName RewardGrade;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="WH|Inf|Effects") TMap<FName, TObjectPtr<UNiagaraSystem>> GradeEffects;
+	/** 일반 보물상자(AWHTreasureChest)와 같은 열림 연출: 사운드 + 빛줄기 카드 + 라이트 */
+	UPROPERTY(EditDefaultsOnly, Category="WH|Inf|Sound") TObjectPtr<USoundBase> OpenSound;
+	UPROPERTY(EditDefaultsOnly, Category="WH|Inf|Sound") TObjectPtr<class USoundAttenuation> OpenSoundAttenuation;
+	UPROPERTY(EditDefaultsOnly, Category="WH|Inf|Effects") TObjectPtr<class UMaterialInterface> OpenGlowMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="WH|Inf|Animation") float LidOpenAngle = -75.f;
+	UPROPERTY(EditDefaultsOnly, Category="WH|Inf|Animation", meta=(ClampMin="1.0")) float LidOpenSpeed = 130.f;
 	UFUNCTION(BlueprintImplementableEvent) void OnLocalOpenedChanged(bool bOpened);
 	UFUNCTION(BlueprintImplementableEvent) void OnRewardReady(FName Grade);
 private:
 	UFUNCTION() void OnRep_Visual();
+	void PlayOpenEffects();
+	void UpdateOpenGlow(float DeltaSeconds);
+	UPROPERTY() TObjectPtr<UStaticMesh> OpenGlowPlane;
+	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> OpenGlowInstance;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> OpenGlowCards;
+	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> OpenGlowLight;
+	float OpenGlowAge = 0.f;
+	float CurrentLidAngle = 0.f;
 	bool bLocalOpened = false;
 	FName LocalGrade;
 	UPROPERTY(Transient) TObjectPtr<class UNiagaraComponent> RewardEffect;

@@ -634,11 +634,13 @@ void UWHCartEscortComponent::FinishFailure()
 	State = EWHCartEscortState::Destroyed;
 	if (IsValid(CartRewardChest)) CartRewardChest->Destroy();
 	CartRewardChest = nullptr;
-	if (UWHRoomMonsterSpawnerComponent* Ambient = FindSpawner(AmbientSpawnerComponentName)) Ambient->StopSpawning();
-	for (int32 Index = 0; Index < WaveTriggers.Num(); ++Index)
-		if (!ActivatedWaves.Contains(Index)) ActivateWave(Index);
-	for (int32 Index = 0; Index < AutomaticWaveSpawners.Num(); ++Index)
-		if (!ActivatedAutomaticWaves.Contains(Index)) ActivateAutomaticWave(Index);
+	// No further waves after failure: the room ends once the monsters already out are defeated.
+	if (Room.IsValid())
+	{
+		TInlineComponentArray<UWHRoomMonsterSpawnerComponent*> Spawners(Room->GetOwner());
+		for (UWHRoomMonsterSpawnerComponent* Spawner : Spawners)
+			if (IsValid(Spawner)) Spawner->StopSpawning();
+	}
 	OnRep_State();
 	GetOwner()->ForceNetUpdate();
 	if (Room.IsValid())
@@ -652,11 +654,7 @@ void UWHCartEscortComponent::CheckFailureWaves()
 		GetWorld()->GetTimerManager().ClearTimer(FailureCheckTimer);
 		return;
 	}
-	for (const FWHCartWaveTrigger& Trigger : WaveTriggers)
-		if (UWHRoomMonsterSpawnerComponent* Spawner = FindSpawner(Trigger.SpawnerComponentName))
-			if (Spawner->HasPendingWaves()) return;
-	for (const TWeakObjectPtr<UWHRoomMonsterSpawnerComponent>& Spawner : AutomaticWaveSpawners)
-		if (Spawner.IsValid() && Spawner->HasPendingWaves()) return;
+	// Spawners were stopped in FinishFailure. A non-monster source actor (e.g. a portal) must not keep the room open.
 	if (!Room->GetLivingRoomMonsters().IsEmpty()) return;
 	GetWorld()->GetTimerManager().ClearTimer(FailureCheckTimer);
 	Room->CompleteRoom(EWHRoomCompletionResultType::GiveUp);
