@@ -158,6 +158,7 @@ void UWHPauseMenuWidget::BuildLayout()
 	UButton* AbandonButton = AddMenuButton(Menu, LOCTEXT("Abandon", "등반 포기"), FText::GetEmpty(), false, true);
 	AbandonButton->OnClicked.AddDynamic(this, &ThisClass::HandleAbandonClicked);
 	RunOnlyWidgets.Add(AbandonButton);
+	AddMenuButton(Menu, LOCTEXT("MainMenu", "메인으로"), FText::GetEmpty(), false, false)->OnClicked.AddDynamic(this, &ThisClass::HandleMainMenuClicked);
 	AddMenuButton(Menu, LOCTEXT("Quit", "게임 종료"), FText::GetEmpty(), false, false)->OnClicked.AddDynamic(this, &ThisClass::HandleQuitClicked);
 }
 
@@ -324,6 +325,39 @@ void UWHPauseMenuWidget::HandleAbandonClicked()
 		if (Session)
 		{
 			Session->ReturnToHub();
+		}
+	};
+	UIManager->ShowConfirmPrompt(MoveTemp(Args));
+}
+
+void UWHPauseMenuWidget::HandleMainMenuClicked()
+{
+	UWHUIManagerSubsystem* UIManager = ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(GetOwningLocalPlayer());
+	if (!UIManager)
+	{
+		return;
+	}
+	FWHConfirmPromptArgs Args;
+	Args.Message = LOCTEXT("MainMenuMessage", "메인 화면으로 돌아갈까요?");
+	if (bInRun)
+	{
+		Args.Detail = LOCTEXT("MainMenuDetail", "마지막 저장 지점(층 시작·화톳불)부터 이어 할 수 있습니다.");
+	}
+	Args.ConfirmLabel = LOCTEXT("MainMenuConfirm", "돌아가기");
+	Args.CancelLabel = LOCTEXT("Cancel", "취소");
+	Args.OnConfirm = [WeakThis = TWeakObjectPtr<ThisClass>(this)]()
+	{
+		ThisClass* Menu = WeakThis.Get();
+		APlayerController* PC = Menu ? Menu->GetOwningPlayer() : nullptr;
+		if (!PC)
+		{
+			return;
+		}
+		UWHSessionSubsystem* Session = PC->GetGameInstance() ? PC->GetGameInstance()->GetSubsystem<UWHSessionSubsystem>() : nullptr;
+		Menu->Resume();
+		if (Session)
+		{
+			Session->ReturnToMainMenu();
 		}
 	};
 	UIManager->ShowConfirmPrompt(MoveTemp(Args));

@@ -11,7 +11,7 @@ struct FWHPauseMenuSettingsStruct;
 
 /**
  * 게임 중 ESC 메뉴. UI 매니저가 Modal 레이어로 띄우고(OpenPauseMenu), 떠 있는 동안 게임을 멈춘다.
- * 화면 가운데 한 열: 계속하기 / 설정 / 저장하고 나가기 / 등반 포기 / 게임 종료.
+ * 화면 가운데 한 열: 계속하기 / 설정 / 저장하고 나가기 / 등반 포기 / 메인으로 / 게임 종료.
  * 런 밖(허브·튜토리얼)에선 층 줄과 등반 버튼을 숨긴다. 이번 등반 정보는 U 캐릭터 정보 창(UWHCharacterInfoWidget).
  * 확인창(UWHConfirmPromptWidget)과 같은 C++ 팝업. 글꼴·색·크기는 WH UI 설정 Pause Menu.
  */
@@ -51,6 +51,9 @@ private:
 
 	UFUNCTION()
 	void HandleAbandonClicked();
+
+	UFUNCTION()
+	void HandleMainMenuClicked();
 
 	UFUNCTION()
 	void HandleQuitClicked();
