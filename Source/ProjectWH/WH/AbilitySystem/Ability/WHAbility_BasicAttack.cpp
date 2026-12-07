@@ -60,11 +60,11 @@ void UWHAbility_BasicAttack::ActivateAbility(
 		const bool bClaimedMelee = (Magnitude % 2) == 1;
 		ClaimedResumeStep = Magnitude / 2;
 		const bool bValidate = HasAuthority(&ActivationInfo) && !IsLocallyControlled();
-		bIsMeleeAttack = bClaimedMelee && (!bValidate || FindMeleeTarget(Character, MeleeHit, MeleeValidationTolerance));
+		bIsMeleeAttack = bClaimedMelee && (!bValidate || FindMeleeTarget(Character, MeleeHit, MeleeTriggerRange + MeleeValidationTolerance));
 	}
 	else
 	{
-		bIsMeleeAttack = CheckMeleeTarget(MeleeHit);
+		bIsMeleeAttack = FindMeleeTarget(Character, MeleeHit, MeleeTriggerRange);
 	}
 	bAttackPerformed = false;
 
@@ -419,10 +419,10 @@ void UWHAbility_BasicAttack::OnMontageCompleted()
 
 bool UWHAbility_BasicAttack::CheckMeleeTarget(FHitResult& OutHitResult) const
 {
-	return FindMeleeTarget(GetWHCharacterFromActorInfo(), OutHitResult);
+	return FindMeleeTarget(GetWHCharacterFromActorInfo(), OutHitResult, MeleeRange);
 }
 
-bool UWHAbility_BasicAttack::FindMeleeTarget(const AWHCharacter* Character, FHitResult& OutHitResult, float ExtraRange) const
+bool UWHAbility_BasicAttack::FindMeleeTarget(const AWHCharacter* Character, FHitResult& OutHitResult, float Range) const
 {
 	if (!Character)
 	{
@@ -438,7 +438,7 @@ bool UWHAbility_BasicAttack::FindMeleeTarget(const AWHCharacter* Character, FHit
 	// 누른 순간의 조준 방향(본인 클라이언트가 정해 서버로 보낸 값)으로 판정해 양쪽 결과를 맞춘다
 	const FVector Start = Character->GetActorLocation();
 	const FVector Forward = FRotator(0.0f, Character->GetAttackFacingYaw(), 0.0f).Vector();
-	const FVector End = Start + (Forward * (MeleeRange + ExtraRange));
+	const FVector End = Start + (Forward * Range);
 
 	FCollisionQueryParams QueryParams;
 	QueryParams.AddIgnoredActor(Character);
