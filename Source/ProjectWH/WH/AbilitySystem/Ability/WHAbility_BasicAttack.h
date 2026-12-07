@@ -43,8 +43,10 @@ public:
 		bool bReplicateEndAbility,
 		bool bWasCancelled) override;
 
-	/** Character 앞(AttackFacingYaw 방향) 근접 사거리(+ExtraRange) 안의 적. 누르는 순간 클라이언트가 CDO로 근접/원거리를 정할 때도 쓴다 */
-	bool FindMeleeTarget(const AWHCharacter* Character, FHitResult& OutHitResult, float ExtraRange = 0.0f) const;
+	/** Character 앞(AttackFacingYaw 방향) Range 안의 적. 누르는 순간 클라이언트가 CDO로 근접/원거리를 정할 때도 쓴다 */
+	bool FindMeleeTarget(const AWHCharacter* Character, FHitResult& OutHitResult, float Range) const;
+
+	float GetMeleeTriggerRange() const { return MeleeTriggerRange; }
 
 	/**
 	 * 발동 이벤트 데이터: 누른 순간의 조준 방향(타겟 데이터)과 근접 여부·이어갈 타(EventMagnitude = 근접 1/0 + 2 × 타).
@@ -63,6 +65,10 @@ protected:
 	/** Maximum distance to treat as a melee attack (in cm) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Attack")
 	float MeleeRange = 170.0f;
+
+	/** 1타를 근접으로 시작하는 거리(cm). MeleeRange보다 짧게 둬서 바짝 붙었을 때만 근접이 나가게 한다 (맞는 거리는 MeleeRange) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Attack", meta = (ClampMin = "0.0"))
+	float MeleeTriggerRange = 50.0f;
 
 	/** Radius of the melee sphere sweep (in cm) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WH|Attack")

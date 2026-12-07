@@ -1483,7 +1483,7 @@ void AWHCharacter::Input_BasicAttack()
 	if (Spec && AttackCDO)
 	{
 		FHitResult MeleeHit;
-		const bool bMelee = AttackCDO->FindMeleeTarget(this, MeleeHit);
+		const bool bMelee = AttackCDO->FindMeleeTarget(this, MeleeHit, AttackCDO->GetMeleeTriggerRange());
 		const UWHAbility_BasicAttack* AttackInstance = Cast<UWHAbility_BasicAttack>(Spec->GetPrimaryInstance());
 		const int32 ResumeStep = AttackInstance ? AttackInstance->GetResumeComboStep(bMelee) : 0;
 		const FGameplayEventData Payload = UWHAbility_BasicAttack::MakeActivationPayload(AttackFacingYaw, bMelee, ResumeStep);
