@@ -24,6 +24,7 @@
 #include "WH/UI/Core/WHUIManagerSubsystem.h"
 #include "WH/UI/Core/WHUISettings.h"
 #include "WH/UI/Core/WHUISound.h"
+#include "WH/UI/ViewModels/WHRecordArchiveViewModel.h"
 #include "WH/UI/ViewModels/WHSettingsViewModel.h"
 #include "WH/UI/Widgets/WHConfirmPromptWidget.h"
 
@@ -152,6 +153,7 @@ void UWHPauseMenuWidget::BuildLayout()
 	ResumeButton = AddMenuButton(Menu, LOCTEXT("Resume", "계속하기"), LOCTEXT("ResumeHint", "ESC"), true, false);
 	ResumeButton->OnClicked.AddDynamic(this, &ThisClass::HandleResumeClicked);
 	AddMenuButton(Menu, LOCTEXT("Settings", "설정"), FText::GetEmpty(), false, false)->OnClicked.AddDynamic(this, &ThisClass::HandleSettingsClicked);
+	AddMenuButton(Menu, LOCTEXT("RecordArchive", "기록 보관소"), FText::GetEmpty(), false, false)->OnClicked.AddDynamic(this, &ThisClass::HandleRecordArchiveClicked);
 	UButton* SuspendButton = AddMenuButton(Menu, LOCTEXT("Suspend", "저장하고 나가기"), LOCTEXT("SuspendHint", "허브로"), false, false);
 	SuspendButton->OnClicked.AddDynamic(this, &ThisClass::HandleSuspendClicked);
 	RunOnlyWidgets.Add(SuspendButton);
@@ -266,6 +268,15 @@ void UWHPauseMenuWidget::HandleSettingsClicked()
 	if (UWHSettingsViewModel* SettingsVM = UIManager ? UIManager->GetSettingsViewModel() : nullptr)
 	{
 		SettingsVM->Open();
+	}
+}
+
+void UWHPauseMenuWidget::HandleRecordArchiveClicked()
+{
+	const UWHUIManagerSubsystem* UIManager = ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(GetOwningLocalPlayer());
+	if (UWHRecordArchiveViewModel* Archive = UIManager ? UIManager->GetRecordArchiveViewModel() : nullptr)
+	{
+		Archive->Open();
 	}
 }
 

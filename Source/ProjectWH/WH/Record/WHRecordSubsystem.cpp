@@ -475,6 +475,46 @@ bool UWHRecordSubsystem::GetMostKilledBy(FName& OutSpecies, int32& OutCount) con
 	return OutCount > 0;
 }
 
+int32 UWHRecordSubsystem::GetKilledByCount(FName Species) const
+{
+	return SaveGame ? SaveGame->KilledByCounts.FindRef(Species) : 0;
+}
+
+bool UWHRecordSubsystem::GetAchievementProgress(const FWHAchievementRowStruct& Row, int64& OutCurrent, int64& OutTarget, EWHAchievementConditionType& OutType) const
+{
+	// 숫자로 셀 수 있는 첫 조건 (누적 / 한 판 최고 / 도감 수)
+	for (const FWHAchievementConditionStruct& Condition : Row.Conditions)
+	{
+		OutType = Condition.Type;
+		switch (Condition.Type)
+		{
+		case EWHAchievementConditionType::TotalStat:
+			OutCurrent = GetTotalStat(Condition.Stat);
+			OutTarget = FMath::CeilToInt64(Condition.Threshold);
+			return OutTarget > 0;
+
+		case EWHAchievementConditionType::RunStat:
+			OutCurrent = GetBestStat(Condition.Stat);
+			OutTarget = FMath::CeilToInt64(Condition.Threshold);
+			return OutTarget > 0;
+
+		case EWHAchievementConditionType::CollectionRatio:
+		{
+			int32 Unlocked = 0;
+			int32 Total = 0;
+			GetCollectionProgress(Condition.CollectionType, Unlocked, Total);
+			OutCurrent = Unlocked;
+			OutTarget = FMath::CeilToInt64(Condition.Threshold * Total);
+			return OutTarget > 0;
+		}
+
+		default:
+			break;
+		}
+	}
+	return false;
+}
+
 TArray<FName> UWHRecordSubsystem::GetCollectionIds(EWHCollectionType Type) const
 {
 	TArray<FName> Ids;
@@ -503,7 +543,13 @@ TArray<FName> UWHRecordSubsystem::GetCollectionIds(EWHCollectionType Type) const
 		{
 			if (const UDataTable* Table = LoadTable(AugmentTable))
 			{
-				Ids.Append(Table->GetRowNames());
+				for (const FName& RowName : Table->GetRowNames())
+				{
+					if (!Settings->HiddenAugments.Contains(RowName))
+					{
+						Ids.Add(RowName);
+					}
+				}
 			}
 		}
 		break;

@@ -30,6 +30,7 @@
 #include "WH/UI/ViewModels/WHCharacterSelectViewModel.h"
 #include "WH/UI/ViewModels/WHMainMenuViewModel.h"
 #include "WH/UI/ViewModels/WHSettingsViewModel.h"
+#include "WH/UI/ViewModels/WHRecordArchiveViewModel.h"
 #include "WH/UI/Widgets/WHConfirmPromptWidget.h"
 #include "WH/UI/Widgets/WHPauseMenuWidget.h"
 #include "WH/UI/Widgets/WHRunStartPromptWidget.h"
@@ -612,6 +613,11 @@ UWHSettingsViewModel* UWHUIManagerSubsystem::GetSettingsViewModel() const
 	return SettingsViewModel;
 }
 
+UWHRecordArchiveViewModel* UWHUIManagerSubsystem::GetRecordArchiveViewModel() const
+{
+	return RecordArchiveViewModel;
+}
+
 bool UWHUIManagerSubsystem::TryOpenPauseMenu()
 {
 	// 게임 화면(HUD)이 떠 있고 로딩·층 로딩이 아닐 때만
@@ -672,7 +678,11 @@ void UWHUIManagerSubsystem::CreateViewModels()
 	AddScreen(Cast<UWHScreenViewModelBase>(Add(UWHPartyBoardViewModel::StaticClass(), TEXT("PartyBoard"))), Settings->PartyBoardWidgetClass, EWHUILayerType::Modal);
 	SettingsViewModel = Cast<UWHSettingsViewModel>(Add(UWHSettingsViewModel::StaticClass(), TEXT("Settings")));
 	AddScreen(SettingsViewModel, Settings->SettingsWidgetClass, EWHUILayerType::Modal);
-	Cast<UWHMainMenuViewModel>(Add(UWHMainMenuViewModel::StaticClass(), TEXT("MainMenu")))->SetSettingsViewModel(SettingsViewModel);
+	RecordArchiveViewModel = Cast<UWHRecordArchiveViewModel>(Add(UWHRecordArchiveViewModel::StaticClass(), TEXT("RecordArchive")));
+	AddScreen(RecordArchiveViewModel, Settings->RecordArchiveWidgetClass, EWHUILayerType::Modal);
+	UWHMainMenuViewModel* MainMenu = Cast<UWHMainMenuViewModel>(Add(UWHMainMenuViewModel::StaticClass(), TEXT("MainMenu")));
+	MainMenu->SetSettingsViewModel(SettingsViewModel);
+	MainMenu->SetRecordArchiveViewModel(RecordArchiveViewModel);
 	CharacterSelectViewModel = Cast<UWHCharacterSelectViewModel>(Add(UWHCharacterSelectViewModel::StaticClass(), TEXT("CharacterSelect")));
 	AddScreen(CharacterSelectViewModel, Settings->CharacterSelectWidgetClass, EWHUILayerType::Modal);
 }

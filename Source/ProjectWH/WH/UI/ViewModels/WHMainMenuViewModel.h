@@ -8,6 +8,7 @@
 
 class UWHMainMenuItemViewModel;
 class UWHSettingsViewModel;
+class UWHRecordArchiveViewModel;
 
 DECLARE_DELEGATE_OneParam(FWHOnMainMenuItemEvent, UWHMainMenuItemViewModel* /*Item*/);
 
@@ -77,11 +78,17 @@ public:
 	/** "게임 설정"이 여는 설정 화면 (UI 매니저가 만들 때 넣는다) */
 	void SetSettingsViewModel(UWHSettingsViewModel* InSettings);
 
+	/** "기록 보관소"가 여는 창 (UI 매니저가 만들 때 넣는다) */
+	void SetRecordArchiveViewModel(UWHRecordArchiveViewModel* InArchive);
+
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	void StartGame();
 
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	void OpenSettings();
+
+	UFUNCTION(BlueprintCallable, Category = "WH|UI")
+	void OpenRecordArchive();
 
 	/** 크레딧 화면은 아직 없다 (설정에서 꺼 둠) */
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
@@ -106,4 +113,5 @@ private:
 	void HandleItemClicked(UWHMainMenuItemViewModel* Item);
 
 	TWeakObjectPtr<UWHSettingsViewModel> SettingsViewModel;
+	TWeakObjectPtr<UWHRecordArchiveViewModel> RecordArchiveViewModel;
 };

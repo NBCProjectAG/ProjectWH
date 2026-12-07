@@ -12,6 +12,7 @@ class UWHAugmentSelectViewModel;
 class UWHCharacterSelectViewModel;
 class UWHScreenViewModelBase;
 class UWHSettingsViewModel;
+class UWHRecordArchiveViewModel;
 class UWHViewModelBase;
 struct FWHConfirmPromptArgs;
 struct FWHFrontendPhaseChangedStruct;
@@ -102,6 +103,9 @@ public:
 
 	/** 설정 화면 뷰모델 (ESC 메뉴의 설정이 연다) */
 	UWHSettingsViewModel* GetSettingsViewModel() const;
+
+	/** 기록 보관소 뷰모델 (ESC 메뉴의 기록 보관소가 연다) */
+	UWHRecordArchiveViewModel* GetRecordArchiveViewModel() const;
 
 	/** 설정 화면이 키 입력을 기다리는 중이면 그 키를 넘긴다. 먹었으면 true */
 	bool HandleCapturedKey(const FKey& Key);
@@ -205,6 +209,10 @@ private:
 	/** 설정 화면 (키 입력 대기를 입력 전처리기가 넘긴다) */
 	UPROPERTY(Transient)
 	TObjectPtr<UWHSettingsViewModel> SettingsViewModel;
+
+	/** 기록 보관소 (메인 화면, ESC 메뉴) */
+	UPROPERTY(Transient)
+	TObjectPtr<UWHRecordArchiveViewModel> RecordArchiveViewModel;
 
 	/** 직업 선택 화면 (프론트엔드 단계가 CharacterSelect일 때 연다) */
 	UPROPERTY(Transient)
