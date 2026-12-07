@@ -303,7 +303,7 @@ void UWHRecordArchiveViewModel::SelectTab(EWHArchiveTabType Tab)
 		BuildAchievements();
 		break;
 	case EWHArchiveTabType::Stats:
-		UE_MVVM_SET_PROPERTY_VALUE(HintText, LOCTEXT("HintStats", "모든 통계는 나 개인 기준입니다 · 시드를 직접 입력한 판은 포함하지 않습니다"));
+		UE_MVVM_SET_PROPERTY_VALUE(HintText, LOCTEXT("HintStats", "모든 통계는 개인 기준입니다 · 시드를 직접 입력한 판은 포함하지 않습니다"));
 		BuildStats();
 		break;
 	case EWHArchiveTabType::Seed:
@@ -892,7 +892,7 @@ void UWHRecordArchiveViewModel::BuildStats()
 
 	// 표
 	const FText TotalColumn = LOCTEXT("ColumnTotal", "누적");
-	const FText BestColumn = LOCTEXT("ColumnBest", "한 판 최고");
+	const FText BestColumn = LOCTEXT("ColumnBest", "최고치");
 	auto Group = [this](const FText& Title, const FText& First, const FText& Second, const TArray<UWHArchiveStatRowViewModel*>& Rows)
 	{
 		UWHArchiveStatGroupViewModel* StatGroup = NewObject<UWHArchiveStatGroupViewModel>(this);
@@ -901,7 +901,9 @@ void UWHRecordArchiveViewModel::BuildStats()
 	};
 	auto TotalBest = [&](const FText& Label, EWHStatType Type) { return MakeRow(Label, ArcNumber(T(Type)), ArcNumber(B(Type))); };
 	auto TotalOnly = [&](const FText& Label, const FText& Value) { return MakeRow(Label, Value, ArcDash()); };
-	auto BestOnly = [&](const FText& Label, EWHStatType Type) { return MakeRow(Label, ArcDash(), ArcNumber(B(Type))); };
+	// 한 방 최대처럼 합산하지 않는 값은 지금까지의 최대가 곧 누적 기준 값
+	auto MaxBoth = [&](const FText& Label, EWHStatType Type) { return MakeRow(Label, ArcNumber(B(Type)), ArcNumber(B(Type))); };
+	auto Triple = [](int64 A, int64 C, int64 D) { return FText::Format(LOCTEXT("TripleFormat", "{0} / {1} / {2}"), ArcNumber(A), ArcNumber(C), ArcNumber(D)); };
 
 	const int64 Dodges = T(EWHStatType::DodgesUsed);
 	TArray<TObjectPtr<UWHArchiveStatGroupViewModel>> Left = {
@@ -909,20 +911,20 @@ void UWHRecordArchiveViewModel::BuildStats()
 			TotalBest(LOCTEXT("StatKills", "처치한 몬스터"), EWHStatType::MonstersKilled),
 			TotalOnly(LOCTEXT("StatBossKills", "처치한 보스"), ArcNumber(T(EWHStatType::BossesKilled))),
 			TotalBest(LOCTEXT("StatDamageDealt", "입힌 대미지"), EWHStatType::DamageDealt),
-			BestOnly(LOCTEXT("StatMaxHitDealt", "한 방 최대 대미지"), EWHStatType::MaxHitDealt),
-			TotalOnly(LOCTEXT("StatAttacks", "기본 공격 / 스킬1 / 스킬2"), FText::Format(LOCTEXT("TripleFormat", "{0} / {1} / {2}"),
-				ArcNumber(T(EWHStatType::BasicAttacksUsed)), ArcNumber(T(EWHStatType::Skill1Used)), ArcNumber(T(EWHStatType::Skill2Used)))),
+			MaxBoth(LOCTEXT("StatMaxHitDealt", "한 방 최대 대미지"), EWHStatType::MaxHitDealt),
+			MakeRow(LOCTEXT("StatAttacks", "기본 공격 / 스킬1 / 스킬2"),
+				Triple(T(EWHStatType::BasicAttacksUsed), T(EWHStatType::Skill1Used), T(EWHStatType::Skill2Used)),
+				Triple(B(EWHStatType::BasicAttacksUsed), B(EWHStatType::Skill1Used), B(EWHStatType::Skill2Used))),
 			TotalBest(LOCTEXT("StatDashes", "대시"), EWHStatType::DashesUsed),
 			MakeRow(LOCTEXT("StatPerfectDodges", "저스트 회피 (성공 / 입력)"), Pair2(T(EWHStatType::PerfectDodges), Dodges),
 				Pair2(B(EWHStatType::PerfectDodges), B(EWHStatType::DodgesUsed))),
-			TotalOnly(LOCTEXT("StatPerfectDodgeRate", "저스트 회피 성공률"), Dodges > 0 ? ArcPercent(static_cast<double>(T(EWHStatType::PerfectDodges)) / Dodges) : ArcDash()),
-			MakeRow(LOCTEXT("StatParries", "패링 (성공 / 기회)"), Pair2(T(EWHStatType::ParriesSucceeded), T(EWHStatType::ParryOpportunities)),
-				Pair2(B(EWHStatType::ParriesSucceeded), B(EWHStatType::ParryOpportunities))) }) };
+			MakeRow(LOCTEXT("StatPerfectDodgeRate", "저스트 회피 성공률"), Dodges > 0 ? ArcPercent(static_cast<double>(T(EWHStatType::PerfectDodges)) / Dodges) : ArcDash(),
+				Dodges > 0 ? ArcPercent(Records->GetBestPerfectDodgeRate()) : ArcDash()) }) };
 
 	TArray<TObjectPtr<UWHArchiveStatGroupViewModel>> Right = {
 		Group(LOCTEXT("GroupSurvival", "생존"), TotalColumn, BestColumn, {
 			TotalBest(LOCTEXT("StatDamageTaken", "입은 대미지"), EWHStatType::DamageTaken),
-			BestOnly(LOCTEXT("StatMaxHitTaken", "한 방 최대 피격"), EWHStatType::MaxHitTaken),
+			MaxBoth(LOCTEXT("StatMaxHitTaken", "한 방 최대 피격"), EWHStatType::MaxHitTaken),
 			TotalBest(LOCTEXT("StatHealed", "회복한 체력"), EWHStatType::HealthHealed),
 			TotalOnly(LOCTEXT("StatDeaths", "쓰러진 횟수"), ArcNumber(T(EWHStatType::Deaths))),
 			TotalOnly(LOCTEXT("StatRevives", "부활 (유물 + 화톳불)"), FText::Format(LOCTEXT("PlusFormat", "{0} + {1}"),
@@ -930,9 +932,9 @@ void UWHRecordArchiveViewModel::BuildStats()
 		Group(LOCTEXT("GroupExplore", "탐험 · 수집"), TotalColumn, BestColumn, {
 			MakeRow(LOCTEXT("StatFloors", "오른 층"), ArcNumber(T(EWHStatType::FloorsReached)),
 				BestFloor > 0 ? FText::Format(LOCTEXT("FloorFormat", "{0}층"), BestFloor) : ArcDash()),
-			TotalOnly(LOCTEXT("StatRooms", "돌파한 방"), ArcNumber(T(EWHStatType::RoomsCleared))),
-			TotalOnly(LOCTEXT("StatPlayTime", "탐험 시간"), ArcDuration(T(EWHStatType::PlaySeconds))),
-			TotalOnly(LOCTEXT("StatChests", "연 상자"), ArcNumber(T(EWHStatType::ChestsOpened))),
+			TotalBest(LOCTEXT("StatRooms", "돌파한 방"), EWHStatType::RoomsCleared),
+			MakeRow(LOCTEXT("StatPlayTime", "탐험 시간"), ArcDuration(T(EWHStatType::PlaySeconds)), ArcDuration(B(EWHStatType::PlaySeconds))),
+			TotalBest(LOCTEXT("StatChests", "연 상자"), EWHStatType::ChestsOpened),
 			TotalBest(LOCTEXT("StatRelics", "얻은 유물"), EWHStatType::RelicsAcquired) }),
 		Group(LOCTEXT("GroupParty", "인원별"), LOCTEXT("ColumnPlayed", "플레이"), LOCTEXT("ColumnCleared", "클리어"), {
 			MakeRow(LOCTEXT("PartySolo", "혼자"), ArcNumber(T(EWHStatType::RunsPlayedSolo)), ArcNumber(T(EWHStatType::RunsClearedSolo))),

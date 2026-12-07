@@ -58,6 +58,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WH|Record")
 	int64 GetBestStat(EWHStatType Type) const;
 
+	/** 한 판 저스트 회피 성공률 최고치 0~1 (회피 입력이 있던 판만) */
+	UFUNCTION(BlueprintPure, Category = "WH|Record")
+	float GetBestPerfectDodgeRate() const;
+
 	/** 승률 0~1 (판이 없으면 0) */
 	UFUNCTION(BlueprintPure, Category = "WH|Record")
 	float GetWinRate() const;

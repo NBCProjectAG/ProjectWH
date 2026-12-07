@@ -46,7 +46,6 @@ namespace
 				{ EWHStatType::MaxHitTaken, TEXT("가장 큰 피격") },
 				{ EWHStatType::HealthHealed, TEXT("회복한 체력") },
 				{ EWHStatType::PerfectDodges, TEXT("저스트 회피") },
-				{ EWHStatType::ParriesSucceeded, TEXT("패링 성공") },
 			}},
 			{ TEXT("생존"), {
 				{ EWHStatType::Deaths, TEXT("사망"), EStatFormat::Number, true },
