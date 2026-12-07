@@ -8,7 +8,6 @@
 #include "WH/Item/Types/WHItemCategoryType.h"
 #include "WHPlayerState.generated.h"
 
-class UWHMerchantComponent;
 struct FWHPlayerRunResultStruct;
 struct FWHRunSavePlayerStruct;
 
@@ -20,31 +19,6 @@ struct PROJECTWH_API FWHGoldChangedMessageStruct
 
 	UPROPERTY(BlueprintReadOnly, Category = "WH|Gold")
 	int32 Gold = 0;
-};
-
-/** GMR payload: Message.Merchant.Opened (본인 클라이언트에서만 발행) */
-USTRUCT(BlueprintType)
-struct PROJECTWH_API FWHMerchantOpenedMessageStruct
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly, Category = "WH|Merchant")
-	TObjectPtr<UWHMerchantComponent> Merchant = nullptr;
-};
-
-/** GMR payload: Message.Gold.NotEnough (본인 클라이언트에서만 발행) */
-USTRUCT(BlueprintType)
-struct PROJECTWH_API FWHGoldNotEnoughMessageStruct
-{
-	GENERATED_BODY()
-
-	/** 지금 가진 골드 */
-	UPROPERTY(BlueprintReadOnly, Category = "WH|Gold")
-	int32 Gold = 0;
-
-	/** 필요한 골드 */
-	UPROPERTY(BlueprintReadOnly, Category = "WH|Gold")
-	int32 Required = 0;
 };
 
 /** GMR payload: Message.Inventory.Full (본인 클라이언트에서만 발행) */
@@ -159,28 +133,9 @@ public:
 	/** 서버 전용 */
 	void AddGold(int32 Amount);
 
-	/** 서버 전용. 모자라면 false (안 빠짐) */
-	bool SpendGold(int32 Amount);
-
-	/** 상점 UI(로컬)에서 호출. 한 번에 1개 구매 */
-	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "WH|Merchant")
-	void Server_BuyFromMerchant(UWHMerchantComponent* Merchant, int32 OfferIndex);
-
-	/** 상점 UI(로컬)에서 호출. 인벤토리 아이템(InstanceId)을 Count개 판매 */
-	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "WH|Merchant")
-	void Server_SellToMerchant(UWHMerchantComponent* Merchant, FGuid ItemInstanceId, int32 Count);
-
 	/** 화톳불 방 포탈 출발 투표 찬반 (투표창 UI에서 호출). 투표 상태는 런 페이즈 payload (bVoteInProgress, ReadyPlayers=찬성자) */
 	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "WH|Bonfire")
 	void Server_VotePortal(bool bAgree);
-
-	/** 서버 → 본인 클라: 상점 열기 (Message.Merchant.Opened 발행) */
-	UFUNCTION(Client, Reliable)
-	void Client_OpenMerchant(UWHMerchantComponent* Merchant);
-
-	/** 서버 → 본인 클라: 골드 부족 (Message.Gold.NotEnough 발행) */
-	UFUNCTION(Client, Reliable)
-	void Client_NotifyGoldNotEnough(int32 Required);
 
 	/**
 	 * 서버 전용: 인벤토리 가득 알림 (Message.Inventory.Full).

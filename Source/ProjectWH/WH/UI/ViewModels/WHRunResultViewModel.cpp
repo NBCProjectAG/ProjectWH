@@ -57,7 +57,6 @@ namespace
 				{ EWHStatType::RoomsCleared, TEXT("돌파한 방"), EStatFormat::Number, true },
 				{ EWHStatType::PlaySeconds, TEXT("탐험 시간"), EStatFormat::Time, true },
 				{ EWHStatType::ChestsOpened, TEXT("연 상자") },
-				{ EWHStatType::MerchantsMet, TEXT("만난 상인") },
 				{ EWHStatType::MimicsMet, TEXT("만난 미믹") },
 				{ EWHStatType::TrapsTriggered, TEXT("발동한 함정") },
 			}},

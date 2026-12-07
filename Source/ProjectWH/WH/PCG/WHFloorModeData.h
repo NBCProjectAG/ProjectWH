@@ -94,11 +94,4 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Content", meta = (ClampMin = "0"))
 	int32 PuzzleCount = 1;
-
-	/** 일반 방 비밀상인 (시작 방 상인과 별개 — DA_WHDungeonConfig) */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Content")
-	TObjectPtr<UDungeonContentSet> SecretMerchantSet;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Content", meta = (ClampMin = "0"))
-	int32 SecretMerchantCount = 1;
 };

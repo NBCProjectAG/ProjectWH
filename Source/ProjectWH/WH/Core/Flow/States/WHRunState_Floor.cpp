@@ -295,7 +295,6 @@ void UWHRunState_Floor::FinishFloorTransition()
 	ADungeonRoomBase* StartRoom = Gen->GetStartRoom();
 	if (StartRoom)
 	{
-		SpawnStartFeature(StartRoom);
 		SpawnStarterCorpse(StartRoom);
 		MovePlayersToStartRoom(StartRoom);
 	}
@@ -337,43 +336,6 @@ void UWHRunState_Floor::FinishFloorTransition()
 	{
 		GameMode->SaveRunCheckpoint(EWHRunCheckpointType::FloorStart);
 	}
-}
-
-void UWHRunState_Floor::SpawnStartFeature(ADungeonRoomBase* StartRoom) const
-{
-	const AWHGameState* GS = GetGameState();
-	const int32 Floor = GS->GetCurrentFloor();
-
-	// 2층부터 = 확률(시드)로 비밀상인. RoomSet과 무관하게 시작 방에만.
-	// 원소 선택 봉인: 1층 원소 선택 화톳불(Config->ElementSelectBonfireClass)은 두지 않는다. 원소는 영웅 정의의 고정 원소로 정해진다.
-	TSubclassOf<AActor> FeatureClass;
-	if (Floor > 1 && Config->StartRoomMerchantClass && GS->MakeRunStream(TEXT("StartMerchant"), Floor).FRand() < Config->StartRoomMerchantChance)
-	{
-		FeatureClass = Config->StartRoomMerchantClass;
-	}
-	if (!FeatureClass)
-	{
-		return;
-	}
-
-	// 자리가 없으면 플레이어가 서는 방 가운데를 피해 안쪽으로 방 깊이의 1/4
-	const TArray<UWHRoomSpotComponent*> Spots = UWHRoomSpotComponent::FindSpots(StartRoom, EWHRoomSpotType::StartFeature);
-	const FTransform Center = GetRoomCenter(StartRoom);
-	const FTransform FeatureTransform = Spots.Num() > 0
-		? Spots[0]->GetComponentTransform()
-		: FTransform(Center.GetRotation(), Center.TransformPosition(FVector(StartRoom->RoomDimensions.Depth * 0.25f, 0.f, 0.f)));
-
-	// 피벗이 바닥에 닿는 소품이라 겹침 보정 없이 그 자리 그대로
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AActor* Feature = StartRoom->GetWorld()->SpawnActor<AActor>(FeatureClass, FeatureTransform, Params);
-
-	// 다음 층 생성 때 시작 방과 함께 사라지게
-	if (UWHRoomComponent* Room = StartRoom->FindComponentByClass<UWHRoomComponent>())
-	{
-		Room->AddRoomActor(Feature);
-	}
-	UE_LOG(LogTemp, Log, TEXT("[WHRunState_Floor] Start room feature: %s"), *GetNameSafe(Feature));
 }
 
 void UWHRunState_Floor::SpawnStarterCorpse(ADungeonRoomBase* StartRoom) const

@@ -5,7 +5,6 @@
 #include "WH/Tutorial/WHTutorialGameMode.h"
 #include "Net/UnrealNetwork.h"
 #include "WH/Core/Message/WHMessageTags.h"
-#include "WH/Interaction/WHMerchantComponent.h"
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/Record/WHRecordTypes.h"
 #include "WH/Record/WHRecordSubsystem.h"
@@ -234,17 +233,6 @@ void AWHPlayerState::AddGold(int32 Amount)
 	BroadcastGoldChanged();
 }
 
-bool AWHPlayerState::SpendGold(int32 Amount)
-{
-	if (!HasAuthority() || Amount < 0 || Gold < Amount)
-	{
-		return false;
-	}
-	Gold -= Amount;
-	BroadcastGoldChanged();
-	return true;
-}
-
 void AWHPlayerState::OnRep_Gold()
 {
 	BroadcastGoldChanged();
@@ -262,43 +250,12 @@ void AWHPlayerState::BroadcastGoldChanged()
 	}
 }
 
-void AWHPlayerState::Server_BuyFromMerchant_Implementation(UWHMerchantComponent* Merchant, int32 OfferIndex)
-{
-	if (IsValid(Merchant))
-	{
-		Merchant->Buy(this, OfferIndex);
-	}
-}
-
-void AWHPlayerState::Server_SellToMerchant_Implementation(UWHMerchantComponent* Merchant, FGuid ItemInstanceId, int32 Count)
-{
-	if (IsValid(Merchant))
-	{
-		Merchant->Sell(this, ItemInstanceId, Count);
-	}
-}
-
 void AWHPlayerState::Server_VotePortal_Implementation(bool bAgree)
 {
 	if (AWHGameMode* GameMode = GetWorld()->GetAuthGameMode<AWHGameMode>())
 	{
 		GameMode->NotifyPortalVote(this, bAgree);
 	}
-}
-
-void AWHPlayerState::Client_OpenMerchant_Implementation(UWHMerchantComponent* Merchant)
-{
-	FWHMerchantOpenedMessageStruct Message;
-	Message.Merchant = Merchant;
-	WHMessageTags::Broadcast(this, WHMessageTags::Merchant_Opened, Message);
-}
-
-void AWHPlayerState::Client_NotifyGoldNotEnough_Implementation(int32 Required)
-{
-	FWHGoldNotEnoughMessageStruct Message;
-	Message.Gold = Gold;
-	Message.Required = Required;
-	WHMessageTags::Broadcast(this, WHMessageTags::Gold_NotEnough, Message);
 }
 
 void AWHPlayerState::BeginPlay()
