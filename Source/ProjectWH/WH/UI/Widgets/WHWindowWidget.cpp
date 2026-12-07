@@ -77,13 +77,13 @@ void UWHWindowWidget::InitWindow(UBorder* InPanel, UWidget* InDragHandle, FVecto
 	}
 }
 
-UButton* UWHWindowWidget::MakeCloseButton(UWidget* Content, const FLinearColor& AccentColor)
+UButton* UWHWindowWidget::MakeCloseButton(UWidget* Content, const FLinearColor& Accent)
 {
 	UButton* CloseButton = WidgetTree->ConstructWidget<UButton>();
 	FButtonStyle CloseStyle;
 	CloseStyle.SetNormal(FSlateNoResource());
-	CloseStyle.SetHovered(FSlateRoundedBoxBrush(AccentColor.CopyWithNewOpacity(0.2f), 2.f));
-	CloseStyle.SetPressed(FSlateRoundedBoxBrush(AccentColor.CopyWithNewOpacity(0.35f), 2.f));
+	CloseStyle.SetHovered(FSlateRoundedBoxBrush(Accent.CopyWithNewOpacity(0.2f), 2.f));
+	CloseStyle.SetPressed(FSlateRoundedBoxBrush(Accent.CopyWithNewOpacity(0.35f), 2.f));
 	CloseStyle.SetDisabled(FSlateNoResource());
 	CloseStyle.SetNormalPadding(FMargin(8.f, 2.f));
 	CloseStyle.SetPressedPadding(FMargin(8.f, 2.f));
