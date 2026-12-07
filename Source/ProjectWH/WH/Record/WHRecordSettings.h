@@ -28,6 +28,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Tables")
 	TArray<TSoftObjectPtr<UDataTable>> AugmentTables;
 
+	/** 증강 도감에서 빼는 행 (지금 게임에 없는 원소, 융합 마법 강화판). 도감 칸·진행도·업적 비율 모두에서 빠진다 */
+	UPROPERTY(Config, EditAnywhere, Category = "Tables")
+	TArray<FName> HiddenAugments;
+
 	/** 몬스터 도감 (행 = FWHMonsterDefinitionRowStruct) */
 	UPROPERTY(Config, EditAnywhere, Category = "Tables")
 	TSoftObjectPtr<UDataTable> MonsterTable;

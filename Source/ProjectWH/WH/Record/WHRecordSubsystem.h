@@ -78,7 +78,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|Record")
 	bool GetMostKilledBy(FName& OutSpecies, int32& OutCount) const;
 
+	/** 이 몬스터 종류(태그 이름)에게 쓰러진 횟수 */
+	UFUNCTION(BlueprintPure, Category = "WH|Record")
+	int32 GetKilledByCount(FName Species) const;
+
 	// --- 기록 보관소: 도감 / 업적 탭 ---
+
+	/** 업적 진행도: 숫자로 셀 수 있는 첫 조건(누적 / 한 판 최고 / 도감 수)의 지금 값과 목표. 없으면 false */
+	bool GetAchievementProgress(const FWHAchievementRowStruct& Row, int64& OutCurrent, int64& OutTarget, EWHAchievementConditionType& OutType) const;
 
 	/** 이 탭에 나올 칸 전체 (표 순서). 몬스터는 종류 태그 이름, 나머지는 행 이름 */
 	UFUNCTION(BlueprintCallable, Category = "WH|Record")

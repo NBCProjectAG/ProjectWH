@@ -1,5 +1,6 @@
 #include "WHMainMenuViewModel.h"
 #include "WHSettingsViewModel.h"
+#include "WHRecordArchiveViewModel.h"
 #include "GameFramework/PlayerController.h"
 #include "GeneralProjectSettings.h"
 #include "Engine/GameInstance.h"
@@ -94,6 +95,7 @@ void UWHMainMenuViewModel::HandleItemClicked(UWHMainMenuItemViewModel* Item)
 	{
 	case EWHMainMenuActionType::StartGame:		StartGame(); break;
 	case EWHMainMenuActionType::OpenSettings:	OpenSettings(); break;
+	case EWHMainMenuActionType::OpenRecordArchive:	OpenRecordArchive(); break;
 	case EWHMainMenuActionType::OpenCredits:	OpenCredits(); break;
 	case EWHMainMenuActionType::Quit:			RequestQuit(); break;
 	}
@@ -120,6 +122,19 @@ void UWHMainMenuViewModel::OpenSettings()
 	if (UWHSettingsViewModel* Settings = SettingsViewModel.Get())
 	{
 		Settings->Open();
+	}
+}
+
+void UWHMainMenuViewModel::SetRecordArchiveViewModel(UWHRecordArchiveViewModel* InArchive)
+{
+	RecordArchiveViewModel = InArchive;
+}
+
+void UWHMainMenuViewModel::OpenRecordArchive()
+{
+	if (UWHRecordArchiveViewModel* Archive = RecordArchiveViewModel.Get())
+	{
+		Archive->Open();
 	}
 }
 

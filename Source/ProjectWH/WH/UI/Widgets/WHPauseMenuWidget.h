@@ -47,6 +47,9 @@ private:
 	void HandleSettingsClicked();
 
 	UFUNCTION()
+	void HandleRecordArchiveClicked();
+
+	UFUNCTION()
 	void HandleSuspendClicked();
 
 	UFUNCTION()

@@ -43,6 +43,7 @@ public class ProjectWH : ModuleRules
             "MediaAssets"
 		});
         PrivateDependencyModuleNames.Add("ProceduralMeshComponent");
+        PrivateDependencyModuleNames.Add("ApplicationCore");
         if (Target.bBuildEditor)
         {
             PrivateDependencyModuleNames.AddRange(new string[] { "FractureEngine", "DataflowCore", "AssetRegistry" });

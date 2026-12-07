@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
 #include "Fonts/SlateFontInfo.h"
+#include "GameplayTagContainer.h"
 #include "InputCoreTypes.h"
 #include "Layout/Margin.h"
 #include "Styling/SlateBrush.h"
@@ -29,6 +30,7 @@ enum class EWHMainMenuActionType : uint8
 	StartGame,
 	OpenSettings,
 	OpenCredits,
+	OpenRecordArchive,
 	Quit
 };
 
@@ -750,6 +752,98 @@ struct FWHTutorialSettingsStruct
 	TSoftObjectPtr<UInputAction> ExitAction;
 };
 
+/** 기록 보관소 증강 탭의 묶음 하나 (공용 / 스킬 1 / 스킬 2). 위에서부터 순서대로 */
+USTRUCT()
+struct FWHArchiveAugmentGroupStruct
+{
+	GENERATED_BODY()
+
+	/** 이 묶음에 넣을 증강 행의 SkillTag (Ability.Shared, Ability.Skill1 ...) */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	FGameplayTag SkillTag;
+
+	/** 구역 제목 ("공용 강화", "스킬 1") */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	FText Title;
+
+	/**
+	 * 켜면 단계 줄마다 그 줄 첫 증강 이름을 작은 제목으로 ("별빛 분열 — 단계 강화").
+	 * 끄면 구역 제목 뒤에 첫 줄 첫 증강 이름을 붙인다 ("스킬 1 · 스타 버스트")
+	 */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	bool bTitleEachTree = false;
+};
+
+/** 기록 보관소 (UWHRecordArchiveViewModel). 칸 모양·배치는 WBP, 여기엔 데이터에 따라 바뀌는 값만 */
+USTRUCT()
+struct FWHRecordArchiveSettingsStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	TArray<FWHArchiveAugmentGroupStruct> AugmentGroups;
+
+	/** 시드 탭 판 요약의 원소 이름 (Fire / Ice / Cosmic → "별마법"). 없으면 원소 키 그대로 */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	TMap<FName, FText> ElementNames;
+
+	/** 몬스터 도감 표에 아이콘이 없을 때 쓰는 그림 */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	TSoftObjectPtr<UTexture2D> MonsterFallbackIcon;
+
+	/** 잠긴 칸 그림 색 (검은 실루엣) */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	FLinearColor LockedIconColor = FLinearColor(0.f, 0.f, 0.f, 0.5f);
+
+	/** 기본 글 색 (이름, 종류) */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	FLinearColor TextColor = FLinearColor(FColor(0xDA, 0xD3, 0xC5));
+
+	/** 보조 글 (고르지 않은 탭·거르기 버튼, 설명) */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	FLinearColor TextSubColor = FLinearColor(FColor(0xB8, 0xB0, 0xA2));
+
+	/** 흐린 글 (잠긴 이름, 빈 기록) */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	FLinearColor TextDimColor = FLinearColor(FColor(0x6E, 0x68, 0x5E));
+
+	/** 금색 글 (도감 종류, 달성 날짜) */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	FLinearColor AccentColor = FLinearColor(FColor(0xA8, 0x90, 0x60));
+
+	/** 보스 종류 글·테두리 */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	FLinearColor BossColor = FLinearColor(FColor(0xC9, 0x6A, 0x4A));
+
+	/** 시드 탭 판 결과 글 색 (클리어 / 전멸 / 이탈) */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	FLinearColor ClearedColor = FLinearColor(FColor(0xE8, 0xCD, 0x8E));
+
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	FLinearColor WipedColor = FLinearColor(FColor(0xC9, 0x6A, 0x4A));
+
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	FLinearColor AbandonedColor = FLinearColor(FColor(0x9A, 0x95, 0x8B));
+
+	/** 시드 탭 층 지도: 방 종류별 색. 없는 종류는 일반 방 색 */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	TMap<EWHRoomType, FLinearColor> RoomColors = {
+		{ EWHRoomType::Start, FLinearColor(FColor(0x5F, 0x95, 0xDC)) },
+		{ EWHRoomType::Normal, FLinearColor(FColor(0x8A, 0x7A, 0x5A)) },
+		{ EWHRoomType::Boss, FLinearColor(FColor(0xC9, 0x6A, 0x4A)) },
+		{ EWHRoomType::Bonfire, FLinearColor(FColor(0xA9, 0x7A, 0xE0)) },
+		{ EWHRoomType::Gimmick, FLinearColor(FColor(0x8A, 0x7A, 0x5A)) },
+		{ EWHRoomType::Rest, FLinearColor(FColor(0xE2, 0xAD, 0x4F)) } };
+
+	/** 들어가지 않은 방의 불투명도 */
+	UPROPERTY(EditAnywhere, Category = "Record Archive", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float UnvisitedRoomOpacity = 0.35f;
+
+	/** 방 사이 통로 선 */
+	UPROPERTY(EditAnywhere, Category = "Record Archive")
+	FLinearColor ConnectionColor = FLinearColor(FColor(0x6E, 0x5E, 0x40));
+};
+
 /** 게임 중 ESC 메뉴 (UWHPauseMenuWidget). 기본값은 디자인 시스템 토큰 */
 USTRUCT()
 struct FWHPauseMenuSettingsStruct
@@ -1022,6 +1116,13 @@ public:
 	/** 직업 선택 화면 (Modal 레이어, CharacterSelect 뷰모델). 프론트엔드 단계가 CharacterSelect일 때 L_MainMenu에 뜬다 */
 	UPROPERTY(Config, EditAnywhere, Category = "Widgets")
 	TSoftClassPtr<UUserWidget> CharacterSelectWidgetClass;
+
+	/** 기록 보관소 (Modal 레이어, RecordArchive 뷰모델). 메인 화면·ESC 메뉴의 "기록 보관소"가 연다 */
+	UPROPERTY(Config, EditAnywhere, Category = "Widgets")
+	TSoftClassPtr<UUserWidget> RecordArchiveWidgetClass;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Record Archive")
+	FWHRecordArchiveSettingsStruct RecordArchive;
 
 	/** 직업 확정 뒤 처음 한 번 보는 튜토리얼 영상. 비워 두면 영상 단계를 건너뛴다 */
 	UPROPERTY(Config, EditAnywhere, Category = "Frontend")
