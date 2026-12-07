@@ -13,6 +13,9 @@
 
 namespace
 {
+	/** 한 판 저스트 회피 성공률 최고치 (천분율). 통계 종류가 아니라 판 끝에 계산해 최고 기록에만 둔다 */
+	const FName BestPerfectDodgeRateKey(TEXT("PerfectDodgeRate"));
+
 	int64 StatAt(const TArray<int64>& Stats, EWHStatType Type)
 	{
 		return Stats.IsValidIndex(static_cast<int32>(Type)) ? Stats[static_cast<int32>(Type)] : 0;
@@ -235,6 +238,13 @@ void UWHRecordSubsystem::ApplyStats(const FWHRunResultStruct& Result, const FWHP
 		}
 	}
 
+	const int64 Dodges = StatAt(Local.Stats, EWHStatType::DodgesUsed);
+	if (Dodges > 0)
+	{
+		int64& BestRate = SaveGame->BestInRun.FindOrAdd(BestPerfectDodgeRateKey);
+		BestRate = FMath::Max(BestRate, StatAt(Local.Stats, EWHStatType::PerfectDodges) * 1000 / Dodges);
+	}
+
 	// 판 단위
 	const bool bCleared = Result.Outcome == EWHRecordOutcomeType::Cleared;
 	auto AddTotal = [this](EWHStatType Type) { SaveGame->Totals.FindOrAdd(WHStats::ToName(Type)) += 1; };
@@ -420,6 +430,11 @@ int64 UWHRecordSubsystem::GetTotalStat(EWHStatType Type) const
 int64 UWHRecordSubsystem::GetBestStat(EWHStatType Type) const
 {
 	return SaveGame ? SaveGame->BestInRun.FindRef(WHStats::ToName(Type)) : 0;
+}
+
+float UWHRecordSubsystem::GetBestPerfectDodgeRate() const
+{
+	return SaveGame ? SaveGame->BestInRun.FindRef(BestPerfectDodgeRateKey) / 1000.f : 0.f;
 }
 
 float UWHRecordSubsystem::GetWinRate() const

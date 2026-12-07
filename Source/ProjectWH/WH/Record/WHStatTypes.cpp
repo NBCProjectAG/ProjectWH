@@ -27,6 +27,9 @@ namespace WHStats
 		case EWHStatType::ParriesSucceeded:
 		case EWHStatType::TrapsTriggered:
 		case EWHStatType::FloorsReached:
+		case EWHStatType::RoomsCleared:
+		case EWHStatType::PlaySeconds:
+		case EWHStatType::ChestsOpened:
 		case EWHStatType::GoldEarned:
 		case EWHStatType::RelicsAcquired:
 		case EWHStatType::EquipmentAcquired:

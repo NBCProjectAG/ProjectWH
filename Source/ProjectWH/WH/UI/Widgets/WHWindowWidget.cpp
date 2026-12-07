@@ -12,12 +12,16 @@
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
 #include "Misc/ConfigCacheIni.h"
+#include "WH/Core/WHPlayerController.h"
 #include "WH/UI/Core/WHUIManagerSubsystem.h"
 #include "WH/UI/Core/WHUISound.h"
 
 namespace
 {
 	const TCHAR* PositionConfigKey = TEXT("PanelOffset");
+
+	/** 열려 있는 창 (아래 → 위 순서) */
+	TArray<TWeakObjectPtr<UWHWindowWidget>> OpenWindows;
 }
 
 UWHWindowWidget::UWHWindowWidget(const FObjectInitializer& ObjectInitializer)
@@ -101,6 +105,37 @@ void UWHWindowWidget::NativeConstruct()
 		GConfig->GetVector2D(*PositionConfigSection, PositionConfigKey, PanelOffset, GGameUserSettingsIni);
 	}
 	SetPanelOffset(PanelOffset);
+
+	OpenWindows.Add(this);
+	RefreshScreenCatcher();
+}
+
+void UWHWindowWidget::NativeDestruct()
+{
+	OpenWindows.Remove(this);
+	RefreshScreenCatcher();
+	Super::NativeDestruct();
+}
+
+void UWHWindowWidget::RefreshScreenCatcher() const
+{
+	// 화면 전체로 클릭을 받는 건 맨 아래 창 하나만: 위 창까지 화면을 덮으면 아래 창을 누를 수 없다
+	OpenWindows.RemoveAll([](const TWeakObjectPtr<UWHWindowWidget>& Window) { return !Window.IsValid(); });
+	bool bFirst = true;
+	for (const TWeakObjectPtr<UWHWindowWidget>& Window : OpenWindows)
+	{
+		if (Window->GetOwningLocalPlayer() != GetOwningLocalPlayer())
+		{
+			continue;
+		}
+		const ESlateVisibility Catch = bFirst ? ESlateVisibility::Visible : ESlateVisibility::SelfHitTestInvisible;
+		Window->SetVisibility(Catch);
+		if (UWidget* Root = Window->WidgetTree ? Window->WidgetTree->RootWidget : nullptr)
+		{
+			Root->SetVisibility(Catch);
+		}
+		bFirst = false;
+	}
 }
 
 void UWHWindowWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -138,6 +173,23 @@ void UWHWindowWidget::SetPanelOffset(FVector2D Offset)
 	{
 		PanelSlot->SetPosition(Offset);
 	}
+}
+
+FReply UWHWindowWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	// 창 안(버튼 위 포함)을 누르면 이 창을 맨 위로. 누른 입력은 그대로 아래로 흘려보낸다
+	if (Panel && Panel->GetCachedGeometry().IsUnderLocation(InMouseEvent.GetScreenSpacePosition())
+		&& OpenWindows.Num() > 1 && OpenWindows.Last().Get() != this)
+	{
+		OpenWindows.Remove(this);
+		OpenWindows.Add(this);
+		RefreshScreenCatcher();
+		if (UWHUIManagerSubsystem* UIManager = GetOwningLocalPlayer() ? GetOwningLocalPlayer()->GetSubsystem<UWHUIManagerSubsystem>() : nullptr)
+		{
+			UIManager->BringToFront(this);
+		}
+	}
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
 }
 
 FReply UWHWindowWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
@@ -198,6 +250,12 @@ FReply UWHWindowWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyE
 	if (!InKeyEvent.IsRepeat() && InputSubsystem && Action && InputSubsystem->QueryKeysMappedToAction(Action).Contains(InKeyEvent.GetKey()))
 	{
 		Close();
+		return FReply::Handled();
+	}
+
+	// 다른 창의 여닫기 키 (I 창이 떠 있을 때 U 등)
+	if (AWHPlayerController* WHPC = Cast<AWHPlayerController>(GetOwningPlayer()); !InKeyEvent.IsRepeat() && WHPC && WHPC->ToggleWindowByKey(InKeyEvent.GetKey()))
+	{
 		return FReply::Handled();
 	}
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
