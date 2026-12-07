@@ -61,8 +61,6 @@ private:
 	/** 전원이 시작 방을 받은 뒤(또는 대기 시간 초과): 시작 방 배치 → 방 진행 시작 → 빠져나오는 컷신 */
 	void FinishFloorTransition();
 
-	void SpawnStartFeature(ADungeonRoomBase* StartRoom) const;
-
 	/** 1층 + 처음 시작한 런: 시작 방에 보급 시체 (시체 상태로 스폰한 몬스터) */
 	void SpawnStarterCorpse(ADungeonRoomBase* StartRoom) const;
 	void MovePlayersToStartRoom(const ADungeonRoomBase* StartRoom);

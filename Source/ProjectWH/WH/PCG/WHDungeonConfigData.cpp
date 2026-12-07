@@ -111,8 +111,6 @@ FDungeonLayoutStruct UWHDungeonConfigData::MakeLayout(const UWHFloorModeData* Mo
 	Layout.LocalContentSpawnChance = Mode->LocalContentSpawnChance;
 	Layout.PuzzleSet = Mode->PuzzleSet;
 	Layout.PuzzleCount = Mode->PuzzleCount;
-	Layout.SecretMerchantSet = Mode->SecretMerchantSet;
-	Layout.SecretMerchantCount = Mode->SecretMerchantCount;
 	return Layout;
 }
 

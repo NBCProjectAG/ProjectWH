@@ -7,7 +7,6 @@
 #include "TimerManager.h"
 #include "WHToastViewModel.generated.h"
 
-struct FWHGoldNotEnoughMessageStruct;
 struct FWHInventoryFullMessageStruct;
 struct FWHRunPhasePayloadStruct;
 
@@ -34,7 +33,6 @@ protected:
 	ESlateVisibility ToastVisibility = ESlateVisibility::Collapsed;
 
 private:
-	void HandleGoldNotEnough(FGameplayTag Channel, const FWHGoldNotEnoughMessageStruct& Message);
 	void HandleInventoryFull(FGameplayTag Channel, const FWHInventoryFullMessageStruct& Message);
 	void HandlePayloadUpdated(FGameplayTag Channel, const FWHRunPhasePayloadStruct& Payload);
 
@@ -43,7 +41,6 @@ private:
 	static constexpr float ShowSeconds = 2.5f;
 	FTimerHandle HideTimer;
 	bool bWasFloorCleared = false;
-	FGameplayMessageListenerHandle GoldListener;
 	FGameplayMessageListenerHandle InventoryListener;
 	FGameplayMessageListenerHandle PayloadListener;
 };

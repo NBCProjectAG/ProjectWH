@@ -98,13 +98,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StartRoom")
 	TSubclassOf<AActor> ElementSelectBonfireClass;
 
-	/** 2층부터 시작 방에 확률로 등장. 일반 방 비밀상인과 별개 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StartRoom")
-	TSubclassOf<AActor> StartRoomMerchantClass;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StartRoom", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float StartRoomMerchantChance = 0.2f;
-
 	/** 1층 시작 방 보급 시체 (UWHRoomSpotComponent StarterCorpse 자리). 처음 시작한 런에만, 이어 하기엔 없음 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StartRoom")
 	TSubclassOf<AWHMonsterCharacterBase> StarterCorpseClass;

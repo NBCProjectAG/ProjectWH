@@ -22,7 +22,7 @@ AWHRecordKeeper::AWHRecordKeeper()
 	PrimaryActorTick.bCanEverTick = false;
 	bReplicates = true;
 
-	// 캐릭터가 Pawn/WorldDynamic 충돌체로 상호작용 대상을 찾는다 (AWHMerchant와 같은 구성)
+	// 캐릭터가 Pawn/WorldDynamic 충돌체로 상호작용 대상을 찾는다
 	Capsule = CreateDefaultSubobject<UCapsuleComponent>(TEXT("Capsule"));
 	Capsule->InitCapsuleSize(40.0f, 90.0f);
 	Capsule->SetCollisionProfileName(UCollisionProfile::Pawn_ProfileName);

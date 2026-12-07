@@ -84,8 +84,6 @@ namespace WHMessageTags
 
 	// Economy (로컬 플레이어 클라이언트)
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Gold_Changed);
-	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Merchant_Opened);
-	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Gold_NotEnough);
 	PROJECTWH_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Inventory_Full);
 
 	/** EWHRunPhaseType -> Message.Run.PhaseChanged.<Phase>. None은 부모 채널 그대로 반환. */
