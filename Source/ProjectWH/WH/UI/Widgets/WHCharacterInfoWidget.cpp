@@ -1,15 +1,13 @@
 #include "WHCharacterInfoWidget.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
-#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
-#include "Components/Overlay.h"
-#include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/UniformGridPanel.h"
@@ -18,9 +16,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WrapBox.h"
 #include "Engine/DataTable.h"
-#include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
-#include "EnhancedInputSubsystems.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
@@ -33,7 +29,6 @@
 #include "WH/Item/Types/WHItemDefinitionRowStruct.h"
 #include "WH/Record/WHRecordSettings.h"
 #include "WH/Record/WHRunRecordComponent.h"
-#include "WH/UI/Core/WHUIManagerSubsystem.h"
 #include "WH/UI/Core/WHUISettings.h"
 
 #define LOCTEXT_NAMESPACE "WHCharacterInfo"
@@ -97,27 +92,12 @@ namespace
 
 void UWHCharacterInfoWidget::Toggle(APlayerController* PC)
 {
-	if (!PC || !PC->IsLocalController())
-	{
-		return;
-	}
-	UWHUIManagerSubsystem* UIManager = ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(PC->GetLocalPlayer());
-	if (!UIManager)
-	{
-		return;
-	}
+	ToggleWindow(PC, StaticClass());
+}
 
-	TArray<UUserWidget*> Open;
-	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(PC, Open, StaticClass(), true);
-	if (Open.Num() > 0)
-	{
-		for (UUserWidget* Widget : Open)
-		{
-			UIManager->PopWidget(Widget);
-		}
-		return;
-	}
-	UIManager->PushWidget(EWHUILayerType::Menu, StaticClass(), /*bBlockGameInput*/ true);
+const UInputAction* UWHCharacterInfoWidget::GetToggleAction() const
+{
+	return GetSettings().ToggleAction.LoadSynchronous();
 }
 
 const FWHCharacterInfoSettingsStruct& UWHCharacterInfoWidget::GetSettings() const
@@ -128,7 +108,6 @@ const FWHCharacterInfoSettingsStruct& UWHCharacterInfoWidget::GetSettings() cons
 void UWHCharacterInfoWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
-	SetIsFocusable(true);
 	BuildLayout();
 }
 
@@ -153,37 +132,6 @@ void UWHCharacterInfoWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
-FReply UWHCharacterInfoWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
-{
-	if (InKeyEvent.GetKey() == EKeys::Escape)
-	{
-		Close();
-		return FReply::Handled();
-	}
-
-	// 창이 떠 있으면 게임 입력이 막혀 여는 입력이 안 오니 같은 키를 여기서 받아 닫는다
-	const UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetOwningLocalPlayer());
-	const UInputAction* Action = GetSettings().ToggleAction.LoadSynchronous();
-	if (!InKeyEvent.IsRepeat() && InputSubsystem && Action && InputSubsystem->QueryKeysMappedToAction(Action).Contains(InKeyEvent.GetKey()))
-	{
-		Close();
-		return FReply::Handled();
-	}
-	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
-}
-
-void UWHCharacterInfoWidget::Close()
-{
-	if (UWHUIManagerSubsystem* UIManager = ULocalPlayer::GetSubsystem<UWHUIManagerSubsystem>(GetOwningLocalPlayer()))
-	{
-		UIManager->PopWidget(this);
-	}
-	else
-	{
-		RemoveFromParent();
-	}
-}
-
 UTextBlock* UWHCharacterInfoWidget::MakeText(const FSlateFontInfo& Font, const FLinearColor& Color)
 {
 	UTextBlock* Text = WidgetTree->ConstructWidget<UTextBlock>();
@@ -200,20 +148,36 @@ void UWHCharacterInfoWidget::BuildLayout()
 	}
 	const FWHCharacterInfoSettingsStruct& Settings = GetSettings();
 
-	// 화면 가운데 금테 창 하나, 안에 두 열
-	UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>();
-	WidgetTree->RootWidget = Root;
-
+	// 금테 창 하나 (기본은 화면 가운데), 위에 제목줄, 아래 두 열. 제목줄을 끌면 옮겨진다
 	UBorder* Frame = WidgetTree->ConstructWidget<UBorder>();
 	Frame->SetBrush(FSlateRoundedBoxBrush(Settings.PanelColor, 4.f, Settings.GoldColor, 1.f));
 	Frame->SetPadding(FMargin(36.f, 30.f));
-	if (UOverlaySlot* FrameSlot = Root->AddChildToOverlay(Frame))
+	UVerticalBox* Body = WidgetTree->ConstructWidget<UVerticalBox>();
+	Frame->SetContent(Body);
+
+	UHorizontalBox* HeaderBox = WidgetTree->ConstructWidget<UHorizontalBox>();
+	if (UVerticalBoxSlot* HeaderSlot = Body->AddChildToVerticalBox(HeaderBox))
 	{
-		FrameSlot->SetHorizontalAlignment(HAlign_Center);
-		FrameSlot->SetVerticalAlignment(VAlign_Center);
+		HeaderSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 16.f));
 	}
+	UTextBlock* HeaderTitle = MakeText(Settings.LabelFont, Settings.AccentColor);
+	HeaderTitle->SetText(LOCTEXT("WindowTitle", "캐릭터 정보"));
+	if (UHorizontalBoxSlot* TitleSlot = HeaderBox->AddChildToHorizontalBox(HeaderTitle))
+	{
+		TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		TitleSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	UTextBlock* CloseLabel = MakeText(Settings.BodyFont, Settings.TextSubColor);
+	CloseLabel->SetText(LOCTEXT("Close", "X"));
+	if (UHorizontalBoxSlot* CloseSlot = HeaderBox->AddChildToHorizontalBox(MakeCloseButton(CloseLabel, Settings.AccentColor)))
+	{
+		CloseSlot->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
+		CloseSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	InitWindow(Frame, HeaderBox, FVector2D(0.5f, 0.5f), FVector2D::ZeroVector, TEXT("WH.CharacterInfo"));
+
 	UHorizontalBox* Columns = WidgetTree->ConstructWidget<UHorizontalBox>();
-	Frame->SetContent(Columns);
+	Body->AddChildToVerticalBox(Columns);
 
 	// --- 왼쪽: 직업 + 능력치 ---
 	USizeBox* LeftSize = WidgetTree->ConstructWidget<USizeBox>();

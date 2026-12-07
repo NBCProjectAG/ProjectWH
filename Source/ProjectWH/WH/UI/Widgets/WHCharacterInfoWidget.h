@@ -1,8 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Blueprint/UserWidget.h"
 #include "GameplayEffectTypes.h"
+#include "WH/UI/Widgets/WHWindowWidget.h"
 #include "WHCharacterInfoWidget.generated.h"
 
 class UAbilitySystemComponent;
@@ -18,9 +18,10 @@ struct FWHCharacterInfoSettingsStruct;
  * U 캐릭터 정보 창. 왼쪽: 직업(아이콘·이름)과 능력치, 오른쪽: 이번 등반 (진행 시간·처치·입힌 피해, 고른 증강, 유물).
  * 런 밖(허브·튜토리얼)에선 이번 등반 열을 숨긴다. 유물 보관함처럼 Menu 레이어로 띄우고 게임은 멈추지 않는다.
  * 능력치는 ASC 값이 바뀔 때마다 다시 쓴다. 글꼴·색·크기·여닫는 입력은 WH UI 설정 Character Info.
+ * 유물 보관함과 같은 창(UWHWindowWidget): 제목줄을 끌면 옮겨지고 그 자리는 로컬 설정에 남는다.
  */
 UCLASS()
-class PROJECTWH_API UWHCharacterInfoWidget : public UUserWidget
+class PROJECTWH_API UWHCharacterInfoWidget : public UWHWindowWidget
 {
 	GENERATED_BODY()
 
@@ -32,7 +33,7 @@ protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
-	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual const UInputAction* GetToggleAction() const override;
 
 private:
 	void BuildLayout();
@@ -44,7 +45,6 @@ private:
 	void RefreshStats();
 	void RefreshRun();
 	void HandleAttributeChanged(const FOnAttributeChangeData& Data);
-	void Close();
 
 	const FWHCharacterInfoSettingsStruct& GetSettings() const;
 
