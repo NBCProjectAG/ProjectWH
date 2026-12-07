@@ -110,6 +110,27 @@ void AWHPlayerController::ToggleCharacterInfo()
 	UWHCharacterInfoWidget::Toggle(this);
 }
 
+bool AWHPlayerController::ToggleWindowByKey(const FKey& Key)
+{
+	const UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer());
+	if (!InputSubsystem)
+	{
+		return false;
+	}
+	auto IsMapped = [InputSubsystem, &Key](const UInputAction* Action) { return Action && InputSubsystem->QueryKeysMappedToAction(Action).Contains(Key); };
+	if (IsMapped(RelicStorageAction))
+	{
+		ToggleRelicStorage();
+		return true;
+	}
+	if (IsMapped(GetDefault<UWHUISettings>()->CharacterInfo.ToggleAction.LoadSynchronous()))
+	{
+		ToggleCharacterInfo();
+		return true;
+	}
+	return false;
+}
+
 void AWHPlayerController::BeginPlay()
 {
 	Super::BeginPlay();

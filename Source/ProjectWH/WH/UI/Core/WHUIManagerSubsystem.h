@@ -116,6 +116,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|UI")
 	void PopWidget(UUserWidget* Widget);
 
+	/** 같은 레이어 화면들 중 맨 위로 올리고 포커스를 준다 (같이 떠 있는 I·U 창을 누를 때) */
+	void BringToFront(UUserWidget* Widget);
+
 	/** 층 이동 로딩화면을 덮는다 (서버가 층 생성을 시작할 때, AWHPlayerController가 부른다). 표시 중에는 게임 입력을 막는다 */
 	void ShowFloorLoading(int32 Floor, const FText& RegionName, const FText& Lore);
 

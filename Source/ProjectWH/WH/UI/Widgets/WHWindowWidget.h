@@ -43,8 +43,10 @@ protected:
 	virtual const UInputAction* GetToggleAction() const { return nullptr; }
 
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
@@ -56,6 +58,9 @@ protected:
 private:
 	/** 창 위치를 화면 안으로 맞춰 적용한다 */
 	void SetPanelOffset(FVector2D Offset);
+
+	/** 창 두 개가 같이 떠 있을 때 둘 다 누를 수 있게 화면 전체 클릭은 맨 아래 창만 받는다 */
+	void RefreshScreenCatcher() const;
 
 	/** 이 줄 아래끝까지(창 위쪽 여백 포함) 잡으면 옮긴다 */
 	UPROPERTY(Transient)

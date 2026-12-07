@@ -3,6 +3,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
@@ -375,6 +376,37 @@ void UWHUIManagerSubsystem::PopWidget(UUserWidget* Widget)
 	{
 		ApplyInputMode();
 	}
+}
+
+void UWHUIManagerSubsystem::BringToFront(UUserWidget* Widget)
+{
+	const int32 Index = WidgetStack.IndexOfByPredicate([Widget](const FWHUIStackEntryStruct& Entry) { return Entry.Widget == Widget; });
+	if (Index == INDEX_NONE || Index == WidgetStack.Num() - 1)
+	{
+		return;
+	}
+	// 위에 다른 레이어(확인창 등)가 있으면 그 위로 올리지 않는다
+	const FWHUIStackEntryStruct Entry = WidgetStack[Index];
+	for (int32 Above = Index + 1; Above < WidgetStack.Num(); ++Above)
+	{
+		if (WidgetStack[Above].Layer != Entry.Layer)
+		{
+			return;
+		}
+	}
+	WidgetStack.RemoveAt(Index);
+	WidgetStack.Add(Entry);
+
+	// 화면에 붙은 틀(뷰포트 캔버스)만 떼었다 같은 Z로 다시 붙이면 같은 Z 중 맨 뒤(맨 위)에 그려진다. 위젯은 그대로라 상태가 남는다
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const TSharedPtr<SWidget> SlateWidget = Widget->GetCachedWidget();
+	const TSharedPtr<SWidget> Host = SlateWidget ? SlateWidget->GetParentWidget() : nullptr;
+	if (UGameViewportClient* ViewportClient = LocalPlayer ? LocalPlayer->ViewportClient : nullptr; ViewportClient && Host)
+	{
+		ViewportClient->RemoveViewportWidgetForPlayer(LocalPlayer, Host.ToSharedRef());
+		ViewportClient->AddViewportWidgetForPlayer(LocalPlayer, Host.ToSharedRef(), GetLayerZOrder(Entry.Layer));
+	}
+	ApplyInputMode();
 }
 
 void UWHUIManagerSubsystem::ShowFloorLoading(int32 Floor, const FText& RegionName, const FText& Lore)

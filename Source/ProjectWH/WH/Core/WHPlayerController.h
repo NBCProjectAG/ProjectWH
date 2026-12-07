@@ -196,6 +196,10 @@ protected:
 	/** 캐릭터 정보 창 여닫기 (WH UI 설정 → Character Info → ToggleAction, 기본 U) */
 	void ToggleCharacterInfo();
 
+public:
+	/** 창이 떠 있으면 게임 입력이 막히니, 창이 받은 키가 창 여닫기 키면 여기서 해당 창을 여닫는다 */
+	bool ToggleWindowByKey(const FKey& Key);
+
 private:
 	/** 튜토리얼 나가기 입력 (WH UI 설정 → Tutorial). 진행을 받을 때·폰을 새로 잡을 때 매핑이 없으면 붙인다. 액션 연결은 한 번만 */
 	void AddTutorialInput();
