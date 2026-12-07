@@ -37,7 +37,7 @@ protected:
 	void InitWindow(UBorder* InPanel, UWidget* InDragHandle, FVector2D Anchor, FVector2D DefaultOffset, const FString& InPositionConfigSection);
 
 	/** 제목줄 오른쪽 닫기 버튼 */
-	UButton* MakeCloseButton(UWidget* Content, const FLinearColor& AccentColor);
+	UButton* MakeCloseButton(UWidget* Content, const FLinearColor& Accent);
 
 	/** 창이 떠 있으면 게임 입력이 막혀 여는 입력이 안 오니, 같은 키를 창이 받아 닫는다 */
 	virtual const UInputAction* GetToggleAction() const { return nullptr; }
