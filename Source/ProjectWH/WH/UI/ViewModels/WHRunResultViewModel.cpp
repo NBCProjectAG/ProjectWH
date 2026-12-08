@@ -59,12 +59,8 @@ namespace
 				{ EWHStatType::MimicsMet, TEXT("만난 미믹") },
 				{ EWHStatType::TrapsTriggered, TEXT("발동한 함정") },
 			}},
-			{ TEXT("재화·아이템"), {
-				{ EWHStatType::GoldEarned, TEXT("획득한 골드"), EStatFormat::Number, true },
+			{ TEXT("유물·증강"), {
 				{ EWHStatType::RelicsAcquired, TEXT("획득한 유물") },
-				{ EWHStatType::EquipmentAcquired, TEXT("획득한 장비") },
-				{ EWHStatType::ConsumablesAcquired, TEXT("획득한 소모품") },
-				{ EWHStatType::ConsumablesUsed, TEXT("사용한 소모품") },
 				{ EWHStatType::AugmentsAcquired, TEXT("획득한 증강") },
 			}},
 		};
