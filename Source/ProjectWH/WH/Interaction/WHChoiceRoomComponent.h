@@ -51,6 +51,9 @@ public:
 	void OpenRoom(int32 SlotIndex);
 	bool CanCompleteRoom(int32 SlotIndex) const;
 	bool CompleteRoom(int32 SlotIndex);
+	/** Server: number of doors opened so far (for the objective panel). */
+	int32 GetOpenedRoomCount() const;
+	int32 GetRoomCount() const { return Rooms.Num(); }
 
 protected:
 	/** Exactly three entries, in physical room order. */

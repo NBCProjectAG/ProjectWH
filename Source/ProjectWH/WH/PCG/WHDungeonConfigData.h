@@ -98,6 +98,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StartRoom")
 	TSubclassOf<AActor> ElementSelectBonfireClass;
 
+	/** 매 층 시작 방 증강 화톳불 (UWHRoomSpotComponent StartFeature 자리). BonfireType = StartAugment인 AWHBonfire BP */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StartRoom")
+	TSubclassOf<AActor> StartRoomBonfireClass;
+
 	/** 1층 시작 방 보급 시체 (UWHRoomSpotComponent StarterCorpse 자리). 처음 시작한 런에만, 이어 하기엔 없음 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "StartRoom")
 	TSubclassOf<AWHMonsterCharacterBase> StarterCorpseClass;

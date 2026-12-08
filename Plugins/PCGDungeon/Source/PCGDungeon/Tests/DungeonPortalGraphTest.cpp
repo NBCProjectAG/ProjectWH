@@ -217,6 +217,7 @@ bool FDungeonPortalActivationTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Portal spawned"), Portal)) return false;
 	TestTrue(TEXT("Portal starts hidden"), Portal->IsHidden());
 	TestTrue(TEXT("Inactive portal cannot be entered"), Portal->TriggerVolume->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	Portal->ArmDelay = 0.f; // 무장 지연 없이 바로 감지하는 경우를 검사한다
 	Portal->SetActive(true);
 	TestFalse(TEXT("Cleared room reveals portal"), Portal->IsHidden());
 	TestTrue(TEXT("Active portal detects players"), Portal->TriggerVolume->GetCollisionEnabled() == ECollisionEnabled::QueryOnly);

@@ -598,6 +598,13 @@ void UWHCartEscortComponent::ApplyCartDamage(float Damage)
 	if (CurrentHealth <= 0.f) FinishFailure();
 }
 
+float UWHCartEscortComponent::GetRouteProgress() const
+{
+	const USplineComponent* Route = ResolveRoute();
+	const float RouteLength = Route ? Route->GetSplineLength() : 0.f;
+	return RouteLength > KINDA_SMALL_NUMBER ? FMath::Clamp(DistanceAlongRoute / RouteLength, 0.f, 1.f) : 0.f;
+}
+
 void UWHCartEscortComponent::FinishSuccess()
 {
 	if (State != EWHCartEscortState::Escorting) return;
