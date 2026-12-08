@@ -8,6 +8,8 @@
 #include "GameplayEffectComponents/AssetTagsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "WH/Combat/WHCombatSettings.h"
+#include "WH/Core/WHSettingsAssetUtils.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWHMonsterPoison, Log, All);
@@ -88,6 +90,48 @@ void UWHMonsterPoisonSubsystem::RemoveSlow(UAbilitySystemComponent* ASC, FWHMons
 	Target.AppliedSlow = 0.f;
 	Target.AppliedAttackSlow = 0.f;
 	if (IsValid(ASC) && Handle.IsValid()) ASC->RemoveActiveGameplayEffect(Handle);
+	// 독이 모두 풀릴 때 아이콘도 같이 뗀다
+	for (const auto& Pair : Target.Icons)
+		if (IsValid(ASC) && Pair.Value.Handle.IsValid()) ASC->RemoveActiveGameplayEffect(Pair.Value.Handle);
+	Target.Icons.Empty();
+}
+
+void UWHMonsterPoisonSubsystem::SyncIcons(UAbilitySystemComponent* ASC, FWHMonsterPoisonTarget& Target)
+{
+	// 풀렸거나 중첩·만료 시각이 바뀐 독은 아이콘을 떼고 아래에서 새 값으로 다시 붙인다 (남은 시간 게이지가 처음부터)
+	for (auto It = Target.Icons.CreateIterator(); It; ++It)
+	{
+		const FWHMonsterPoisonRecord* Record = Target.Types.Find(It.Key());
+		if (Record && Record->State.Stacks == It.Value().Stacks && Record->State.ExpiresAt == It.Value().ExpiresAt) continue;
+		if (IsValid(ASC) && It.Value().Handle.IsValid()) ASC->RemoveActiveGameplayEffect(It.Value().Handle);
+		It.RemoveCurrent();
+	}
+	if (!IsValid(ASC)) return;
+
+	UWHCombatSettings* Settings = GetMutableDefault<UWHCombatSettings>();
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (const auto& Pair : Target.Types)
+	{
+		const FWHMonsterPoisonState& State = Pair.Value.State;
+		const double Remaining = State.ExpiresAt - Now;
+		if (Target.Icons.Contains(Pair.Key) || Remaining <= 0.0) continue;
+
+		TSubclassOf<UGameplayEffect>* EffectClass = Settings->LoadedPoisonStatusEffects.Find(Pair.Key);
+		if (!EffectClass)
+		{
+			const TSoftClassPtr<UGameplayEffect>* Soft = Settings->PoisonStatusEffects.Find(Pair.Key);
+			EffectClass = &Settings->LoadedPoisonStatusEffects.Add(Pair.Key, Soft ? WHKeepSettingsAsset(Soft->LoadSynchronous()) : nullptr);
+		}
+		if (!*EffectClass) continue;
+
+		FGameplayEffectSpec Spec(EffectClass->GetDefaultObject(), ASC->MakeEffectContext(), 1.f);
+		Spec.SetDuration(static_cast<float>(Remaining), true);
+		Spec.SetStackCount(State.Stacks);
+		FWHMonsterPoisonIcon& Icon = Target.Icons.Add(Pair.Key);
+		Icon.Handle = ASC->ApplyGameplayEffectSpecToSelf(Spec);
+		Icon.Stacks = State.Stacks;
+		Icon.ExpiresAt = State.ExpiresAt;
+	}
 }
 
 void UWHMonsterPoisonSubsystem::UpdateSlow(UAbilitySystemComponent* ASC, FWHMonsterPoisonTarget& Target)
@@ -132,6 +176,7 @@ void UWHMonsterPoisonSubsystem::UpdateSlow(UAbilitySystemComponent* ASC, FWHMons
 	}
 	Target.AppliedSlow = Combined;
 	Target.AppliedAttackSlow = CombinedAttack;
+	SyncIcons(ASC, Target);
 }
 
 bool UWHMonsterPoisonSubsystem::DoesSupportWorldType(EWorldType::Type WorldType) const

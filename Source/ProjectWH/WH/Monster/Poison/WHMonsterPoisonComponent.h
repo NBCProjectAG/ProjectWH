@@ -36,11 +36,20 @@ struct FWHMonsterPoisonRecord
 	FGameplayEffectContextHandle Context;
 };
 
+// 독 한 종류의 체력바 아이콘 GE. 중첩이나 만료 시각이 바뀌면 다시 붙인다
+struct FWHMonsterPoisonIcon
+{
+	FActiveGameplayEffectHandle Handle;
+	int32 Stacks = 0;
+	double ExpiresAt = 0.0;
+};
+
 // 대상 하나에 걸린 독을 PoisonId별로 분리해서 관리
 struct FWHMonsterPoisonTarget
 {
 	TWeakObjectPtr<AActor> Avatar;
 	TMap<FName, FWHMonsterPoisonRecord> Types;
+	TMap<FName, FWHMonsterPoisonIcon> Icons;
 	FActiveGameplayEffectHandle SlowHandle;
 	float AppliedSlow = 0.f;
 	float AppliedAttackSlow = 0.f;
@@ -67,6 +76,7 @@ private:
 	TMap<TWeakObjectPtr<UAbilitySystemComponent>, FWHMonsterPoisonTarget> Poisons;
 	void UpdateSlow(UAbilitySystemComponent* ASC, FWHMonsterPoisonTarget& Target);
 	void RemoveSlow(UAbilitySystemComponent* ASC, FWHMonsterPoisonTarget& Target);
+	void SyncIcons(UAbilitySystemComponent* ASC, FWHMonsterPoisonTarget& Target);
 	void AdvanceTarget(UAbilitySystemComponent* ASC, FWHMonsterPoisonTarget& Target, double Now);
 	void DealDamage(UAbilitySystemComponent* ASC, const FGameplayEffectContextHandle& Context, float Damage);
 };

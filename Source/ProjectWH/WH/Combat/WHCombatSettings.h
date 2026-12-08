@@ -109,6 +109,25 @@ public:
 	UPROPERTY(Transient)
 	TSubclassOf<UGameplayEffect> LoadedStaggerEffect;
 
+	/**
+	 * 몬스터 독 아이콘 GE. 키 = 독 종류 ID (FWHMonsterPoisonSettings::PoisonId). 독이 걸려 있는 동안 붙어서 체력바 위 아이콘을 띄운다.
+	 * GE는 지속시간형 + 스택형으로 만들고 WH Status Icon을 단다. 지속시간·스택은 독 쪽에서 넣는다. 표에 없는 독은 아이콘 없음
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Status Icons")
+	TMap<FName, TSoftClassPtr<UGameplayEffect>> PoisonStatusEffects;
+
+	/** PoisonStatusEffects를 처음 쓸 때 로드해 붙들어 둔다 (GC가 내리지 않게) */
+	UPROPERTY(Transient)
+	TMap<FName, TSubclassOf<UGameplayEffect>> LoadedPoisonStatusEffects;
+
+	/** 밴시 저주비 아이콘 GE. 저주비에 노출된 동안 붙는다 (무한형 + WH Status Icon) */
+	UPROPERTY(Config, EditAnywhere, Category = "Status Icons")
+	TSoftClassPtr<UGameplayEffect> BansheeRainStatusEffect;
+
+	/** BansheeRainStatusEffect를 처음 쓸 때 로드해 붙들어 둔다 (GC가 내리지 않게) */
+	UPROPERTY(Transient)
+	TSubclassOf<UGameplayEffect> LoadedBansheeRainStatusEffect;
+
 	/** 능력(GA) 밖에서 타격 표 줄로 피해를 줄 때 쓰는 피해 GE (보스 패턴 액터·컴포넌트). FWHCombatStatics::ApplyRowDamage */
 	UPROPERTY(Config, EditAnywhere, Category = "Damage")
 	TSoftClassPtr<UGameplayEffect> RowDamageEffect;
