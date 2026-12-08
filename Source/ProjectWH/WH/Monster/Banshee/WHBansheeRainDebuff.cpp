@@ -3,6 +3,8 @@
 #include "AbilitySystemComponent.h"
 #include "GameFramework/Character.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
+#include "WH/Combat/WHCombatSettings.h"
+#include "WH/Core/WHSettingsAssetUtils.h"
 #include "NativeGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -73,7 +75,7 @@ void UWHBansheeRainDebuffComponent::Refresh()
 {
     if(!ASC.IsValid()) {Exposures.Empty();SetControl(false,0);return;}
     if(ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"))))
-    {Exposures.Empty();ClearEffect();SetControl(false,0);return;}
+    {Exposures.Empty();ClearEffect();SetStatusIcon(false);SetControl(false,0);return;}
     const double Now=GetWorld()->GetTimeSeconds();float Slow=0.f,Taken=0.f,Darkness=0.f;bool bJump=false,bInside=false;double LastExpiry=Now;int32 Stage=0;FIntVector Counts=FIntVector::ZeroValue;FWHBansheeHandprintStyle SelectedStyle;int32 StyleStage=-1;
     for(auto It=Exposures.CreateIterator();It;++It)
     {
@@ -99,6 +101,7 @@ void UWHBansheeRainDebuffComponent::Refresh()
     if(VisionHandprintCounts!=Counts){VisionHandprintCounts=Counts;GetOwner()->ForceNetUpdate();}
     if(VisionStage!=Stage){VisionStage=Stage;GetOwner()->ForceNetUpdate();}
     SetControl(bJump,Darkness);
+    SetStatusIcon(!Exposures.IsEmpty());
     if(Exposures.IsEmpty()||(Slow<=0.f&&Taken<=0.f)){ClearEffect();return;}
     // 원래 수치를 덮어쓰지 않고 자신이 붙인 GE만 제거한다. 다른 버프와 장비 효과는 유지한다.
     if(!Effect.IsValid()||!ASC->GetActiveGameplayEffect(Effect))
@@ -122,7 +125,25 @@ void UWHBansheeRainDebuffComponent::ClearEffect()
 }
 void UWHBansheeRainDebuffComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
-    ClearEffect();RestoreControl();Super::EndPlay(Reason);
+    ClearEffect();SetStatusIcon(false);RestoreControl();Super::EndPlay(Reason);
+}
+void UWHBansheeRainDebuffComponent::SetStatusIcon(bool bShow)
+{
+    // 체력바 위 아이콘 전용 GE. 수치 GE(Effect)는 감속·피해 증가가 0이면 떼지만 아이콘은 노출되어 있는 동안 유지한다.
+    UAbilitySystemComponent* Ability=ASC.Get();
+    const bool bActive=Ability&&StatusEffect.IsValid()&&Ability->GetActiveGameplayEffect(StatusEffect);
+    if(!bShow)
+    {
+        if(bActive) Ability->RemoveActiveGameplayEffect(StatusEffect);
+        StatusEffect.Invalidate();return;
+    }
+    if(bActive||!Ability) return;
+    UWHCombatSettings* Settings=GetMutableDefault<UWHCombatSettings>();
+    if(!Settings->LoadedBansheeRainStatusEffect)
+        Settings->LoadedBansheeRainStatusEffect=WHKeepSettingsAsset(Settings->BansheeRainStatusEffect.LoadSynchronous());
+    if(!Settings->LoadedBansheeRainStatusEffect) return;
+    FGameplayEffectSpec Spec(Settings->LoadedBansheeRainStatusEffect.GetDefaultObject(),Ability->MakeEffectContext(),1.f);
+    StatusEffect=Ability->ApplyGameplayEffectSpecToSelf(Spec);
 }
 
 void UWHBansheeRainDebuffComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

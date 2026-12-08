@@ -55,7 +55,8 @@ bool FWHCombatStatics::ApplyMagicDamage(
 	UAbilitySystemComponent* TargetASC,
 	TSubclassOf<UGameplayEffect> DamageEffectClass,
 	const FGameplayTagContainer& SourceAbilityTags,
-	FName DamageId)
+	FName DamageId,
+	float DamageScale)
 {
 	if (!TargetASC || !DamageEffectClass)
 	{
@@ -85,6 +86,13 @@ bool FWHCombatStatics::ApplyMagicDamage(
 	if (!DamageId.IsNone())
 	{
 		StampDamageRow(*DamageSpec.Data.Get(), DamageId, Instigator);
+		if (DamageScale != 1.f)
+		{
+			const float Coefficient = DamageSpec.Data->GetSetByCallerMagnitude(WHDamageTags::SetByCaller_Coefficient, false, 0.f);
+			const float Flat = DamageSpec.Data->GetSetByCallerMagnitude(WHDamageTags::SetByCaller_Flat, false, 0.f);
+			DamageSpec.Data->SetSetByCallerMagnitude(WHDamageTags::SetByCaller_Coefficient, Coefficient * DamageScale);
+			DamageSpec.Data->SetSetByCallerMagnitude(WHDamageTags::SetByCaller_Flat, Flat * DamageScale);
+		}
 	}
 	TargetASC->ApplyGameplayEffectSpecToSelf(*DamageSpec.Data.Get());
 	return true;

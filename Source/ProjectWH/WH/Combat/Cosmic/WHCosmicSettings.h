@@ -37,6 +37,14 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Mass", meta = (ClampMin = "0.0", Units = "s"))
 	float CollapseImmunitySeconds = 3.0f;
 
+	/** 붕괴 시 CollapseThreshold를 넘은 별가루 1스택당 붕괴 피해 증가율 (0.1 = +10%) */
+	UPROPERTY(Config, EditAnywhere, Category = "Mass", meta = (ClampMin = "0.0"))
+	float CollapseDamageBonusPerExtraMass = 0.1f;
+
+	/** 붕괴 피해 증가율 상한 (0.5 = +50%) */
+	UPROPERTY(Config, EditAnywhere, Category = "Mass", meta = (ClampMin = "0.0"))
+	float CollapseDamageBonusMax = 0.5f;
+
 	/** 끌어당길 때 중심에서 이 거리 안으로는 더 당기지 않는다 */
 	UPROPERTY(Config, EditAnywhere, Category = "Pull", meta = (ClampMin = "0.0", Units = "cm"))
 	float PullStopDistance = 30.0f;
