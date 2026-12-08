@@ -1,4 +1,5 @@
 #include "WHLichCombatAI.h"
+#include "WH/Core/WHGameState.h"
 #include "WH/Monster/Boss/Lich/PhaseTwo/WHLichCocoon.h"
 #include "WH/Monster/Boss/Lich/Skills/WHLichSpear.h"
 #include "Engine/StaticMesh.h"
@@ -147,9 +148,11 @@ void UWHLichCombatAI::TickComponent(float DeltaTime, ELevelTick TickType, FActor
         UpdateVesselRitual(DeltaTime);
         return;
     }
-    const auto* Boss = Cast<AWHMonsterCharacterBase>(GetOwner());
-    if (!Boss || Boss->IsDead() || !Target.IsValid() || !Spells || !Spells->CanChooseSpell()
+    auto* Boss = Cast<AWHMonsterCharacterBase>(GetOwner());
+    if (!Boss || Boss->IsDead() || !Spells || !Spells->CanBeginPhaseBlink()
         || (ActiveSkill && ActiveSkill->IsSkillRunning())) return;
+    if (bReaperForm && !bSpentLastStand && !IsChangingPhase() && TryLeavePlayerHead(*Boss)) return;
+    if (!Target.IsValid() || (!bReaperForm && !Spells->CanChooseSpell())) return;
 
     const FVector Offset = Target->GetActorLocation() - Boss->GetActorLocation();
     const FVector Direction = Offset.GetSafeNormal2D();
@@ -166,6 +169,82 @@ void UWHLichCombatAI::TickComponent(float DeltaTime, ELevelTick TickType, FActor
     const float Step = FMath::Clamp(EasedStep + TrackingStep, FMath::Min(Error, 0.f), FMath::Max(Error, 0.f));
     Rotation.Yaw += FMath::Clamp(Step, -MaxStep, MaxStep);
     GetOwner()->SetActorRotation(Rotation);
+    if (bReaperForm && bRecoveryFlight && !bSpentLastStand && !IsChangingPhase())
+        UpdateRecoveryFlight(*Boss, Direction, Offset.Size2D(), DeltaTime);
+}
+
+void UWHLichCombatAI::UpdateRecoveryFlight(ACharacter& Boss, const FVector& Direction, float Distance, float DeltaTime)
+{
+    if (!CombatArena || !CombatArena->Bounds) return;
+    const FVector Side = FVector::CrossProduct(FVector::UpVector,Direction);
+    const float Radial = FMath::Clamp((Distance - 430.f) / 200.f, -1.f, 1.f);
+    for (int32 Attempt=0; Attempt<2; ++Attempt)
+    {
+        const FVector Drift = (Side * RecoverySide + Direction * Radial).GetSafeNormal2D();
+        const FVector Step = Drift * (145.f * DeltaTime);
+        if (CombatArena->ContainsLocation(Boss.GetActorLocation()+Drift*(Boss.GetSimpleCollisionRadius()+55.f)) && HasStepSpace(Drift))
+        {
+            FHitResult Hit;
+            Boss.AddActorWorldOffset(Step,true,&Hit);
+            if (!Hit.bBlockingHit) return;
+        }
+        RecoverySide *= -1.f;
+    }
+}
+
+bool UWHLichCombatAI::TryLeavePlayerHead(ACharacter& Boss)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Now<NextPerchCheck || !CombatArena || !CombatArena->Bounds) return false;
+    const FVector Origin=Boss.GetActorLocation();
+    const float Half=Boss.GetSimpleCollisionHalfHeight(), Radius=Boss.GetSimpleCollisionRadius();
+    APawn* Support=nullptr;
+    TArray<APawn*,TInlineAllocator<4>> Occupants;
+    for (auto It=GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        APawn* Player=It->Get() ? It->Get()->GetPawn() : nullptr;
+        if (!IsValid(Player)) continue;
+        Occupants.Add(Player);
+        const FVector Position=Player->GetActorLocation();
+        const double Gap=Origin.Z-Half-Position.Z-Player->GetSimpleCollisionHalfHeight();
+        if ((Boss.GetMovementBase() && Boss.GetMovementBase()->GetOwner()==Player)
+            || (Gap>=-24. && Gap<=15. && FVector::Dist2D(Origin,Position)<Player->GetSimpleCollisionRadius()+Radius*.4f))
+            Support=Player;
+    }
+    if (!Support) return false;
+    const auto* Box=CombatArena->Bounds.Get();
+    const FVector Extent=Box->GetScaledBoxExtent();
+    const double Margin=Radius+25.;
+    if (Extent.X<=Margin || Extent.Y<=Margin) return false;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(ReaperPerchBlink),false,&Boss);
+    Query.AddIgnoredActor(CombatArena.Get());
+    FCollisionQueryParams Sight=Query;
+    Sight.AddIgnoredActor(Support);
+    for (int32 I=0; I<24; ++I)
+    {
+        const FVector Local(FMath::FRandRange(Margin-Extent.X,Extent.X-Margin),FMath::FRandRange(Margin-Extent.Y,Extent.Y-Margin),0.);
+        FVector Spot=Box->GetComponentLocation()+Box->GetComponentQuat().RotateVector(Local);
+        if (Occupants.ContainsByPredicate([&](APawn* Pawn){return FVector::DistSquared2D(Spot,Pawn->GetActorLocation())<FMath::Square(300.+Radius);})) continue;
+        FHitResult Floor;
+        Spot.Z=Support->GetActorLocation().Z;
+        if (!GetWorld()->LineTraceSingleByChannel(Floor,Spot+FVector::UpVector*100.,Spot-FVector::UpVector*450.,ECC_Visibility,Query)
+            || Cast<APawn>(Floor.GetActor()) || !Boss.GetCharacterMovement()->IsWalkable(Floor)) continue;
+        Spot.Z=Floor.ImpactPoint.Z+Half+PostVesselHoverHeight;
+        if (!CombatArena->ContainsLocation(Spot) ||
+            GetWorld()->OverlapBlockingTestByProfile(Spot,FQuat::Identity,Boss.GetCapsuleComponent()->GetCollisionProfileName(),Boss.GetCapsuleComponent()->GetCollisionShape(),Query)
+            || GetWorld()->LineTraceTestByChannel(Spot,Support->GetActorLocation(),ECC_Visibility,Sight)) continue;
+        if (!Boss.TeleportTo(Spot,Boss.GetActorRotation(),false,true)) continue;
+        Boss.SetBase(nullptr);
+        Boss.GetCharacterMovement()->StopMovementImmediately();
+        Boss.GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+        ShowBlinkVeil(Origin,false);
+        ShowBlinkVeil(Spot,true);
+        Boss.ForceNetUpdate();
+        NextPerchCheck=Now+.6;
+        return true;
+    }
+    NextPerchCheck=Now+.5;
+    return false;
 }
 
 void UWHLichCombatAI::BeginPlay()
@@ -202,6 +281,7 @@ bool UWHLichCombatAI::TryBeginMarshWave(UWHLichDeadWave& Wave)
 
 bool UWHLichCombatAI::Plan()
 {
+    bRecoveryFlight=false;
     if (IsChangingPhase() || SweepStart >= 0.) return false;
     auto* Boss=Cast<AWHMonsterCharacterBase>(GetOwner());
     if (!Boss || Boss->IsDead() || !Spells || Spells->IsHeavyStaggerActive())
@@ -217,9 +297,20 @@ bool UWHLichCombatAI::Plan()
         ExtraRecovery=Now+(bReaperForm && ActiveSkill->IsA<UWHLichDeadWave>() ? 0.f : Spells->Cooldown);
         ActiveSkill=nullptr;
     }
+    if (bReaperForm && !bSpentLastStand && Spells->CanBeginPhaseBlink() && TryLeavePlayerHead(*Boss))
+        return false;
     // Readiness gates the next decision, not the lifetime of an action in progress.
-    if (!Spells->CanChooseSpell()) { StopCombat(); return false; }
-    if (Now<ExtraRecovery) return false;
+    if (!Spells->CanChooseSpell())
+    {
+        if (bReaperForm)
+        {
+            bRecoveryFlight=Spells->CanBeginPhaseBlink();
+            if (Walk) Walk->RequestWalkVelocity(FVector::ZeroVector);
+        }
+        else StopCombat();
+        return false;
+    }
+    if (Now<ExtraRecovery) { bRecoveryFlight=bReaperForm; return false; }
 
     TArray<APawn*,TInlineAllocator<4>> Players;
     const float Detection=FMath::Max(NoticeRange,Spells->CastRange);
@@ -293,8 +384,8 @@ bool UWHLichCombatAI::Plan()
         if (bReaperForm && ChargeSlash && ChargeRecovery && Now >= NextCharge && Distance <= ChargeRange)
             Edges.Add({{EAction::ChargedSlash},ChargeRange,false,false,.08f});
         if (bReaperForm && SweepAnimation && Now >= NextSweep && Distance <= 1100.f)
-            Edges.Add({{EAction::ReaperSweep},1100.f,false,false,.10f});
-        if (CanRain) Edges.Add({{EAction::Rain},Rain->CastRange,false,true,.8f});
+            Edges.Add({{EAction::ReaperSweep},1100.f,false,false,.06f});
+        if (CanRain) Edges.Add({{EAction::Rain},Rain->CastRange,false,!bReaperForm,bReaperForm ? .05f : .8f});
         if (!bReaperForm) Edges.Add({{EAction::Orb},Spells->CastRange,false,false,2.f});
         for (UWHLichPlannedSkill* Skill:Skills)
             if (IsValid(Skill) && Skill->IsActive() && Skill->CanPlanFor(Pawn))
@@ -342,11 +433,17 @@ bool UWHLichCombatAI::Plan()
         };
         Search(Search,{Distance,Gripped,false},0,0.f,{EAction::Approach});
     }
+    if (bReaperForm && !Target.IsValid() && !Players.IsEmpty())
+    {
+        for (APawn* Player : Players)
+            if (!Target.IsValid() || Boss->GetSquaredDistanceTo(Player)<Boss->GetSquaredDistanceTo(Target.Get())) Target=Player;
+        bRecoveryFlight=true;
+    }
     if (auto* Controller=Cast<AAIController>(Boss->GetController()))
         if (auto* Blackboard=Controller->GetBlackboardComponent())
             Blackboard->SetValueAsObject(TEXT("TargetActor"),Target.Get());
     if (!Target.IsValid()) {StopCombat();return false;}
-    return true;
+    return !bRecoveryFlight;
 }
 void UWHLichCombatAI::Execute()
 {
@@ -454,6 +551,7 @@ void UWHLichCombatAI::SpawnLifeVessels(const FVector& Center)
     FActorSpawnParameters Params;
     Params.Owner = GetOwner();
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    Params.bDeferConstruction = true;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(LichVesselGround), false, GetOwner());
     Query.AddIgnoredActor(CombatArena);
     for (const auto* Site : Sites) Query.AddIgnoredComponent(Site);
@@ -480,6 +578,7 @@ void UWHLichCombatAI::SpawnLifeVessels(const FVector& Center)
             if (auto* Vessel = GetWorld()->SpawnActor<AWHLichLifeVessel>(LifeVesselClass, Spot, Facing, Params))
             {
                 if (bFinalRitualAttempted) Vessel->UseFinalRitualColors();
+                Vessel->FinishSpawning(Vessel->GetActorTransform(), true);
                 if (bPlaced)
                 {
                     SiteGroup->BreakSite(I);
@@ -508,10 +607,28 @@ void UWHLichCombatAI::ChangeVesselHealthPercent(float Percent)
     }
 }
 
+void UWHLichCombatAI::BeginReaperTransformation()
+{
+    if (!GetOwner()->HasAuthority() || CocoonStart != 0. || bReaperForm) return;
+    CocoonStart = GetWorld()->GetTimeSeconds();
+    for (const auto& Vessel : LifeVessels)
+    {
+        if (!Vessel.IsValid()) continue;
+        Vessel->OnBroken.RemoveDynamic(this, &ThisClass::OnVesselBroken);
+        Vessel->BeginPedestalSink();
+    }
+    LifeVessels.Reset();
+    SetVesselShield(false);
+    if (auto* State = GetWorld()->GetGameState<AWHGameState>())
+        State->SetMusicState(EWHMusicStateType::BossTransformIntro);
+    OnRep_CocoonStart();
+    GetOwner()->ForceNetUpdate();
+}
+
 void UWHLichCombatAI::OnVesselBroken(AWHBreakableProp* Vessel)
 {
     Vessel->OnBroken.RemoveDynamic(this, &ThisClass::OnVesselBroken);
-    const bool bLastVessel = !LifeVessels.ContainsByPredicate([](const auto& V){ return V.IsValid() && !V->bBroken && V->CurrentHealth > 0.f; });
+    const bool bLastVessel = !LifeVessels.ContainsByPredicate([](const auto& V){ return V.IsValid() && !V->bBroken; });
     if (bLastVessel)
     {
         SetVesselShield(false);
@@ -529,9 +646,13 @@ void UWHLichCombatAI::OnVesselBroken(AWHBreakableProp* Vessel)
             const float Maximum = ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
             if (!Boss->IsDead() && Maximum > 0.f && Health >= Maximum * .5f)
             {
-                CocoonStart = GetWorld()->GetTimeSeconds();
-                OnRep_CocoonStart();
-                GetOwner()->ForceNetUpdate();
+                BeginReaperTransformation();
+            }
+            else if (auto* State = GetWorld()->GetGameState<AWHGameState>())
+            {
+                if (State->GetMusicState() == EWHMusicStateType::BossVesselPrelude ||
+                    State->GetMusicState() == EWHMusicStateType::BossVesselChoir)
+                    State->SetMusicState(PreVesselMusic);
             }
         }
     }
@@ -541,7 +662,19 @@ void UWHLichCombatAI::UpdateVesselRitual(float DeltaTime)
 {
     int32 Alive = 0;
     for (const auto& Vessel : LifeVessels)
-        if (Vessel.IsValid() && !Vessel->bBroken && Vessel->CurrentHealth > 0.f) ++Alive;
+    {
+        if (!Vessel.IsValid() || Vessel->bBroken) continue;
+        // GAS finishes a lethal vessel hit on the following tick. Apply its HP loss first.
+        if (Vessel->CurrentHealth <= 0.f) return;
+        ++Alive;
+    }
+    if (Alive && bFinalRitualAttempted && VesselChoirAt > 0. && GetWorld()->GetTimeSeconds() >= VesselChoirAt)
+    {
+        VesselChoirAt = 0.;
+        if (auto* State = GetWorld()->GetGameState<AWHGameState>())
+            if (State->GetMusicState() == EWHMusicStateType::BossVesselPrelude)
+                State->SetMusicState(EWHMusicStateType::BossVesselChoir);
+    }
     if (Alive == 0)
     {
         SetVesselShield(false);
@@ -552,6 +685,20 @@ void UWHLichCombatAI::UpdateVesselRitual(float DeltaTime)
             {
                 CombatPhase = ECombatPhase::Three;
                 bReaperForm = true;
+                // Keep the opening vocal phrase intact while combat resumes.
+                if (auto* State = GetWorld()->GetGameState<AWHGameState>())
+                {
+                    constexpr float VerseEnd = 11.06f; // Opening cue starts at 9.80 in the original track.
+                    FTimerHandle MusicTransition;
+                    GetWorld()->GetTimerManager().SetTimer(MusicTransition,
+                        FTimerDelegate::CreateWeakLambda(this, [this, WeakState = TWeakObjectPtr<AWHGameState>(State)]()
+                        {
+                            auto* Boss = Cast<AWHMonsterCharacterBase>(GetOwner());
+                            if (WeakState.IsValid() && Boss && !Boss->IsDead() &&
+                                WeakState->GetMusicState() == EWHMusicStateType::BossTransformIntro)
+                                WeakState->SetMusicState(EWHMusicStateType::BossTransformed);
+                        }), VerseEnd - AWHLichCocoon::RevealTime, false);
+                }
                 OnRep_ReaperForm();
                 GetOwner()->ForceNetUpdate();
             }
@@ -589,6 +736,17 @@ void UWHLichCombatAI::UpdateVesselRitual(float DeltaTime)
         HealElapsed -= Pulses * Interval;
         const float HealPerPulse = bFixedHealing ? ThirdPhaseHealPercent : VesselHealPercent * Alive;
         ChangeVesselHealthPercent(FMath::Max(0.f, HealPerPulse) * Pulses);
+        if (bFinalRitualAttempted)
+        {
+            const auto* Boss = CastChecked<AWHMonsterCharacterBase>(GetOwner());
+            const auto* ASC = Boss->GetAbilitySystemComponent();
+            if (ASC && !Boss->IsDead())
+            {
+                const float Max = ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetMaxHealthAttribute());
+                if (Max > 0.f && ASC->GetNumericAttribute(UWHCharacterAttributeSet::GetHealthAttribute()) >= Max)
+                    BeginReaperTransformation();
+            }
+        }
     }
 }
 
@@ -671,6 +829,15 @@ bool UWHLichCombatAI::UpdateBlink(double Now)
         SpawnLifeVessels(Floor);
         if (!LifeVessels.IsEmpty())
         {
+            if (bFinalRitualAttempted)
+            {
+                if (auto* State = GetWorld()->GetGameState<AWHGameState>())
+                {
+                    VesselChoirAt = GetWorld()->GetTimeSeconds() + 4.0;
+                    PreVesselMusic = State->GetMusicState();
+                    State->SetMusicState(EWHMusicStateType::BossVesselPrelude);
+                }
+            }
             bVesselRitual = true;
             SetVesselShield(true);
             HoverStartZ = Boss->GetActorLocation().Z;

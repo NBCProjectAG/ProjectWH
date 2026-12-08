@@ -11,8 +11,8 @@ public:
     AWHLichCocoon();
     void Start(AActor& Boss, float Height, float InitialAge);
     virtual void Tick(float DeltaSeconds) override;
-    static constexpr float RevealTime = 1.60f;
-    static constexpr float Duration = 4.95f;
+    static constexpr float RevealTime = 1.30f;
+    static constexpr float Duration = 2.35f;
 private:
     void UpdateFlames();
     UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> Flames;

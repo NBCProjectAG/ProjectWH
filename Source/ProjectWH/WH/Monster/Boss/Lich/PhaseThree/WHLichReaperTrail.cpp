@@ -1,5 +1,6 @@
 #include "WHLichReaperTrail.h"
 #include "WHReaperGreatCrescent.h"
+#include "WH/Monster/Boss/Lich/Skills/WHLichCastingSeal.h"
 #include "WHLichReaperStrikeTiming.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSingleNodeInstance.h"
@@ -70,6 +71,8 @@ UWHLichReaperTrail::UWHLichReaperTrail(const FObjectInitializer& ObjectInitializ
     SetAbsolute(true, true, true);
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Wind(TEXT("/Game/WH/Monster/VFX/Lich/M_LichOrbWind.M_LichOrbWind"));
     if (Wind.Succeeded()) SetMaterial(0, Wind.Object);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Seal(TEXT("/Game/WH/Monster/VFX/Lich/BlackSpear/M_ReaperSpearSeal"));
+    SetMaterial(3, Seal.Object);
 }
 
 void UWHLichReaperTrail::Start(USkeletalMeshComponent& Visual, UAnimSequence& Animation, float Position, float EmitStart, float EmitStop, float InReleaseTime, FVector InLocalDirection)
@@ -113,6 +116,16 @@ void UWHLichReaperTrail::TickComponent(float DeltaTime, ELevelTick TickType, FAc
     if (FMath::IsNearlyEqual(Now, Previous.Time)) return;
 
     const FTransform Weapon = Visual->GetSocketTransform(PropBone);
+    if (ReleaseTime > 0.f)
+    {
+        const FVector Forward = GetOwner()->GetActorForwardVector();
+        const FVector Center = GetOwner()->GetActorLocation() - GetComponentLocation() - Forward*95.f + FVector::UpVector*70.f;
+        const FQuat Basis = FRotationMatrix::MakeFromZX(Forward, FVector::UpVector).ToQuat();
+        const float Open = FMath::SmoothStep(.18f, StartTime, Now);
+        const float Break = FMath::SmoothStep(StartTime, ReleaseTime, Now);
+        const FTransform Plane(Basis * FQuat(FVector::UpVector, -.65f), Center);
+        WHLichCastingSeal::Draw(*this, 3, Plane, 180.f, Open*(1.f-Break), 65.f*Break);
+    }
     UpdateHeldCrescent(Now,Weapon);
     if (Now < Previous.Time || Now - Previous.Time > TrailLifetime ||
         FVector::DistSquared(Previous.Weapon.GetLocation(), Weapon.GetLocation()) > FMath::Square(1000.))
@@ -228,7 +241,7 @@ void UWHLichReaperTrail::DrawGather(float Position,const FTransform& Weapon)
             if (J) I.Append({K-2,K-1,K+1,K-2,K+1,K});
         }
     }
-    if (!GetProcMeshSection(1))
+    if (!GetProcMeshSection(1) || GetProcMeshSection(1)->ProcVertexBuffer.IsEmpty())
     {
         SetMaterial(1,GetMaterial(0));
         CreateMeshSection_LinearColor(1,V,I,{}, {},C,{},false);

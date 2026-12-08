@@ -43,7 +43,7 @@ void AWHLichCocoon::Start(AActor& Boss, float Height, float InitialAge)
         Flames->AddInstance(FTransform::Identity);
     }
     // Measure the full mantle at the mesh swap. The fire mesh pivot is at its foot.
-    Age = RevealTime;
+    Age = RevealTime - .35f;
     UpdateFlames();
     FBox PeakBounds(ForceInit);
     if (const UStaticMesh* Mesh = Flames->GetStaticMesh())
@@ -75,13 +75,13 @@ void AWHLichCocoon::Start(AActor& Boss, float Height, float InitialAge)
 void AWHLichCocoon::UpdateFlames()
 {
     if (auto* Material = Cast<UMaterialInstanceDynamic>(Flames->GetMaterial(0)))
-        Material->SetScalarParameterValue(TEXT("BurnAway"), Ease(2.08f, 4.62f, Age));
+        Material->SetScalarParameterValue(TEXT("BurnAway"), Ease(RevealTime - .30f, Duration - .12f, Age));
     for (int32 I = 0; I < FlameCount; ++I)
     {
         const float Seed = I * 2.39996f;
         const float Offset = FMath::Frac(I * .618034f);
         const float Ignition = Ease(.48f * Offset, .89f + .1f * Offset, Age);
-        const float Lift = Ease(2.13f + Offset * .94f, 3.4f + Offset, Age);
+        const float Lift = Ease(RevealTime - .30f + Offset * .4f, RevealTime + .65f + Offset * .45f, Age);
         
         const float Angle = Seed + Lift * .08f;
         const FVector Radial(FMath::Cos(Angle), FMath::Sin(Angle), 0);

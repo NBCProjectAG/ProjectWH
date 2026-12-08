@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "AIController.h"
+#include "WH/Audio/WHMusicTypes.h"
 #include "BehaviorTree/BTTaskNode.h"
 #include "Components/ActorComponent.h"
 #include "WHLichCombatAI.generated.h"
@@ -73,7 +74,7 @@ public:
     UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 라이프 베슬", meta=(DisplayName="3페이즈 진입 체력 비율", ClampMin="0", ClampMax="1", ToolTip="2페이즈 의식 종료 후 이 비율 이하에서 중앙으로 블링크합니다. 0이면 비활성화합니다."))
     float ThirdPhaseHealthFraction = .30f;
     UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 라이프 베슬", meta=(DisplayName="주기당 고정 회복량 (%)", ClampMin="0", ClampMax="100", ToolTip="베슬이 하나 이상 살아 있으면 주기마다 최대 체력의 이 비율을 회복합니다."))
-    float ThirdPhaseHealPercent = 4.f;
+    float ThirdPhaseHealPercent = 4.5f;
     UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 라이프 베슬", meta=(DisplayName="고정 회복 간격", Units="s", ClampMin="0.1"))
     float ThirdPhaseHealInterval = .5f;
     UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 라이프 베슬", meta=(DisplayName="베슬 파괴 시 체력 손실 (%)", ClampMin="0", ClampMax="100", ToolTip="각 베슬이 깨질 때 최대 체력 기준으로 한 번 차감합니다. 이전 회복량은 유지됩니다."))
@@ -97,9 +98,15 @@ protected:
     virtual void BeginPlay() override;
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 private:
+    void UpdateRecoveryFlight(ACharacter& Boss, const FVector& Direction, float Distance, float DeltaTime);
+    bool TryLeavePlayerHead(ACharacter& Boss);
+    bool bRecoveryFlight = false;
+    double NextPerchCheck = 0.;
+    float RecoverySide = 1.f;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     void SpawnLifeVessels(const FVector& Center);
     void ClearLifeVessels();
+    void BeginReaperTransformation();
     void SetVesselShield(bool Active);
     UFUNCTION() void OnRep_VesselShield();
     UPROPERTY(ReplicatedUsing=OnRep_VesselShield) bool bVesselShield = false;
@@ -131,6 +138,8 @@ private:
     UFUNCTION() void OnRep_CocoonStart();
     bool bFinalRitualAttempted = false;
     bool bVesselRitual = false;
+    double VesselChoirAt = 0.;
+    EWHMusicStateType PreVesselMusic = EWHMusicStateType::Boss;
     bool bPhaseChangePending = false;
     TArray<TWeakObjectPtr<class AWHLichLifeVessel>> LifeVessels;
     bool bSpentLastStand = false;
@@ -187,7 +196,8 @@ private:
     double NextRearBlink = 0.;
     bool bRearSlash = false;
     bool bRearSnapReleased = false;
-    FVector RearStrikePoint;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 후방 기습", meta=(DisplayName="딱밤 적중 반경", Units="cm", ClampMin="0"))
+    float RearFlickRadius = 225.f;
     bool FindRearSpot(const APawn& Victim,FVector& Spot) const;
     void BeginRearSlash(APawn& Victim);
     void PlanCloseSlash(APawn& Victim);

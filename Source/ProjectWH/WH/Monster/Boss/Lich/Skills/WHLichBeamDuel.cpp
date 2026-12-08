@@ -8,6 +8,10 @@
 #include "InputMappingContext.h"
 #include "InputAction.h"
 #include "Camera/CameraComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundWave.h"
+#include "Components/AudioComponent.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Camera/PlayerCameraManager.h"
 #include "TimerManager.h"
 #include "GameFramework/Character.h"
@@ -30,6 +34,8 @@ AWHLichBeamDuel::AWHLichBeamDuel()
 {
     bReplicates = true;
     bOnlyRelevantToOwner = true;
+    static ConstructorHelpers::FObjectFinder<USoundWave> Impact(TEXT("/Game/WH/Monster/Audio/Champion/SW_ChampionGroundImpact"));
+    PalmImpactSound = Impact.Object;
     GetCameraComponent()->SetAspectRatio(16.f/9.f);
     GetCameraComponent()->SetConstraintAspectRatio(false);
     SetReplicateMovement(false);
@@ -119,9 +125,30 @@ void AWHLichBeamDuel::Tick(float Dt)
     ViewProgress=FMath::FInterpConstantTo(ViewProgress,RiseTarget,Dt,.47f);
     const float Rise=ViewProgress;
     const float ShotAge=Finale->DuelShotAge();
+    // Stay close until the pressure front stops at the hand. The first impact
+    // overshoots the braced position, then the camera rebounds once and settles.
+    const float ImpactAge = ShotAge - AWHLichRainFinale::BraceEnd;
+    if (!bPalmImpactPlayed && ImpactAge >= 0.f)
+    {
+        bPalmImpactPlayed = true;
+        if (PalmImpactSound && ImpactAge < .25f)
+            UGameplayStatics::PlaySound2D(this, PalmImpactSound, .90f, .82f);
+    }
+    const float Strike = FMath::SmoothStep(0.f, .13f, ImpactAge);
+    const float SpringBack = FMath::SmoothStep(.13f, .29f, ImpactAge);
+    const float Settle = FMath::SmoothStep(.29f, .43f, ImpactAge);
+    const float Recoil = 114.f * Strike - 30.f * SpringBack + 7.f * Settle;
+    const float Kick = Strike - 1.22f * SpringBack + .22f * Settle;
+    const float CounterBlend = FMath::SmoothStep(.34f, .71f, ImpactAge);
+    const int32 NewTaps = FMath::Max(0, int32(Taps) - int32(LastCameraTaps));
+    LastCameraTaps = Taps;
+    TapImpulse = FMath::Min(12.f, TapImpulse + 8.f * NewTaps);
+    const float DollyTarget = CounterBlend * (3.8f * Taps + TapImpulse);
+    ClickDolly = FMath::Lerp(ClickDolly, DollyTarget, 1.f - FMath::Exp(-Dt / .14f));
+    TapImpulse *= FMath::Exp(-Dt / .18f);
     const FVector Pivot = Player + FVector::UpVector*16.f;
     const FVector Cam=Pivot-Axis*(182.f+112.f*Rise)+Side*(90.f+195.f*Rise)
-        +FVector::UpVector*(37.f+4.f*Rise);
+        +FVector::UpVector*(37.f+4.f*Rise) + (-Axis*.90f + Side*.435f)*(Recoil-ClickDolly);
     const FVector Chest=Player+FVector::UpVector*32.f;
     constexpr float Lens=70.f;
     const float TanHalf=FMath::Tan(FMath::DegreesToRadians(Lens*.5f));
@@ -130,7 +157,7 @@ void AWHLichBeamDuel::Tick(float Dt)
     const float Depth=FVector::DotProduct(ToChest,FRotator(0,Yaw,0).Vector());
     const float Pitch=FMath::RadiansToDegrees(FMath::Atan2(ToChest.Z,Depth)+
         FMath::Atan((.30f-.34f*Rise)*TanHalf/(16.f/9.f)));
-    SetActorLocationAndRotation(Cam,FRotator(Pitch,Yaw,0));
+    SetActorLocationAndRotation(Cam, FRotator(Pitch + 2.4f * Kick, Yaw, 1.35f * Kick));
     GetCameraComponent()->SetFieldOfView(Lens);
     const float WonAge=Finale->CounterAge();
     if (WonAge>=.42f)

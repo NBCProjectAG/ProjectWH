@@ -81,6 +81,8 @@ public:
     bool CanChooseSpell() const;
     bool CanUsePreTransformMagic() const;
     bool CanUseRain() const;
+    UPROPERTY(EditDefaultsOnly, Category="리치|검은 비", meta=(DisplayName="변신 후 검은 비 재사용 대기시간", Units="s", ClampMin="0"))
+    float ReaperRainCooldown = 35.f;
     bool StartLastStand(APawn* Target, const FVector& Floor);
     bool TryCastRain(APawn* Target, float Now);
     UFUNCTION(BlueprintCallable, Category="Lich") bool CastAt(APawn* Target);

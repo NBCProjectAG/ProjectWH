@@ -51,8 +51,11 @@ void UWHMusicSubsystem::HandleWorldActorsInitialized(const FActorsInitializedPar
 	// 델리게이트는 전역이라 PIE 다른 인스턴스의 월드도 온다
 	if (Params.World && Params.World->IsGameWorld() && Params.World->GetGameInstance() == GetGameInstance())
 	{
-		Refresh();
-	}
+        VictoryOutro.Reset();
+        bBossScoreFinished = false;
+        SetDuelMusicGain(1.f, .1f);
+        Refresh();
+    }
 }
 
 void UWHMusicSubsystem::HandleLoadingStarted(FGameplayTag Channel, const FWHLoadingMessageStruct& Message)
@@ -77,12 +80,33 @@ void UWHMusicSubsystem::SetLoadingScreenShown(bool& bFlag, bool bShown)
 	if (!bWasShown && IsLoadingScreenShown() && IsValid(CurrentComponent))
 	{
 		const UWHAudioSettings* Settings = GetDefault<UWHAudioSettings>();
-		CurrentComponent->AdjustVolume(Settings->LoadingDuckFadeSeconds, Settings->LoadingDuckVolume);
+		CurrentComponent->AdjustVolume(Settings->LoadingDuckFadeSeconds, DuelMusicGain * Settings->LoadingDuckVolume);
 	}
 	else if (bWasShown && !IsLoadingScreenShown())
 	{
 		StartRequestedTrack();
 	}
+}
+
+void UWHMusicSubsystem::FinishBossScore(UAudioComponent* Outro)
+{
+    VictoryOutro = Outro;
+    Outro->OnAudioFinishedNative.AddWeakLambda(this, [this](UAudioComponent* Finished)
+    {
+        if (VictoryOutro.Get() != Finished) return;
+        VictoryOutro.Reset();
+        bBossScoreFinished = true;
+        Refresh();
+        SetDuelMusicGain(1.f, .75f);
+    });
+}
+
+void UWHMusicSubsystem::SetDuelMusicGain(float Gain, float FadeSeconds)
+{
+    if (FMath::IsNearlyEqual(DuelMusicGain, Gain)) return;
+    DuelMusicGain = Gain;
+    if (IsValid(CurrentComponent) && !IsLoadingScreenShown())
+        CurrentComponent->AdjustVolume(FadeSeconds, Gain);
 }
 
 void UWHMusicSubsystem::Refresh()
@@ -96,11 +120,25 @@ void UWHMusicSubsystem::Refresh()
 	FTimerManager& TimerManager = GetGameInstance()->GetTimerManager();
 	const AWHGameState* GS = World->GetGameState<AWHGameState>();
 	const UWHMusicSetData* MusicSet = GS ? GS->GetMusicSet() : nullptr;
+	// Standalone boss rooms can enter the transformation before a floor music set exists.
+	if (!MusicSet && GS && (GS->GetMusicState() == EWHMusicStateType::BossVesselChoir ||
+		GS->GetMusicState() == EWHMusicStateType::BossVesselPrelude ||
+		GS->GetMusicState() == EWHMusicStateType::BossTransformIntro ||
+		GS->GetMusicState() == EWHMusicStateType::BossTransformed))
+	{
+		MusicSet = LoadObject<UWHMusicSetData>(nullptr, TEXT("/Game/WH/Audio/Music/DA_WHMusic_Village.DA_WHMusic_Village"));
+	}
 	ApplyRegionReverb(MusicSet ? MusicSet->Reverb.Get() : nullptr);
 	if (MusicSet)
 	{
 		const EWHMusicStateType State = GS->GetMusicState();
-		const TSoftObjectPtr<USoundBase> Track = MusicSet->GetTrack(State);
+		if (bBossScoreFinished && State == EWHMusicStateType::BossTransformed)
+        {
+            PlayTrack({});
+            return;
+        }
+        bBossScoreFinished = false;
+        const TSoftObjectPtr<USoundBase> Track = MusicSet->GetTrack(State);
 		if (State == EWHMusicStateType::Explore && bCombatMusic)
 		{
 			// 전투가 잠깐 끊겼다 다시 붙는 경우가 많아 바로 돌아가지 않는다
@@ -142,6 +180,7 @@ void UWHMusicSubsystem::PlayTrack(const TSoftObjectPtr<USoundBase>& Track)
 {
 	// 같은 곡이면 처음부터 다시 틀지 않는다
 	const FSoftObjectPath Path = Track.ToSoftObjectPath();
+	UE_LOG(LogAudio, Verbose, TEXT("Region music requested %s"), *Path.ToString());
 	if (Path == RequestedTrack)
 	{
 		return;
@@ -188,7 +227,7 @@ void UWHMusicSubsystem::StartRequestedTrack()
 	if (IsValid(CurrentComponent) && CurrentComponent->Sound == Sound)
 	{
 		// 로딩 동안 줄여 둔 같은 곡
-		CurrentComponent->AdjustVolume(Settings->LoadingDuckFadeSeconds, 1.f);
+		CurrentComponent->AdjustVolume(Settings->LoadingDuckFadeSeconds, DuelMusicGain);
 		return;
 	}
 
@@ -198,7 +237,8 @@ void UWHMusicSubsystem::StartRequestedTrack()
 	CurrentComponent = UGameplayStatics::CreateSound2D(GetGameInstance()->GetWorld(), Sound, 1.f, 1.f, 0.f, nullptr, true, true);
 	if (CurrentComponent)
 	{
-		CurrentComponent->FadeIn(Settings->CrossfadeSeconds);
+		CurrentComponent->FadeIn(Settings->CrossfadeSeconds, DuelMusicGain);
+		UE_LOG(LogAudio, Verbose, TEXT("Region music started %s gain %.2f"), *Sound->GetName(), DuelMusicGain);
 	}
 }
 

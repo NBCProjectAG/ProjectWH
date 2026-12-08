@@ -44,6 +44,12 @@ private:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> StormCeiling;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> StormCeilingMID;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CloudFlashes;
+    void UpdateLastStandMusic();
+    UPROPERTY() TObjectPtr<class USoundWave> MusicChoir;
+    UPROPERTY() TObjectPtr<class UAudioComponent> Score;
+    bool bPlayingChoir = false;
+    bool bPalmDucked = false;
+    bool bScoreWon = false;
     void RenderSkyBarrage(float Age);
     uint16 VisibleSkyContacts=0;
     bool RenderSkyContact(int32 Slot, const FVector& Ground, float Elapsed);
@@ -110,6 +116,7 @@ private:
     FVector DuelForward=FVector::ZeroVector;
     int32 NextClashSlot=0;
     float DuelStrideClock(float Age) const;
+    UPROPERTY(Replicated) float ThirdStepAge=-1.f;
     UPROPERTY(Replicated) float SecondStepAge=-1.f;
     UPROPERTY(Replicated) float StepShotAge=-1.f;
     UPROPERTY(Replicated) float WinShotAge=0.f;
@@ -136,6 +143,7 @@ private:
     void PushTowardEntrance(const class UBoxComponent& Bounds, const AActor* Room);
     bool SpawnMarshHands();
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ChargeSpiral;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> CastingSeals;
     void RenderChargeSpiral(FVector Tip, FVector Center, FVector Axis, float Progress);
     UPROPERTY(Replicated) FVector2D Extent=FVector2D::ZeroVector;
     UPROPERTY(Replicated) double StartTime=-1;

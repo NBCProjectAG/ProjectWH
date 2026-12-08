@@ -1,4 +1,5 @@
 #include "WHLichRainFinale.h"
+#include "WHLichCastingSeal.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/PlayerCameraManager.h"
@@ -7,6 +8,7 @@
 #include "TimerManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/AudioComponent.h"
+#include "WH/Audio/WHMusicSubsystem.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundConcurrency.h"
@@ -267,9 +269,11 @@ AWHLichRainFinale::AWHLichRainFinale()
     PrimaryActorTick.bCanEverTick=true;
     static ConstructorHelpers::FObjectFinder<UAnimSequence> Raise(TEXT("/Game/WH/Monster/BP/Anima/Lich/Duel/A_DuelRanged01Raise"));
     static ConstructorHelpers::FObjectFinder<UAnimSequence> Brace(TEXT("/Game/WH/Monster/BP/Anima/Lich/Duel/A_DuelRanged01Hold"));
-    static ConstructorHelpers::FObjectFinder<UAnimSequence> Push(TEXT("/Game/WH/Monster/BP/Anima/Lich/Duel/A_DuelRanged01Step"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Push(TEXT("/Game/WH/Monster/BP/Anima/Lich/Duel/A_DuelRanged01ThreeSteps"));
     DuelRaise=Raise.Object; DuelBrace=Brace.Object; DuelPush=Push.Object;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
+    static ConstructorHelpers::FObjectFinder<USoundWave> Choir(TEXT("/Game/WH/Monster/Audio/Lich/Music/SW_Lich_EpicDuelChoir"));
+    MusicChoir = Choir.Object;
     static ConstructorHelpers::FObjectFinder<USoundWave> BeamGather(TEXT("/Game/WH/Monster/Audio/Lich/BlackRain/S_LichBeamCharge"));
     static ConstructorHelpers::FObjectFinder<USoundWave> BeamRelease(TEXT("/Game/WH/Monster/Audio/Lich/BlackRain/S_LichBeamBlast"));
     BeamAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("RainFinaleAudio"));
@@ -396,6 +400,13 @@ AWHLichRainFinale::AWHLichRainFinale()
     CloudFlashes->SetTranslucentSortPriority(-4);
     SkySeals->SetStaticMesh(Plane.Object);
     SkySeals->SetMaterial(0,Seal.Object);
+    CastingSeals = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("BeamCastingSeals"));
+    CastingSeals->SetupAttachment(RootComponent);
+    CastingSeals->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    CastingSeals->SetGenerateOverlapEvents(false);
+    CastingSeals->SetCanEverAffectNavigation(false);
+    CastingSeals->SetCastShadow(false);
+    for (int32 Layer = 0; Layer < 3; ++Layer) CastingSeals->SetMaterial(Layer, Seal.Object);
     SkyBeams->SetStaticMesh(Shaft.Object);
     SkyBeams->SetMaterial(0,Barrage.Object);
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Ripple(TEXT("/Game/WH/Monster/VFX/Lich/RainFinale/M_SkyImpactRipple"));
@@ -632,8 +643,7 @@ FVector AWHLichRainFinale::Palm() const
 {
     if (auto* C=Cast<ACharacter>(GetOwner()))
     {
-        if (bLastStand)
-            if (const auto* AI=C->FindComponentByClass<UWHLichCombatAI>())
+        if (const auto* AI=C->FindComponentByClass<UWHLichCombatAI>(); AI && AI->IsTransformedReaper())
                 if (const auto* Reaper=AI->GetReaperVisual())
                 {
                     // The axial spike between the blades, in the weapon bone's local space.
@@ -719,7 +729,7 @@ void AWHLichRainFinale::WaitForDuelTarget(float Age)
     LastFootTravel = 0.f;
     ClashTaps = 0;
     TapPressureOffset = 0.f;
-    TapPressureStart = StepShotAge = SecondStepAge = -1.f;
+    TapPressureStart = StepShotAge = SecondStepAge = ThirdStepAge = -1.f;
     Beat = ELichRainBeat::WaitingForTarget;
     NextSightCheck = Age + 1.f;
     ForceNetUpdate();
@@ -897,7 +907,7 @@ void AWHLichRainFinale::RenderImpactBursts(const FVector& End, const FQuat& Basi
     if (StepShotAge >= 0.f)
     {
         const float StepAge = DuelStrideClock(DuelShotAge());
-        const uint8 Planted = StepAge >= 1.85f ? 2 : (StepAge >= .70f ? 1 : 0);
+        const uint8 Planted = StepAge >= 2.88f ? 3 : (StepAge >= 1.88f ? 2 : (StepAge >= .88f ? 1 : 0));
         if (Planted > StepsHeard)
         {
             StepsHeard = Planted;
@@ -970,8 +980,9 @@ void AWHLichRainFinale::RenderImpactBursts(const FVector& End, const FQuat& Basi
 float AWHLichRainFinale::DuelStrideClock(float Age) const
 {
     if (StepShotAge < 0.f) return 0.f;
-    if (SecondStepAge < 0.f) return FMath::Clamp(Age-StepShotAge, 0.f, .80f);
-    return FMath::Clamp(.80f + Age-SecondStepAge, .80f, 2.f);
+    if (ThirdStepAge >= 0.f) return 2.f + FMath::Clamp(Age - ThirdStepAge, 0.f, 1.f);
+    if (SecondStepAge >= 0.f) return 1.f + FMath::Clamp(Age - SecondStepAge, 0.f, 1.f);
+    return FMath::Clamp(Age - StepShotAge, 0.f, 1.f);
 }
 
 void AWHLichRainFinale::UpdateCounterBeam(const TArray<ACharacter*>& Players)
@@ -1005,29 +1016,35 @@ void AWHLichRainFinale::UpdateCounterBeam(const TArray<ACharacter*>& Players)
         TapPressureStart = Age;
         ClashTaps = Duel->Taps;
     }
-    if (SecondStepAge < 0.f && StepShotAge >= 0.f && Age-StepShotAge >= 1.55f &&
-        Duel->ProgressPercent() >= 80)
+    if (SecondStepAge < 0.f && StepShotAge >= 0.f && Age-StepShotAge >= 1.15f &&
+        Duel->ProgressPercent() >= 53)
     {
         SecondStepAge = Age;
         ForceNetUpdate();
     }
-    if (!bCounterWon && Duel->Taps >= AWHLichBeamDuel::Required && DuelStrideClock(Age) >= 1.85f)
+    if (ThirdStepAge < 0.f && SecondStepAge >= 0.f && Age - SecondStepAge >= 1.15f &&
+        Duel->ProgressPercent() >= 80)
+    {
+        ThirdStepAge = Age;
+        ForceNetUpdate();
+    }
+    if (!bCounterWon && Duel->Taps >= AWHLichBeamDuel::Required && DuelStrideClock(Age) >= 2.88f)
     {
         bCounterWon=true;
         WinShotAge=Age;
         ForceNetUpdate();
     }
     const float Elapsed=CounterAge();
-    if (StepShotAge < 0.f && Duel->ProgressPercent() >= 44)
+    if (StepShotAge < 0.f && Duel->ProgressPercent() >= 26)
     {
         StepShotAge = Age;
         ForceNetUpdate();
     }
-    // Match the planted foot offset baked into A_DuelRanged01Step.
+    // Match the planted foot offset baked into A_DuelRanged01ThreeSteps.
     const float StepAge = DuelStrideClock(Age);
     const float Stride = StepShotAge < 0.f ? 0.f :
-        FMath::SmoothStep(.13f, .79f, StepAge) + FMath::SmoothStep(.96f, 1.88f, StepAge);
-    const float FootTravel = -42.f * Yield + 46.f * Stride;
+        FMath::SmoothStep(.08f, .88f, StepAge) + FMath::SmoothStep(1.08f, 1.88f, StepAge) + FMath::SmoothStep(2.08f, 2.88f, StepAge);
+    const float FootTravel = -42.f * Yield + 18.f * Stride;
     CounterCaster->AddActorWorldOffset(DuelForward*(FootTravel-LastFootTravel),true);
     LastFootTravel=FootTravel;
     if (bCounterWon)
@@ -1129,7 +1146,7 @@ void AWHLichRainFinale::UpdateAuthority(float Age)
     if(!bLastStand && Beat==ELichRainBeat::Rain && Age>=RainSeconds-Warn)
     {
         Beat=ELichRainBeat::Aim;
-        if (!bLastStand) Spell->PlayCast(BeamCastAnimation ? BeamCastAnimation.Get() : Spell->CastAnimation.Get(),1.f);
+        if (!AI->IsTransformedReaper()) Spell->PlayCast(BeamCastAnimation ? BeamCastAnimation.Get() : Spell->CastAnimation.Get(),1.f);
         ForceNetUpdate();
     }
     const auto SelectVisibleTarget = [&]() -> ACharacter*
@@ -1599,7 +1616,27 @@ void AWHLichRainFinale::Render(float Age)
     Charge->SetVisibility(bShell);
     const float AxialRadius = Radius * .91f;
     const float Gap = bLastStand && Telegraph ? 48.f*FMath::Sin(PI*Progress) : 0.f;
-    const FVector ChargeCenter = Start + Direction * (AxialRadius + 1.f + Gap);
+    // Leave a short runway between the scythe spike and the rear surface of the charge.
+    constexpr float ScytheSealSpacing = 12.f;
+    const float ChargeClearance = bLastStand ? 4.f * ScytheSealSpacing + Gap : 1.f;
+    const FVector ChargeCenter = Start + Direction * (AxialRadius + ChargeClearance);
+    const bool bShowSeals = !Direction.IsNearlyZero() && (Telegraph || (Beat == ELichRainBeat::Fire && (!bLastStand || ShotAge < .70f)));
+    CastingSeals->SetVisibility(bShowSeals);
+    if (bShowSeals)
+    {
+        const auto* CombatAI = GetOwner() ? GetOwner()->FindComponentByClass<UWHLichCombatAI>() : nullptr;
+        const int32 SealCount = bLastStand || (CombatAI && CombatAI->IsTransformedReaper()) ? 3 : 1;
+        CastingSeals->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Direction).ToQuat(), Start));
+        for (int32 Layer = 0; Layer < SealCount; ++Layer)
+        {
+            const float Open = Firing ? (bLastStand ? 1.f-FMath::SmoothStep(.44f,.70f,ShotAge) : 1.f) : FMath::SmoothStep(.19f*Layer, .60f+.19f*Layer, Progress);
+            const float RingRadius = (Layer == 0 ? 84.f : 84.f + 30.f*Layer) * (bLastStand ? LastStandBeamScale : 1.f);
+            const float Spin = Age * (Layer % 2 ? -.36f : .26f);
+            const float AlongBeam = bLastStand ? (Layer + 1) * ScytheSealSpacing : 24.f + Layer*49.f;
+            const FTransform Plane(FQuat(FVector::UpVector, Spin), FVector(0,0,AlongBeam));
+            WHLichCastingSeal::Draw(*CastingSeals, Layer, Plane, RingRadius, Open);
+        }
+    }
     ChargeSpiral->SetVisibility(bLastStand && Telegraph);
     if (bShell)
     {
@@ -1748,7 +1785,9 @@ void AWHLichRainFinale::Render(float Age)
 }
 void AWHLichRainFinale::UpdatePalmPose(float Age)
 {
-    if (!bLastStand || !PalmReach || !GetOwner()) return;
+    if (!PalmReach || !GetOwner()) return;
+    const auto* Combat = GetOwner()->FindComponentByClass<UWHLichCombatAI>();
+    if (!Combat || !Combat->IsTransformedReaper()) return;
     if (Beat == ELichRainBeat::Recover || Beat == ELichRainBeat::WaitingForTarget) { ReturnFromPalmPose(); return; }
     const float Elapsed = Age - RainSeconds + PalmReach->GetPlayLength();
     if (bReached || Elapsed < 0.f) return;
@@ -1839,7 +1878,7 @@ void AWHLichRainFinale::RenderChargeSpiral(FVector Tip, FVector Center, FVector 
 void AWHLichRainFinale::StopDuelPose()
 {
     if (auto* Anim=DuelAnimator.Get(); Anim && ActiveDuelMontage && Anim->Montage_IsActive(ActiveDuelMontage))
-        Anim->Montage_Stop(.16f,ActiveDuelMontage);
+        Anim->Montage_Stop(.50f,ActiveDuelMontage);
     ActiveDuelMontage=nullptr;
     DuelAnimator.Reset();
 }
@@ -1852,7 +1891,7 @@ void AWHLichRainFinale::UpdateDuelPose()
     const float ShotAge = DuelShotAge();
     if (Beat == ELichRainBeat::Fire && ShotAge >= HandLiftStart)
     {
-        Clip = ShotAge < BraceEnd ? DuelRaise.Get() : DuelBrace.Get();
+        Clip = ShotAge < BeamArrival ? DuelRaise.Get() : DuelBrace.Get();
         if (StepShotAge >= 0.f) Clip = DuelPush.Get();
     }
     if (!Anim || !Clip || !Mesh->GetSkeletalMeshAsset() || Clip->GetSkeleton()!=Mesh->GetSkeletalMeshAsset()->GetSkeleton())
@@ -1863,14 +1902,15 @@ void AWHLichRainFinale::UpdateDuelPose()
     if (Anim==DuelAnimator && ActiveDuelMontage && ActiveDuelMontage->GetFirstAnimReference()==Clip)
     {
         if (Clip==DuelPush)
-            Anim->Montage_SetPosition(ActiveDuelMontage, Clip->GetPlayLength()*.5f*DuelStrideClock(ShotAge));
+            Anim->Montage_SetPosition(ActiveDuelMontage, Clip->GetPlayLength() * (DuelStrideClock(ShotAge) / 3.f));
         return;
     }
     if (Anim!=DuelAnimator) StopDuelPose();
     DuelAnimator=Anim;
     const float Rate=Clip==DuelRaise ? Clip->GetPlayLength()/(BeamArrival-HandLiftStart) : 1.f;
+    const float BlendIn = Clip == DuelBrace ? BraceEnd - BeamArrival : (Clip == DuelPush ? .34f : .22f);
     UAnimMontage* Montage = UAnimMontage::CreateSlotAnimationAsDynamicMontage(
-        Clip, TEXT("DefaultSlot"), .13f, .16f, Rate, Clip == DuelBrace ? 32 : 1);
+        Clip, TEXT("DefaultSlot"), BlendIn, .50f, 1.f, Clip == DuelBrace ? 32 : 1);
     if (Montage)
     {
         // Each pose hands off to the next beat. Keep the last frame through wall impact.
@@ -1881,11 +1921,57 @@ void AWHLichRainFinale::UpdateDuelPose()
     }
 }
 
+void AWHLichRainFinale::UpdateLastStandMusic()
+{
+    auto* Music = GetGameInstance()->GetSubsystem<UWHMusicSubsystem>();
+    if (!Music || bScoreWon) return;
+
+    const float ShotAge = DuelShotAge();
+    const bool bFiring = Beat == ELichRainBeat::Fire && ShotAge >= 0.f;
+    // Leave the regional combat loop running through the rain and any wait for line of sight.
+    if (!bFiring)
+    {
+        if (bPlayingChoir)
+        {
+            if (IsValid(Score)) Score->FadeOut(.5f, 0.f);
+            Score = nullptr;
+            bPlayingChoir = false;
+            Music->SetDuelMusicGain(1.f, .5f);
+        }
+        return;
+    }
+    if (!bPlayingChoir && MusicChoir && ShotAge < MusicChoir->Duration)
+    {
+        Score = UGameplayStatics::CreateSound2D(this, MusicChoir);
+        if (!Score) return;
+        const float Fade = FMath::Clamp(BeamArrival - ShotAge, .04f, .72f);
+        Score->FadeIn(Fade, .78f, ShotAge);
+        Music->SetDuelMusicGain(0.f, Fade);
+        bPlayingChoir = true;
+        bPalmDucked = false;
+    }
+    if (!bPlayingChoir || !IsValid(Score)) return;
+    if (bCounterWon || ClashTaps >= AWHLichBeamDuel::Required)
+    {
+        bScoreWon = true;
+        Score->AdjustVolume(.8f, 1.f);
+        Music->FinishBossScore(Score);
+        return;
+    }
+    const bool bDuck = ShotAge >= BraceEnd - .12f && ShotAge < BraceEnd + .24f;
+    if (bDuck != bPalmDucked)
+    {
+        bPalmDucked = bDuck;
+        Score->AdjustVolume(bDuck ? .09f : .45f, bDuck ? .42f : .78f);
+    }
+}
+
 void AWHLichRainFinale::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     const auto* GS=GetWorld()->GetGameState();
     if(StartTime<0 || !GS) return;
+    if (bLastStand && GetNetMode() != NM_DedicatedServer) UpdateLastStandMusic();
     if (VictoryDissolveStart >= 0.f)
     {
         if (GetNetMode()!=NM_DedicatedServer)
@@ -2010,6 +2096,13 @@ void AWHLichRainFinale::RenderVictoryDissolve(float Elapsed)
 
 void AWHLichRainFinale::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (bPlayingChoir && !bScoreWon)
+    {
+        if (IsValid(Score)) Score->FadeOut(.45f, 0.f);
+        if (GetGameInstance())
+            if (auto* Music = GetGameInstance()->GetSubsystem<UWHMusicSubsystem>())
+                Music->SetDuelMusicGain(1.f, .45f);
+    }
     if (HasAuthority() && Reason == EEndPlayReason::Destroyed) ResolveCounterVictory();
     StopDuelPose();
     if (bLastStand && DistantRumble.IsValid()) DistantRumble->FadeOut(.2f, 0.f);
@@ -2041,6 +2134,7 @@ void AWHLichRainFinale::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
     DOREPLIFETIME(AWHLichRainFinale,VictoryDissolveStart);
     DOREPLIFETIME(AWHLichRainFinale,StepShotAge);
     DOREPLIFETIME(AWHLichRainFinale,SecondStepAge);
+    DOREPLIFETIME(AWHLichRainFinale,ThirdStepAge);
     DOREPLIFETIME(AWHLichRainFinale,WinShotAge);
     DOREPLIFETIME(AWHLichRainFinale,CounterWallNormal);
     DOREPLIFETIME(AWHLichRainFinale,ClashTaps);

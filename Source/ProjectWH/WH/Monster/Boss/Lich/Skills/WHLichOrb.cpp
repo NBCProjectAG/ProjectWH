@@ -437,6 +437,22 @@ bool UWHLichOrbCast::CastBlackRain(APawn* Target)
 bool UWHLichOrbCast::TryCastRain(APawn* Target, float Now)
 {
     if (!GetOwner()->HasAuthority() || !CanChooseSpell() || !CanUseRain() || !Rain->CanTargetForCast(Cast<AWHMonsterCharacterBase>(GetOwner()), Target)) return false;
+    auto* Combat = GetOwner()->FindComponentByClass<UWHLichCombatAI>();
+    if (Combat && Combat->IsTransformedReaper())
+    {
+        FVector Floor;
+        if (!Combat->GetArenaGroundCenter(Floor)) return false;
+        FActorSpawnParameters Params;
+        Params.Owner = GetOwner();
+        auto* Field = GetWorld()->SpawnActor<AWHLichRainFinale>(Floor, FRotator::ZeroRotator, Params);
+        if (!Field) return false;
+        if (!Field->Start(this, Target, false)) { Field->Destroy(); return false; }
+        Finale = Field;
+        Casting = true;
+        Aim = Target;
+        Rain->NextCastTime = Now + FMath::Max(Rain->Cooldown, ReaperRainCooldown);
+        return true;
+    }
     Aim = Target;
     Casting = true;
     bRainCast = true;
@@ -587,7 +603,7 @@ bool UWHLichOrbCast::StartLastStand(APawn* Target, const FVector& Floor)
 
 bool UWHLichOrbCast::CanUseRain() const
 {
-    return CanUsePreTransformMagic() && Rain && RainAnimation && Rain->bEnabled && Rain->RainClass && !Rain->ActiveRain.IsValid()
+    return !IsValid(Finale) && Rain && RainAnimation && Rain->bEnabled && Rain->RainClass && !Rain->ActiveRain.IsValid()
         && GetWorld()->GetTimeSeconds() >= Rain->NextCastTime;
 }
 void UWHLichOrbCast::EndPlay(const EEndPlayReason::Type Reason)

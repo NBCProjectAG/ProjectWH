@@ -267,7 +267,7 @@ void UWHLichCombatAI::UpdateSweep()
             TurnDegreesPerSecond * GetWorld()->GetDeltaSeconds());
     }
     Boss->SetActorLocationAndRotation(Pose.GetLocation(),Rotation,true,&Hit);
-    if (Hit.bBlockingHit) { EndSweep(); return; }
+    if (Hit.bBlockingHit && Hit.GetActor()!=Target.Get()) { EndSweep(); return; }
     const int32 Latest=FMath::Min(WHLichReaperStrikeTiming::LastFrame,FMath::FloorToInt(Alpha*FlightFrames));
     for (int32 Frame=LastSweepFrame+1;Frame<=Latest;++Frame)
     {
@@ -277,10 +277,10 @@ void UWHLichCombatAI::UpdateSweep()
         HitSweepFrame(Frame, Previous, Sample, PrevPose, SweepDamage);
     }
     LastSweepFrame=FMath::Max(LastSweepFrame,Latest);
-    if (CloseSlash && RisingCut && Target.IsValid() && Alpha*FlightFrames >= 68.f)
+    if ((CloseSlash || RisingCut) && Target.IsValid() && Alpha*FlightFrames >= 68.f)
     {
         FollowCue=GetWorld()->GetTimeSeconds();
-        if (FVector::Dist2D(Boss->GetActorLocation(),Target->GetActorLocation()) > RisingCutRange)
+        if (!CloseSlash || (RisingCut && FVector::Dist2D(Boss->GetActorLocation(),Target->GetActorLocation()) > RisingCutRange + Target->GetSimpleCollisionRadius()))
             FollowCue=-FollowCue;
         if (FollowCue>0.) PlanCloseSlash(*Target.Get());
         LastSweepFrame=FollowCue>0. ? CloseFirst-1 : 64;
@@ -444,9 +444,9 @@ void UWHLichCombatAI::UpdateFollow()
         if (auto* Flick=Boss->FindComponentByClass<UWHLichFingerFlick>())
         {
             auto* Character=Cast<ACharacter>(Victim);
-            const bool InStrike=Character && SweepHits.Contains(Character) &&
-                FVector::DistSquared(Victim->GetActorLocation(),RearStrikePoint)<=FMath::Square(100.f);
             const FVector Tip=ReaperVisual ? ReaperVisual->GetSocketLocation(TEXT("Bip001-L-Hand")) : Boss->GetActorLocation();
+            const bool InStrike = Character && FVector::Dist2D(Tip, Character->GetActorLocation()) <= RearFlickRadius + Character->GetSimpleCollisionRadius()
+                && FMath::Abs(Tip.Z - Character->GetActorLocation().Z) <= RearFlickRadius + Character->GetSimpleCollisionHalfHeight();
             Flick->ReleasePush(Character,Tip,InStrike);
         }
     }
@@ -628,8 +628,19 @@ void UWHLichCombatAI::UpdateChargedSlash()
     {
         bWaveReleased=true;
         const FVector Hub=Boss->GetActorTransform().TransformPosition(SweepMeshLocal.TransformPosition(ChargeReleaseHub));
-        const FVector Direction=(ChargeAim-Hub).GetSafeNormal2D();
-        const FVector Start=AWHReaperGreatCrescent::ReleaseLeadingEdge(Hub,Direction);
+        FVector Direction=(ChargeAim-Hub).GetSafeNormal2D();
+        FVector Start=AWHReaperGreatCrescent::ReleaseLeadingEdge(Hub,Direction);
+        // For point-blank casts the blade itself can reach past the locked aim point.
+        // Let its leading edge cross that point during travel.
+        constexpr double LeadIn = 90.;
+        const FVector CastAxis = (ChargeAim - FollowOrigin.GetLocation()).GetSafeNormal2D();
+        if (!CastAxis.IsNearlyZero() && (FVector::DotProduct(Direction, CastAxis) <= 0.
+            || FVector::DotProduct(ChargeAim-Start, Direction) < LeadIn))
+        {
+            Direction = CastAxis;
+            Start = FVector(ChargeAim.X, ChargeAim.Y, Hub.Z) - Direction * LeadIn;
+        }
+        Start.Z = FMath::Clamp(Start.Z, ChargeAim.Z - 30., ChargeAim.Z + 30.);
         float Reach=ChargeRange;
         if (CombatArena && CombatArena->Bounds)
         {
@@ -710,7 +721,6 @@ void UWHLichCombatAI::BeginRearSlash(APawn& Victim)
     ShowBlinkVeil(Spot,true);
     bRearSlash=true;
     bRearSnapReleased=false;
-    RearStrikePoint=Victim.GetActorLocation();
     PlanCloseSlash(Victim);
     LastSweepFrame=CloseFirst-1;
     SweepHits.Reset();
