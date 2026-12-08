@@ -109,6 +109,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|VFX", meta = (ClampMin = "0.01"))
 	float EndVFXScale = 1.0f;
 
+	/** EndVFX 위치를 중심에서 이만큼 옮긴다 (연출만, 판정은 중심 그대로) */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|VFX")
+	FVector EndVFXOffset = FVector::ZeroVector;
+
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|VFX", meta = (ClampMin = "0", ClampMax = "5"))
 	int32 EndShakeLevel = 0;
 

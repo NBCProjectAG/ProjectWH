@@ -19,12 +19,12 @@ Cosmic_Collapse_T3_Burst,붕괴 T3 폭발,"(TagName=""Damage.Element.Cosmic"")",
 Cosmic_Collapse_T3_Pulse,붕괴 T3 맥동,"(TagName=""Damage.Element.Cosmic"")",1.0,0,False,False,"(GameplayTags=((TagName=""Damage.Type.DoT""),(TagName=""Damage.Type.Area"")))",0.5초마다
 Cosmic_Collapse_Meteor_Hit,운석 붕괴 한 방,"(TagName=""Damage.Element.Cosmic"")",6.0,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",
 Cosmic_Collapse_Meteor_Burst,운석 붕괴 폭발,"(TagName=""Damage.Element.Cosmic"")",6.0,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit""),(TagName=""Damage.Type.Area"")))",
-Cosmic_ComboA_Bomb,성단탄 본체,"(TagName=""Damage.Element.Cosmic"")",6.0,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit""),(TagName=""Damage.Type.Area"")))",a
-Cosmic_ComboA_Shard,성단탄 파편,"(TagName=""Damage.Element.Cosmic"")",6.0,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",a
-Cosmic_ComboA_BounceStar,튕기는 별,"(TagName=""Damage.Element.Cosmic"")",6.0,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",a+ 이전 버전
-Cosmic_ComboB_Prison,수정 감옥 틱,"(TagName=""Damage.Element.Cosmic"")",1.0,0,False,False,"(GameplayTags=((TagName=""Damage.Type.DoT""),(TagName=""Damage.Type.Area"")))",b
-Cosmic_ComboC_Strike,별자리 처형,"(TagName=""Damage.Element.Cosmic"")",9.0,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",c: 전이·낙하 공통
-Cosmic_ComboC_Cannon,성광포,"(TagName=""Damage.Element.Cosmic"")",9.0,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit""),(TagName=""Damage.Type.Area"")))",옛 c
-Cosmic_ComboD_EventHorizon,사건의 지평선 틱,"(TagName=""Damage.Element.Cosmic"")",1.0,0,False,False,"(GameplayTags=((TagName=""Damage.Type.DoT""),(TagName=""Damage.Type.Area"")))",d
-Cosmic_ComboE_Meteor,운석 강림,"(TagName=""Damage.Element.Cosmic"")",6.0,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit""),(TagName=""Damage.Type.Area"")))",e
-Cosmic_ComboF_Shard,은하 맥동 별조각,"(TagName=""Damage.Element.Cosmic"")",1.0,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",f
+Cosmic_ComboA_Bomb,성단탄 본체,"(TagName=""Damage.Element.Cosmic"")",4.2,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit""),(TagName=""Damage.Type.Area"")))",a
+Cosmic_ComboA_Shard,성단탄 파편,"(TagName=""Damage.Element.Cosmic"")",4.2,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",a
+Cosmic_ComboA_BounceStar,튕기는 별,"(TagName=""Damage.Element.Cosmic"")",4.2,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",a+ 이전 버전
+Cosmic_ComboB_Prison,수정 감옥 틱,"(TagName=""Damage.Element.Cosmic"")",0.7,0,False,False,"(GameplayTags=((TagName=""Damage.Type.DoT""),(TagName=""Damage.Type.Area"")))",b
+Cosmic_ComboC_Strike,별자리 처형,"(TagName=""Damage.Element.Cosmic"")",6.3,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",c: 전이·낙하 공통
+Cosmic_ComboC_Cannon,성광포,"(TagName=""Damage.Element.Cosmic"")",6.3,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit""),(TagName=""Damage.Type.Area"")))",옛 c
+Cosmic_ComboD_EventHorizon,사건의 지평선 틱,"(TagName=""Damage.Element.Cosmic"")",0.5,0,False,False,"(GameplayTags=((TagName=""Damage.Type.DoT""),(TagName=""Damage.Type.Area"")))",d
+Cosmic_ComboE_Meteor,운석 강림,"(TagName=""Damage.Element.Cosmic"")",4.2,0,True,False,"(GameplayTags=((TagName=""Damage.Type.Hit""),(TagName=""Damage.Type.Area"")))",e
+Cosmic_ComboF_Shard,은하 맥동 별조각,"(TagName=""Damage.Element.Cosmic"")",0.7,0,False,False,"(GameplayTags=((TagName=""Damage.Type.Hit"")))",f

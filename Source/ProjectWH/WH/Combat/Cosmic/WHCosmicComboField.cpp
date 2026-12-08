@@ -243,7 +243,7 @@ void AWHCosmicComboField::OnFieldEnded()
 	{
 		if (EndVFX)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, EndVFX, GetActorLocation(), FRotator::ZeroRotator, FVector(EndVFXScale));
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, EndVFX, GetActorLocation() + EndVFXOffset, FRotator::ZeroRotator, FVector(EndVFXScale));
 		}
 		FWHCombatStatics::PlayCameraShake(this, EndShakeLevel, GetActorLocation());
 	}
