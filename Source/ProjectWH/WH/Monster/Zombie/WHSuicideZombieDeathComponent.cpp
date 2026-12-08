@@ -114,12 +114,14 @@ FVector UWHSuicideZombieDeathComponent::GetBlastCenter() const
 }
 void UWHSuicideZombieDeathComponent::UpdateWarning(float Remaining, const FVector& Center)
 {
-    if (Remaining > WarningSeconds)
+    const bool bDeathWarning = bDeathObserved;
+    if (!bDeathWarning && Remaining > WarningSeconds)
     {
         if (Warning.ImpactTime >= 0.) { Warning.ImpactTime = -1.; GetOwner()->ForceNetUpdate(); }
         return;
     }
-    const bool bStarting = Warning.ImpactTime < 0.;
+    const bool bStarting = Warning.ImpactTime < 0. || Warning.bDeathWarning != bDeathWarning;
+    Warning.bDeathWarning = bDeathWarning;
     Warning.Center = Center;
     Warning.Radius = FMath::Max(1.f, ExplosionRadius);
     Warning.ImpactTime = ServerTime(GetWorld()) + Remaining;
@@ -133,7 +135,7 @@ void UWHSuicideZombieDeathComponent::OnRep_Warning()
         if (WarningCircle) WarningCircle->SetVisibility(false);
         return;
     }
-    DrawWarning(FMath::Clamp(1. - (Warning.ImpactTime - ServerTime(GetWorld())) / WarningSeconds, 0., 1.));
+    DrawWarning(Warning.bDeathWarning ? 1.f : FMath::Clamp(1. - (Warning.ImpactTime - ServerTime(GetWorld())) / WarningSeconds, 0., 1.));
 }
 void UWHSuicideZombieDeathComponent::DrawWarning(float Progress)
 {

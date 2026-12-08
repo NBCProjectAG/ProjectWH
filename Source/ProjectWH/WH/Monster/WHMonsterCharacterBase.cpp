@@ -232,6 +232,12 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
         return;
     }
 
+    static const FName HurtEvent(TEXT("Hurt"));
+    if (MonsterAudio && MonsterAudio->Sounds.Contains(HurtEvent))
+    {
+        MonsterAudio->PlayEvent(HurtEvent, GetActorLocation());
+    }
+
     AActor* Attacker = nullptr;
 
     if (Data.GEModData)
