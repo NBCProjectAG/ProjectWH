@@ -45,6 +45,7 @@ AWHLichLifeVessel::AWHLichLifeVessel()
 
 void AWHLichLifeVessel::BeginPlay()
 {
+    if (bFinalRitualColors) MaxHealth = 200.f;
     Super::BeginPlay();
     PedestalRest = PropMesh->GetRelativeLocation();
     CrystalRest = Crystal->GetRelativeLocation();
@@ -64,7 +65,6 @@ void AWHLichLifeVessel::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 void AWHLichLifeVessel::UseFinalRitualColors()
 {
     bFinalRitualColors = true;
-    ApplyRitualColors();
 }
 
 void AWHLichLifeVessel::ApplyRitualColors()
@@ -100,14 +100,22 @@ void AWHLichLifeVessel::BeginPedestalSink()
 void AWHLichLifeVessel::OnRep_SinkStartTime()
 {
     PedestalStart = PropMesh->GetComponentLocation();
+    if (!bBroken)
+    {
+        CrystalRest = Crystal->GetRelativeLocation();
+        Crystal->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        bCurrentReleased = true;
+    }
     SinkDistance = FMath::Max(0., PropMesh->Bounds.Origin.Z + PropMesh->Bounds.BoxExtent.Z - GetActorLocation().Z) + 5.;
     PropMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    if (!bBroken)
+        SinkDistance = FMath::Max(SinkDistance, Crystal->Bounds.Origin.Z + Crystal->Bounds.BoxExtent.Z - GetActorLocation().Z + 5.);
     SetActorTickEnabled(true);
 }
 
 void AWHLichLifeVessel::OnGlassBroken(AWHBreakableProp* Prop)
 {
-    ShowGlassFracture();
+    if (!IsPedestalSinking()) ShowGlassFracture();
 }
 
 void AWHLichLifeVessel::ShowGlassFracture_Implementation()
@@ -168,6 +176,7 @@ void AWHLichLifeVessel::Tick(float DeltaTime)
         const double Now = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
         const double Progress = FMath::Clamp((Now - SinkStartTime) / 1.2, 0., 1.);
         PropMesh->SetWorldLocation(PedestalStart - FVector::UpVector * SinkDistance * FMath::SmoothStep(0., 1., Progress));
+        if (!bBroken) Crystal->SetRelativeLocation(CrystalRest + FVector::DownVector * SinkDistance * FMath::SmoothStep(0., 1., Progress));
         if (Progress >= 1.)
         {
             PropMesh->SetVisibility(false);

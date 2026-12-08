@@ -33,6 +33,8 @@ public:
 
 	/** 지금 상태로 곡을 다시 고른다 */
 	void Refresh();
+	void FinishBossScore(UAudioComponent* Outro);
+	void SetDuelMusicGain(float Gain, float FadeSeconds);
 
 	/** 층 로딩화면이 떴다/걷히기 시작했다 (UWHUIManagerSubsystem) */
 	void SetFloorLoadingShown(bool bShown);
@@ -65,6 +67,9 @@ private:
 
 	/** 전투·보스 곡을 고른 상태 — 평상시로 돌아갈 땐 잠시 기다린다 */
 	bool bCombatMusic = false;
+	bool bBossScoreFinished = false;
+	TWeakObjectPtr<UAudioComponent> VictoryOutro;
+	float DuelMusicGain = 1.f;
 
 	bool bLevelLoadingShown = false;
 	bool bFloorLoadingShown = false;

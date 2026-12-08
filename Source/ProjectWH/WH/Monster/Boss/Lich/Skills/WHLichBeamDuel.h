@@ -36,8 +36,13 @@ private:
     TSet<TWeakObjectPtr<UPrimitiveComponent>> HiddenWalls;
     TArray<TWeakObjectPtr<UStaticMeshComponent>> RoomWallPanels;
     bool bCachedRoomPanels = false;
+    UPROPERTY() TObjectPtr<class USoundWave> PalmImpactSound;
+    bool bPalmImpactPlayed = false;
     double LastTap = -1.;
     float ViewProgress = 0.f;
+    uint8 LastCameraTaps = 0;
+    float TapImpulse = 0.f;
+    float ClickDolly = 0.f;
     double WhiteoutStart=-1.;
     bool bReturnedFromWall=false;
     bool bFollowingBeam=false;
