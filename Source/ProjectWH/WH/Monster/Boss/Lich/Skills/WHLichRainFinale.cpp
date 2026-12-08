@@ -1,5 +1,7 @@
 #include "WHLichRainFinale.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/LocalPlayer.h"
+#include "Camera/PlayerCameraManager.h"
 #include "WHLichBeamDuel.h"
 #include "WH/AbilitySystem/Attribute/WHCharacterAttributeSet.h"
 #include "TimerManager.h"
@@ -410,6 +412,17 @@ AWHLichRainFinale::AWHLichRainFinale()
     ChargeSpiral->SetMaterial(0,Arc.Object);
     SkyElectricity->SetTranslucentSortPriority(3);
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Light(TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial"));
+    VictoryMotes=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("VictoryDissolveMotes"));
+    VictoryMotes->SetupAttachment(RootComponent);
+    VictoryMotes->SetNumCustomDataFloats(1);
+    VictoryMotes->SetStaticMesh(Sphere.Object);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> GoldMote(TEXT("/Game/WH/Monster/VFX/Lich/RainFinale/M_VictoryGoldMote"));
+    VictoryMotes->SetMaterial(0,GoldMote.Object);
+    VictoryMotes->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    VictoryMotes->SetCanEverAffectNavigation(false);
+    VictoryMotes->SetCastShadow(false);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Remnant(TEXT("/Game/WH/Monster/VFX/Lich/RainFinale/M_VictoryRemnant"));
+    VictoryRemnantMaterial=Remnant.Object;
     CounterBeam=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlayerCounterBeam"));
     ClashFlash=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BeamClashPoint"));
     static ConstructorHelpers::FObjectFinder<UNiagaraSystem> PlayerFire(TEXT("/Game/WH/Monster/VFX/Lich/RainFinale/ParryFire/Player/Niagara/Fire/NS_Hit_Parrying_Fire_"));
@@ -1303,6 +1316,23 @@ void AWHLichRainFinale::UpdateAuthority(float Age)
                 UE_LOG(LogTemp,Display,TEXT("Lich final rest: center=%s player=%s altar=%s boss=%s"),
                     *Center.ToString(),*CounterCaster->GetActorLocation().ToString(),*Altar.ToString(),*Boss->GetActorLocation().ToString());
             }
+            if (bCounterWon && bVictoryCommitted)
+            {
+                VictoryDissolveStart = GetWorld()->GetGameState()->GetServerWorldTimeSeconds();
+                ForceNetUpdate();
+                EndDuel();
+                ClearHands();
+                StopDuelPose();
+                ReturnFromPalmPose();
+                // The hit resolves now. Only the already visible spell surfaces survive death.
+                Spell->Finale = nullptr;
+                Spell->Casting = false;
+                Spell->Aim.Reset();
+                Spell = nullptr;
+                ResolveCounterVictory();
+                SetLifeSpan(6.6f);
+                return;
+            }
             EndDuel();
             ClearHands();
             ResolveCounterVictory();
@@ -1856,6 +1886,12 @@ void AWHLichRainFinale::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     const auto* GS=GetWorld()->GetGameState();
     if(StartTime<0 || !GS) return;
+    if (VictoryDissolveStart >= 0.f)
+    {
+        if (GetNetMode()!=NM_DedicatedServer)
+            RenderVictoryDissolve(GS->GetServerWorldTimeSeconds()-VictoryDissolveStart);
+        return;
+    }
     const float Age=GS->GetServerWorldTimeSeconds()-StartTime;
     if (HasAuthority() && bOpeningBlinkPending)
     {
@@ -1893,14 +1929,91 @@ void AWHLichRainFinale::Tick(float DeltaSeconds)
     UpdatePalmPose(Age);
     if(HasAuthority()) UpdateAuthority(Age);
     if(bLastStand && !IsActorBeingDestroyed()) UpdateDuelPose();
-    if(!IsActorBeingDestroyed() && GetNetMode()!=NM_DedicatedServer) Render(Age);
+    if(VictoryDissolveStart < 0.f && !IsActorBeingDestroyed() && GetNetMode()!=NM_DedicatedServer) Render(Age);
 }
+void AWHLichRainFinale::RenderVictoryDissolve(float Elapsed)
+{
+    constexpr float Lifetime = 2.7f;
+    const float Progress = FMath::Clamp(Elapsed / Lifetime, 0.f, 1.f);
+    if (!bVictoryVisualsFrozen)
+    {
+        bVictoryVisualsFrozen = true;
+        StopDuelPose();
+        BeamAudio->FadeOut(.15f,0.f);
+        BeamFlowAudio->FadeOut(.22f,0.f);
+        if (DistantRumble.IsValid()) DistantRumble->FadeOut(.3f,0.f);
+        TInlineComponentArray<UNiagaraComponent*> Systems(this);
+        for (auto* System : Systems) System->Deactivate();
+
+    }
+    TInlineComponentArray<UMeshComponent*> Surfaces(this);
+    for (auto* Surface : Surfaces)
+    {
+        if (Surface==VictoryMotes || !Surface->IsVisible()) continue;
+        if (Progress>=1.f) { Surface->SetVisibility(false); continue; }
+        // Engine debug solids have no erosion input. Only these use the remnant shell.
+        if (VictoryRemnantMaterial && Surface->GetMaterial(0) && Surface->GetMaterial(0)->GetMaterial()->GetPathName().StartsWith(TEXT("/Engine/")))
+            Surface->SetMaterial(0,VictoryRemnantMaterial);
+        Surface->SetCustomPrimitiveDataFloat(27,Progress);
+    }
+    APlayerController* PC=GetWorld()->GetFirstLocalPlayerFromController() ?
+        GetWorld()->GetFirstLocalPlayerFromController()->PlayerController : nullptr;
+    if (!PC || !PC->PlayerCameraManager) return;
+    int32 Width=0, Height=0;
+    PC->GetViewportSize(Width,Height);
+    if (Width<=0 || Height<=0) return;
+    const FVector Eye=PC->PlayerCameraManager->GetCameraLocation();
+    const FVector Forward=PC->PlayerCameraManager->GetCameraRotation().Vector();
+
+    // Emit over the whiteout and recovery so the first cinematic view does not determine the whole field.
+    constexpr int32 Budget=1250;
+    constexpr float EmissionTime=3.f;
+    const int32 TargetCount=FMath::Min(Budget,FMath::RoundToInt(70+Elapsed*(Budget-70)/EmissionTime));
+    const int32 Attempts=Elapsed<EmissionTime ? FMath::Clamp(TargetCount-VictoryOrigins.Num(),0,76) : 0;
+    for (int32 Attempt=0; Attempt<Attempts; ++Attempt)
+    {
+        FVector RayOrigin,Ray;
+        const float X=VictoryRandom.FRandRange(.025f,.975f)*Width;
+        const float Y=VictoryRandom.FRandRange(.12f,.98f)*Height;
+        if (!PC->DeprojectScreenPositionToWorld(X,Y,RayOrigin,Ray)) continue;
+        const FVector End=RayOrigin+Ray*VictoryRandom.FRandRange(240.f,1150.f);
+        FHitResult Hit;
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(LichVictoryMotes),false,this);
+        Query.AddIgnoredActor(PC->GetPawn());
+        FVector P=End;
+        if (GetWorld()->LineTraceSingleByChannel(Hit,RayOrigin,End,ECC_Visibility,Query))
+            P=Hit.ImpactPoint+Hit.ImpactNormal*6.f;
+        if (FVector::DotProduct(P-Eye,Forward)<150.f) continue;
+        VictoryOrigins.Add(P);
+        VictoryBirthTimes.Add(Elapsed);
+        const FTransform Initial(FQuat::Identity,P,FVector::ZeroVector);
+        VictoryPoses.Add(Initial);
+        VictoryMotes->AddInstance(Initial,true);
+    }
+    for (int32 I=0; I<VictoryOrigins.Num(); ++I)
+    {
+        const float Age=FMath::Max(0.f,Elapsed-VictoryBirthTimes[I]);
+        const float T=FMath::Clamp(Age/(2.85f+.048f*(I%12)),0.f,1.f);
+        const float HeightCm=(55.f+2.f*(I%15))*T;
+        const float Phase=I*2.39996f;
+        const float SwayX=11.f*(FMath::Sin(Phase+Age*1.8f)-FMath::Sin(Phase));
+        const float SwayY=7.f*(FMath::Cos(Phase+Age*1.3f)-FMath::Cos(Phase));
+        const FVector P=VictoryOrigins[I]+FVector(SwayX,SwayY,HeightCm);
+        VictoryMotes->SetCustomDataValue(I,0,FMath::SmoothStep(.20f,.72f,T),false);
+        const float Fade=FMath::SmoothStep(0.f,.12f,T)*(1.f-FMath::SmoothStep(.76f,1.f,T));
+        const float Size=FVector::DotProduct(P-Eye,Forward)>0.f ? (.020f+.007f*(I%7))*Fade : 0.f;
+        VictoryPoses[I]=FTransform(FQuat::Identity,P,FVector(Size));
+    }
+    if (!VictoryPoses.IsEmpty())
+        VictoryMotes->BatchUpdateInstancesTransforms(0,VictoryPoses,true,true,true);
+}
+
 void AWHLichRainFinale::EndPlay(const EEndPlayReason::Type Reason)
 {
     if (HasAuthority() && Reason == EEndPlayReason::Destroyed) ResolveCounterVictory();
     StopDuelPose();
     if (bLastStand && DistantRumble.IsValid()) DistantRumble->FadeOut(.2f, 0.f);
-    if (Reason == EEndPlayReason::Destroyed) ReturnFromPalmPose();
+    if (Reason == EEndPlayReason::Destroyed && (VictoryDissolveStart < 0.f || !HasAuthority())) ReturnFromPalmPose();
     BeamFlowAudio->Stop();
     BeamAudio->Stop();
     if (HasAuthority()) { EndDuel(); ReleaseBeamCurses(); }
@@ -1925,6 +2038,7 @@ void AWHLichRainFinale::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
     DOREPLIFETIME(AWHLichRainFinale,CounterCaster);
     DOREPLIFETIME(AWHLichRainFinale,DuelPoseTarget);
     DOREPLIFETIME(AWHLichRainFinale,bCounterWon);
+    DOREPLIFETIME(AWHLichRainFinale,VictoryDissolveStart);
     DOREPLIFETIME(AWHLichRainFinale,StepShotAge);
     DOREPLIFETIME(AWHLichRainFinale,SecondStepAge);
     DOREPLIFETIME(AWHLichRainFinale,WinShotAge);
