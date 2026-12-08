@@ -19,6 +19,7 @@ class UGameplayAbility;
 class UWHAugmentComponent;
 class UWHLockOnComponent;
 struct FGameplayEffectContextHandle;
+struct FAbilityEndedData;
 class UWHInteractionComponent;
 class UWHStatusEffectComponent;
 class AWHTargetActor_FieldGrid;
@@ -148,7 +149,8 @@ public:
 
 	/**
 	 * 서버: 맞았을 때 피격 반응을 정해 Event.HitReact로 튼다. 대쉬·회피·끊기지 않는 공격(Locked) 중엔 무시하고,
-	 * 공격 중엔 HitReactAttackInterruptChance 확률로만 끊는다. DamageRatio = 이번 피해 / 최대 체력
+	 * 공격 중엔 HitReactAttackInterruptChance 확률로만 끊는다. 반응이 끝난 뒤 HitReactImmunitySeconds 동안도 무시한다.
+	 * DamageRatio = 이번 피해 / 최대 체력
 	 */
 	void ReactToHit(const FGameplayEffectContextHandle& Context, float DamageRatio);
 
@@ -374,6 +376,10 @@ protected:
 	/** 한 번에 최대 체력의 이 비율 이상 잃으면 강한 피격 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|HitReact", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float HeavyHitDamageRatio = 0.2f;
+
+	/** 피격 반응이 끝난 뒤 이 시간 동안은 맞아도 다시 피격 반응을 하지 않는다 (연달아 맞아 계속 묶이는 것 방지). 피해는 그대로 들어온다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|HitReact", meta = (ClampMin = "0.0", Units = "s"))
+	float HitReactImmunitySeconds = 0.5f;
 
 	/** 이 시간(초) 이상 떨어진 뒤 착지하면 높은 착지. ABP 착지 선택 기준(LastFallTime)과 같은 값 */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Jump", meta = (ClampMin = "0.0"))
@@ -615,6 +621,11 @@ private:
 
 	/** 서버: 어빌리티 발동 → 사용 횟수 통계 */
 	void HandleAbilityActivated(UGameplayAbility* Ability);
+
+	/** 서버: 피격 반응이 끝나면 HitReactImmunitySeconds 동안 다시 반응하지 않게 한다 */
+	void HandleAbilityEnded(const FAbilityEndedData& Data);
+
+	double HitReactImmuneUntil = 0.0;
 
 	bool IsAttacking() const;
 
