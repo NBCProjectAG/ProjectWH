@@ -1,4 +1,5 @@
 ﻿#include "WHChampionJumpSlamAbility.h"
+#include "WHChampionObstacle.h"
 #include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WH/Monster/Boss/Shared/WHBossFallingRock.h"
 #include "WH/Monster/Boss/Champion/WHChampionCombatComponent.h"
@@ -22,7 +23,22 @@
 #include "GameplayEffect.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
+#include "Engine/ScopedMovementUpdate.h"
 #include "TimerManager.h"
+
+namespace
+{
+bool TraceJumpGeometry(UWorld& World, FHitResult& Hit, const FVector& Start, const FVector& End,
+    FCollisionQueryParams Query)
+{
+    while (World.LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Query))
+    {
+        if (!WHChampionObstacle::IsProjectile(Hit) || !Hit.GetComponent()) return true;
+        Query.AddIgnoredComponent(Hit.GetComponent());
+    }
+    return false;
+}
+}
 
 UWHChampionJumpSlamAbility::UWHChampionJumpSlamAbility()
 {
@@ -63,7 +79,7 @@ bool UWHChampionJumpSlamAbility::FindLandingGround(const FVector& Wanted, FVecto
     FCollisionQueryParams Query(SCENE_QUERY_STAT(ChampionJumpFloor), false, M);
     for (TActorIterator<ACharacter> It(GetWorld()); It; ++It) Query.AddIgnoredActor(*It);
     FHitResult Hit;
-    if (!GetWorld()->LineTraceSingleByChannel(Hit, Wanted + FVector(0,0,100), Wanted-FVector(0,0,600), ECC_Visibility, Query)
+    if (!TraceJumpGeometry(*GetWorld(), Hit, Wanted + FVector(0,0,100), Wanted-FVector(0,0,600), Query)
         || !M->GetCharacterMovement()->IsWalkable(Hit)) return false;
     if (S && S->CombatArena && !S->CombatArena->ContainsLocation(Hit.ImpactPoint + FVector(0,0,10))) return false;
     Ground = Hit.ImpactPoint; return true;
@@ -189,7 +205,29 @@ void UWHChampionJumpSlamAbility::UpdateJump()
     }
     const FVector End=LandingPoint+FVector(0,0,Capsule->GetScaledCapsuleHalfHeight()+2.f);
     const FVector Desired=FlightPosition(StartLocation,End,Time,TakeoffTime,ApexTime,LandingTime,Height);
-    FHitResult Hit; M->SetActorLocation(Desired,true,&Hit,ETeleportType::None);
+    FHitResult Hit;
+    for (;;)
+    {
+        bool bHitProjectile;
+        TWeakObjectPtr<AActor> Projectile;
+        {
+            // Classify before the hit callback applies damage and potentially destroys the projectile.
+            FScopedMovementUpdate Step(Capsule, EScopedUpdate::DeferredUpdates);
+            M->SetActorLocation(Desired, true, &Hit, ETeleportType::None);
+            bHitProjectile = Hit.bBlockingHit && WHChampionObstacle::IsProjectile(Hit);
+            Projectile = Hit.GetActor();
+        }
+        if (!IsActive() || !Monster.IsValid() || M->IsDead()) return;
+        if (!bHitProjectile) break;
+        if (AActor* Remaining = Projectile.Get())
+        {
+            if (Capsule->GetMoveIgnoreActors().Contains(Remaining)) break;
+            Capsule->IgnoreActorWhenMoving(Remaining, true);
+            AddedMovementIgnores.Add(Remaining);
+        }
+        // Resume the untravelled segment with a fresh sweep, including any wall behind the spell.
+        Hit = FHitResult();
+    }
     // 벽·천장 충돌은 공격 취소가 아니라 그 자리에서 낙하로 전환
     // 공중에서 피해를 주지 않고 실제 바닥 접촉을 기다림
     if (Hit.bBlockingHit && !(Time >= LandingTime-.025f && Move->IsWalkable(Hit) && FVector::Dist2D(M->GetActorLocation(),End)<10.f))
@@ -256,7 +294,8 @@ void UWHChampionJumpSlamAbility::ApplyLandingDamage()
         auto* ASC=UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(V);
         if (!ASC || FWHCombatStatics::IsInvulnerable(ASC) || ASC->HasMatchingGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead")))) continue;
         FCollisionQueryParams Q(SCENE_QUERY_STAT(ChampionJumpDamageWall),false,M); Q.AddIgnoredActor(V);
-        if (GetWorld()->LineTraceTestByChannel(LandingPoint+FVector(0,0,20),Location,ECC_Visibility,Q)) continue;
+        FHitResult Cover;
+        if (TraceJumpGeometry(*GetWorld(), Cover, LandingPoint+FVector(0,0,20), Location, Q)) continue;
         auto Spec=MakeOutgoingGameplayEffectSpec(S->JumpSlamDamageEffect.Get()); if (!Spec.IsValid()) continue;
         Spec.Data->SetSetByCallerMagnitude(WHDamageTags::SetByCaller_Coefficient,S->JumpSlamDamageMultiplier);
         Spec.Data->AddDynamicAssetTag(FGameplayTag::RequestGameplayTag(TEXT("Combat.Damage.Melee")));
