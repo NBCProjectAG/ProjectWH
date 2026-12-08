@@ -77,7 +77,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
 	float AbsorbScaleGain = 0.35f;
 
-	/** Mass given once to each enemy the gravity point first touches (chain reaction). */
+	/** Mass given once to each enemy the gravity point first touches. It never triggers a collapse by itself (no chain). */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic")
 	int32 ChainMassPerTouch = 1;
 

@@ -131,7 +131,8 @@ void AWHCosmicCollapse::TickPull()
 		TouchedActors.Add(Actor, &bAlreadyTouched);
 		if (!bAlreadyTouched)
 		{
-			FWHCosmicStatics::AddMass(GetInstigator(), Actor, ChainMassPerTouch, GetClass(), DamageEffectClass, SourceAbilityTags);
+			// 붕괴가 준 별가루로는 붕괴시키지 않는다 (연쇄 붕괴 방지)
+			FWHCosmicStatics::AddMass(GetInstigator(), Actor, ChainMassPerTouch, GetClass(), DamageEffectClass, SourceAbilityTags, false);
 		}
 	}
 }
