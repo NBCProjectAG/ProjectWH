@@ -1,4 +1,5 @@
 #include "WHSpitterAnimationComponent.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -171,6 +172,7 @@ void UWHSpitterAnimationComponent::UpdateAcid()
         ActiveAcidCast=GetWorld()->SpawnActor<AWHSpitterAcidCast>(AWHSpitterAcidCast::StaticClass(),Mouth,FRotator::ZeroRotator,Params);
         if (!ActiveAcidCast.IsValid()) return;
         ActiveAcidCast->Initialize(Acid,Aim);
+        UWHMonsterAudioComponent::Emit(GetOwner(), TEXT("AcidVomit"), Mouth);
     }
     ActiveAcidCast->AddPacket(Mouth, Aim);
     NextAcidEmission=Phase+FMath::Clamp(Acid.EmissionInterval,.05f,.3f);
