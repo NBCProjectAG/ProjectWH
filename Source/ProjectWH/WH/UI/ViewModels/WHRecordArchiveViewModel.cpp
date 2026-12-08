@@ -909,7 +909,7 @@ void UWHRecordArchiveViewModel::BuildStats()
 	TArray<TObjectPtr<UWHArchiveStatGroupViewModel>> Left = {
 		Group(LOCTEXT("GroupCombat", "전투"), TotalColumn, BestColumn, {
 			TotalBest(LOCTEXT("StatKills", "처치한 몬스터"), EWHStatType::MonstersKilled),
-			TotalOnly(LOCTEXT("StatBossKills", "처치한 보스"), ArcNumber(T(EWHStatType::BossesKilled))),
+			TotalBest(LOCTEXT("StatBossKills", "처치한 보스"), EWHStatType::BossesKilled),
 			TotalBest(LOCTEXT("StatDamageDealt", "입힌 대미지"), EWHStatType::DamageDealt),
 			MaxBoth(LOCTEXT("StatMaxHitDealt", "한 방 최대 대미지"), EWHStatType::MaxHitDealt),
 			MakeRow(LOCTEXT("StatAttacks", "기본 공격 / 스킬1 / 스킬2"),
@@ -935,11 +935,7 @@ void UWHRecordArchiveViewModel::BuildStats()
 			TotalBest(LOCTEXT("StatRooms", "돌파한 방"), EWHStatType::RoomsCleared),
 			MakeRow(LOCTEXT("StatPlayTime", "탐험 시간"), ArcDuration(T(EWHStatType::PlaySeconds)), ArcDuration(B(EWHStatType::PlaySeconds))),
 			TotalBest(LOCTEXT("StatChests", "연 상자"), EWHStatType::ChestsOpened),
-			TotalBest(LOCTEXT("StatRelics", "얻은 유물"), EWHStatType::RelicsAcquired) }),
-		Group(LOCTEXT("GroupParty", "인원별"), LOCTEXT("ColumnPlayed", "플레이"), LOCTEXT("ColumnCleared", "클리어"), {
-			MakeRow(LOCTEXT("PartySolo", "혼자"), ArcNumber(T(EWHStatType::RunsPlayedSolo)), ArcNumber(T(EWHStatType::RunsClearedSolo))),
-			MakeRow(LOCTEXT("PartyDuo", "2인"), ArcNumber(T(EWHStatType::RunsPlayedDuo)), ArcNumber(T(EWHStatType::RunsClearedDuo))),
-			MakeRow(LOCTEXT("PartyTrio", "3인"), ArcNumber(T(EWHStatType::RunsPlayedTrio)), ArcNumber(T(EWHStatType::RunsClearedTrio))) }) };
+			TotalBest(LOCTEXT("StatRelics", "얻은 유물"), EWHStatType::RelicsAcquired) }) };
 
 	UE_MVVM_SET_PROPERTY_VALUE(LeftStatGroups, Left);
 	UE_MVVM_SET_PROPERTY_VALUE(RightStatGroups, Right);

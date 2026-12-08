@@ -213,6 +213,8 @@ void AWHCharacter::GiveStartupAbilities()
 
 	// 기본공격/스킬/대쉬/회피 사용 횟수 (서버에서 실제로 발동된 것만)
 	AbilitySystemComponent->AbilityActivatedCallbacks.AddUObject(this, &AWHCharacter::HandleAbilityActivated);
+	// 피격 반응이 끝나면 잠깐 다시 묶이지 않게 (ReactToHit)
+	AbilitySystemComponent->OnAbilityEnded.AddUObject(this, &AWHCharacter::HandleAbilityEnded);
 
 	bAbilitiesGiven = true;
 	UE_LOG(LogTemp, Log, TEXT("[WHCharacter] Startup abilities successfully granted to %s"), *GetName());
@@ -551,6 +553,10 @@ void AWHCharacter::ReactToHit(const FGameplayEffectContextHandle& Context, float
 	IgnoreTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Dodging"), false));
 	IgnoreTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("State.Attacking.Locked"), false));
 	if (AbilitySystemComponent->HasAnyMatchingGameplayTags(IgnoreTags))
+	{
+		return;
+	}
+	if (GetWorld()->GetTimeSeconds() < HitReactImmuneUntil)
 	{
 		return;
 	}
@@ -1922,6 +1928,14 @@ void AWHCharacter::SetDissolveValue(float Value)
 		{
 			MID->SetScalarParameterValue(DissolveParameterName, Value);
 		}
+	}
+}
+
+void AWHCharacter::HandleAbilityEnded(const FAbilityEndedData& Data)
+{
+	if (HitReactAbilityClass && Data.AbilityThatEnded && Data.AbilityThatEnded->IsA(HitReactAbilityClass))
+	{
+		HitReactImmuneUntil = GetWorld()->GetTimeSeconds() + HitReactImmunitySeconds;
 	}
 }
 

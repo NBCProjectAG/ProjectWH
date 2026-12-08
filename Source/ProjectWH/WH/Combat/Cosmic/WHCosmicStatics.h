@@ -60,14 +60,15 @@ public:
 		TSubclassOf<UGameplayEffect> DamageEffectClass,
 		const FGameplayTagContainer& SourceAbilityTags);
 
-	/** Spawns a collapse at Location. CollapsedTarget (optional) is the enemy it burst out of. */
+	/** Spawns a collapse at Location. CollapsedTarget (optional) is the enemy it burst out of. DamageScale multiplies its damage. */
 	static void SpawnCollapse(
 		AActor* Instigator,
 		const FVector& Location,
 		AActor* CollapsedTarget,
 		TSubclassOf<AWHCosmicCollapse> CollapseClass,
 		TSubclassOf<UGameplayEffect> DamageEffectClass,
-		const FGameplayTagContainer& SourceAbilityTags);
+		const FGameplayTagContainer& SourceAbilityTags,
+		float DamageScale = 1.f);
 
 	/** Skill1 (true) / Skill2 (false) T3 fate the instigator picked, from its applied augment nodes. */
 	static EWHCosmicFateType GetFate(const AActor* Instigator, bool bSkill1);

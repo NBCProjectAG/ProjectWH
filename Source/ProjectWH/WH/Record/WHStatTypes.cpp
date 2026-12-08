@@ -12,6 +12,7 @@ namespace WHStats
 		switch (Type)
 		{
 		case EWHStatType::MonstersKilled:
+		case EWHStatType::BossesKilled:
 		case EWHStatType::DamageDealt:
 		case EWHStatType::MaxHitDealt:
 		case EWHStatType::DamageTaken:

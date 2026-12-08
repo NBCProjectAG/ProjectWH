@@ -296,6 +296,7 @@ void UWHRunState_Floor::FinishFloorTransition()
 	if (StartRoom)
 	{
 		SpawnStarterCorpse(StartRoom);
+		SpawnStartBonfire(StartRoom);
 		MovePlayersToStartRoom(StartRoom);
 	}
 	SetPlayersInTransit(false);
@@ -390,6 +391,33 @@ void UWHRunState_Floor::SpawnStarterCorpse(ADungeonRoomBase* StartRoom) const
 		Room->AddRoomActor(Corpse);
 	}
 	UE_LOG(LogTemp, Log, TEXT("[WHRunState_Floor] Starter corpse: %s"), *GetNameSafe(Corpse));
+}
+
+void UWHRunState_Floor::SpawnStartBonfire(ADungeonRoomBase* StartRoom) const
+{
+	if (!Config->StartRoomBonfireClass)
+	{
+		return;
+	}
+
+	// 자리가 없으면 플레이어가 서는 방 가운데를 피해 안쪽으로 방 깊이의 1/4
+	const TArray<UWHRoomSpotComponent*> Spots = UWHRoomSpotComponent::FindSpots(StartRoom, EWHRoomSpotType::StartFeature);
+	const FTransform Center = GetRoomCenter(StartRoom);
+	const FTransform BonfireTransform = Spots.Num() > 0
+		? Spots[0]->GetComponentTransform()
+		: FTransform(Center.GetRotation(), Center.TransformPosition(FVector(StartRoom->RoomDimensions.Depth * 0.25f, 0.f, 0.f)));
+
+	// 피벗이 바닥에 닿는 소품이라 겹침 보정 없이 그 자리 그대로
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Bonfire = StartRoom->GetWorld()->SpawnActor<AActor>(Config->StartRoomBonfireClass, BonfireTransform, Params);
+
+	// 다음 층 생성 때 시작 방과 함께 사라지게
+	if (UWHRoomComponent* Room = StartRoom->FindComponentByClass<UWHRoomComponent>())
+	{
+		Room->AddRoomActor(Bonfire);
+	}
+	UE_LOG(LogTemp, Log, TEXT("[WHRunState_Floor] Start room bonfire: %s"), *GetNameSafe(Bonfire));
 }
 
 bool UWHRunState_Floor::PlacePlayerAtSpot(ACharacter* Character, const ADungeonRoomBase* StartRoom, int32 Index) const

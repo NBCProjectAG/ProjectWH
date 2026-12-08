@@ -178,9 +178,9 @@ bool FWHItemVisualAssetsTest::RunTest(const FString& Parameters)
 		if (FCString::Strcmp(Id, TEXT("300033")) == 0)
 			TestTrue(TEXT("Plague uses 4m damage aura"), Row->RelicSettings.Runtime.AuraRadius == 400.f && Row->RelicSettings.Runtime.AuraDamagePerSecond == 5.f);
 		if (FCString::Strcmp(Id, TEXT("300017")) == 0)
-			TestTrue(TEXT("Seal uses an 8s non-stacking movement buff"), Row->RelicSettings.Runtime.KillMoveSpeedPercent == 0.2f && Row->RelicSettings.Runtime.KillBuffDuration == 8.f && Row->RelicSettings.Runtime.MaxKillStacks == 1);
+			TestTrue(TEXT("Seal uses an 8s non-stacking movement buff"), Row->RelicSettings.Runtime.KillMoveSpeedPercent == 0.35f && Row->RelicSettings.Runtime.KillBuffDuration == 8.f && Row->RelicSettings.Runtime.MaxKillStacks == 1);
 		if (FCString::Strcmp(Id, TEXT("300011")) == 0)
-			TestTrue(TEXT("Grimoire uses an 8s five-stack attack buff"), Row->RelicSettings.Runtime.KillAttackPowerPerStack == 3.f && Row->RelicSettings.Runtime.KillBuffDuration == 8.f && Row->RelicSettings.Runtime.MaxKillStacks == 5);
+			TestTrue(TEXT("Grimoire uses an 8s five-stack attack buff"), Row->RelicSettings.Runtime.KillAttackPowerPerStack == 10.f && Row->RelicSettings.Runtime.KillBuffDuration == 8.f && Row->RelicSettings.Runtime.MaxKillStacks == 5);
 	}
 	const auto* Definition = LoadObject<UWHItemDefinitionDataAsset>(nullptr,
 		TEXT("/Game/WH/Item/Data/DataAsset/ItemDataAsset/DA_WHBuffZombie.DA_WHBuffZombie"));

@@ -84,6 +84,7 @@ private:
     TMap<TWeakObjectPtr<AActor>,FExposure> Exposures;
     TWeakObjectPtr<UAbilitySystemComponent> ASC;
     FActiveGameplayEffectHandle Effect;
+    FActiveGameplayEffectHandle StatusEffect;
     float AppliedSlow=-1.f, AppliedTaken=-1.f;
     UPROPERTY(Transient) TObjectPtr<UWHBansheeRainVisionWidget> VisionWidget;
     bool bSavedJump=false,bPreviousJumpAllowed=true;
@@ -93,4 +94,5 @@ private:
     void SetControl(bool bJump,float Darkness);
     void Refresh();
     void ClearEffect();
+    void SetStatusIcon(bool bShow);
 };

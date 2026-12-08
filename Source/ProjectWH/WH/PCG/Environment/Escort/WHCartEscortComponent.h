@@ -47,6 +47,8 @@ public:
 	virtual float GetHoldReleaseDistance(float) const override { return HoldReleaseDistance; }
 	/** Server: only the pawn that began pushing may release the hold. */
 	void StopPush(APawn* Instigator);
+	/** 0..1 share of the route travelled (for the objective panel). */
+	float GetRouteProgress() const;
 	/** Client: true while the cart transform comes from the replicated route distance instead of stepped ReplicatedMovement. */
 	bool IsClientRouteSmoothingActive() const;
 
