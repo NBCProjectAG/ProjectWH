@@ -229,6 +229,15 @@ private:
     void UpdateAuthority(float Age);
     void Render(float Age);
     void ClearHands();
+    UPROPERTY(Replicated) float VictoryDissolveStart = -1.f;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> VictoryMotes;
+    UPROPERTY() TObjectPtr<UMaterialInterface> VictoryRemnantMaterial;
+    TArray<FVector> VictoryOrigins;
+    TArray<float> VictoryBirthTimes;
+    TArray<FTransform> VictoryPoses;
+    FRandomStream VictoryRandom{7391};
+    bool bVictoryVisualsFrozen = false;
+    void RenderVictoryDissolve(float Elapsed);
 };
 
 UCLASS()
