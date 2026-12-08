@@ -25,11 +25,12 @@ AWHCosmicCollapse::AWHCosmicCollapse()
 	VFXComponent->bAutoActivate = true;
 }
 
-void AWHCosmicCollapse::Init(AActor* InCollapsedTarget, TSubclassOf<UGameplayEffect> InDamageEffectClass, const FGameplayTagContainer& InSourceAbilityTags)
+void AWHCosmicCollapse::Init(AActor* InCollapsedTarget, TSubclassOf<UGameplayEffect> InDamageEffectClass, const FGameplayTagContainer& InSourceAbilityTags, float InDamageScale)
 {
 	CollapsedTarget = InCollapsedTarget;
 	DamageEffectClass = InDamageEffectClass;
 	SourceAbilityTags = InSourceAbilityTags;
+	DamageScale = InDamageScale;
 }
 
 void AWHCosmicCollapse::BeginPlay()
@@ -69,7 +70,7 @@ void AWHCosmicCollapse::BeginPlay()
 	{
 		TouchedActors.Add(CollapsedTarget);
 		FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CollapsedTarget), DamageEffectClass, SourceAbilityTags, DamageId);
+			UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CollapsedTarget), DamageEffectClass, SourceAbilityTags, DamageId, DamageScale);
 	}
 
 	// 감옥 장판 안이면 안의 다른 적에게 별가루가 퍼진다. 퍼진 별가루로 새 붕괴가 생길 수 있어 장판을 먼저 모아 둔다
@@ -146,7 +147,7 @@ void AWHCosmicCollapse::TickPulse()
 		for (AActor* Actor : Nearby)
 		{
 			FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), PulseDamageEffectClass, FGameplayTagContainer(), PulseDamageId);
+				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), PulseDamageEffectClass, FGameplayTagContainer(), PulseDamageId, DamageScale);
 		}
 	}
 
@@ -184,7 +185,7 @@ void AWHCosmicCollapse::EndCollapse()
 		for (AActor* Actor : Nearby)
 		{
 			FWHCombatStatics::ApplyMagicDamage(GetInstigator(), this,
-				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags, BurstDamageId);
+				UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor), DamageEffectClass, SourceAbilityTags, BurstDamageId, DamageScale);
 		}
 		Multicast_Explode(RadiusScale);
 	}

@@ -144,6 +144,12 @@ void FWHCosmicStatics::ForceCollapse(
 	{
 		return;
 	}
+	// 기준을 넘은 별가루 1스택당 붕괴 피해 증가 (상한 있음)
+	const UWHCosmicSettings* CosmicSettings = GetDefault<UWHCosmicSettings>();
+	const float DamageScale = 1.f + FMath::Clamp(
+		(GetMass(Target) - CosmicSettings->CollapseThreshold) * CosmicSettings->CollapseDamageBonusPerExtraMass,
+		0.f, CosmicSettings->CollapseDamageBonusMax);
+
 	if (const TSubclassOf<UGameplayEffect> MassEffectClass = GetMassEffectClass())
 	{
 		TargetASC->RemoveActiveGameplayEffectBySourceEffect(MassEffectClass, nullptr);
@@ -158,7 +164,7 @@ void FWHCosmicStatics::ForceCollapse(
 	}
 	LastCollapseTimes.Add(Target, Target->GetWorld()->GetTimeSeconds());
 
-	SpawnCollapse(Instigator, Target->GetActorLocation(), Target, CollapseClass, DamageEffectClass, SourceAbilityTags);
+	SpawnCollapse(Instigator, Target->GetActorLocation(), Target, CollapseClass, DamageEffectClass, SourceAbilityTags, DamageScale);
 }
 
 void FWHCosmicStatics::SpawnCollapse(
@@ -167,7 +173,8 @@ void FWHCosmicStatics::SpawnCollapse(
 	AActor* CollapsedTarget,
 	TSubclassOf<AWHCosmicCollapse> CollapseClass,
 	TSubclassOf<UGameplayEffect> DamageEffectClass,
-	const FGameplayTagContainer& SourceAbilityTags)
+	const FGameplayTagContainer& SourceAbilityTags,
+	float DamageScale)
 {
 	UWorld* World = Instigator ? Instigator->GetWorld() : nullptr;
 	if (!World || !CollapseClass)
@@ -183,7 +190,7 @@ void FWHCosmicStatics::SpawnCollapse(
 
 	if (AWHCosmicCollapse* Collapse = World->SpawnActor<AWHCosmicCollapse>(CollapseClass, Location, FRotator::ZeroRotator, SpawnParams))
 	{
-		Collapse->Init(CollapsedTarget, DamageEffectClass, SourceAbilityTags);
+		Collapse->Init(CollapsedTarget, DamageEffectClass, SourceAbilityTags, DamageScale);
 		Collapse->FinishSpawning(FTransform(Location));
 	}
 }

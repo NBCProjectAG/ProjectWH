@@ -28,7 +28,7 @@ public:
 	AWHCosmicCollapse();
 
 	/** Server, before FinishSpawning. */
-	void Init(AActor* InCollapsedTarget, TSubclassOf<UGameplayEffect> InDamageEffectClass, const FGameplayTagContainer& InSourceAbilityTags);
+	void Init(AActor* InCollapsedTarget, TSubclassOf<UGameplayEffect> InDamageEffectClass, const FGameplayTagContainer& InSourceAbilityTags, float InDamageScale = 1.f);
 
 protected:
 	virtual void BeginPlay() override;
@@ -153,6 +153,7 @@ private:
 
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 	FGameplayTagContainer SourceAbilityTags;
+	float DamageScale = 1.0f;
 
 	TSet<TWeakObjectPtr<AActor>> TouchedActors;
 	float RadiusScale = 1.0f;

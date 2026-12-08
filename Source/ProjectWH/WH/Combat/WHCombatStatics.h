@@ -43,7 +43,8 @@ public:
 		UAbilitySystemComponent* TargetASC,
 		TSubclassOf<UGameplayEffect> DamageEffectClass,
 		const FGameplayTagContainer& SourceAbilityTags,
-		FName DamageId = NAME_None);
+		FName DamageId = NAME_None,
+		float DamageScale = 1.f);
 
 	/**
 	 * 서버: 타격 표의 DamageId 줄을 피해 스펙에 싣는다 (계수·고정 피해 SetByCaller, 치명 가능·방어 무시·원소·피해 종류 태그).
