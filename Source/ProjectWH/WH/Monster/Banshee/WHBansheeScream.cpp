@@ -1,4 +1,5 @@
-﻿#include "WHBansheeScream.h"
+#include "WHBansheeScream.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WH/Monster/Boss/Shared/WHChampionPushComponent.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "WHBansheeCursedRain.h"
@@ -174,7 +175,11 @@ void UWHBansheeCombatAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
     Task->ReadyForActivation();
     // 설정 실수로 파동이 모션 종료 후에 나오지 않도록 마지막 프레임 안으로 제한한다.
     const float At = FMath::Clamp(S->ReleaseTime, .01f, FMath::Max(.01f, S->Montage->GetPlayLength() - .05f)) / Rate;
-    if (IsActive()) GetWorld()->GetTimerManager().SetTimer(ScreamTimer, this, &ThisClass::ReleaseScream, At, false);
+    if (IsActive())
+    {
+        UWHMonsterAudioComponent::Emit(M, TEXT("ScreamCast"), M->GetActorLocation());
+        GetWorld()->GetTimerManager().SetTimer(ScreamTimer, this, &ThisClass::ReleaseScream, At, false);
+    }
     // 밀기 판정이 끝난 뒤 남은 복귀 모션만 압축한다. 비명 준비·발동 시점은 그대로다.
     const float RecoveryAt = FMath::Max(At + 1.9f, (S->Montage->GetPlayLength() - FMath::Max(0.f, S->RecoveryTailDuration)) / Rate);
     if (IsActive() && RecoveryAt < S->Montage->GetPlayLength() / Rate)
@@ -199,6 +204,7 @@ void UWHBansheeCombatAbility::ReleaseScream()
     if (!Pulse) return;
     Pulse->Initialize(S);
     UGameplayStatics::FinishSpawningActor(Pulse, X); ActivePulse = Pulse;
+    UWHMonsterAudioComponent::Emit(M, TEXT("ScreamRelease"), M->GetActorLocation());
 }
 void UWHBansheeCombatAbility::ScreamFinished() { EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false); }
 void UWHBansheeCombatAbility::ReleaseRain()
