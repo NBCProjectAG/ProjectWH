@@ -9,8 +9,7 @@
 #include "WH/Monster/Boss/Champion/WHChampionCarryComponent.h"
 #include "WH/Combat/WHDamageTypes.h"
 #include "WH/Combat/WHCombatSettings.h"
-#include "WH/Combat/WHProjectile.h"
-#include "GameFramework/ProjectileMovementComponent.h"
+#include "WHChampionObstacle.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
@@ -389,9 +388,7 @@ bool UWHChampionChargeAbility::IsChargeWall(const FHitResult& Hit) const
     const UPrimitiveComponent* Component = Hit.GetComponent();
     const AActor* Actor = Hit.GetActor();
     return M && Hit.bBlockingHit && Component && !Cast<APawn>(Actor)
-        && Component->GetCollisionObjectType() != ECC_GameTraceChannel1 // Projectile
-        && !Cast<AWHProjectile>(Actor)
-        && !(Actor && Actor->FindComponentByClass<UProjectileMovementComponent>())
+        && !WHChampionObstacle::IsProjectile(Hit)
         && (Hit.bStartPenetrating ? Hit.Normal.Z < .5f : !M->GetCharacterMovement()->IsWalkable(Hit));
 }
 
