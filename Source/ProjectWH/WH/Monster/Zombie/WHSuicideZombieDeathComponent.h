@@ -14,6 +14,7 @@ struct FWHZombieExplosionWarning
     UPROPERTY() double ImpactTime = -1.;
     UPROPERTY() FVector Center = FVector::ZeroVector;
     UPROPERTY() float Radius = 0.f;
+    UPROPERTY() bool bDeathWarning = false;
 };
 class UNiagaraSystem;
 class UNiagaraComponent;
