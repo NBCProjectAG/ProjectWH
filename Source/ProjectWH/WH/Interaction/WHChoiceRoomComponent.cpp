@@ -340,6 +340,16 @@ bool UWHChoiceRoomComponent::PlaceExistingPortals(const FTransform& PortalTransf
 	return false;
 }
 
+int32 UWHChoiceRoomComponent::GetOpenedRoomCount() const
+{
+	int32 Count = 0;
+	for (const bool bOpened : OpenedRooms)
+	{
+		Count += bOpened ? 1 : 0;
+	}
+	return Count;
+}
+
 bool UWHChoiceRoomComponent::CanCompleteRoom(int32 SlotIndex) const
 {
 	return GetOwner() && GetOwner()->HasAuthority() && !bExitPortalsPlaced

@@ -63,6 +63,8 @@ private:
 
 	/** 1층 + 처음 시작한 런: 시작 방에 보급 시체 (시체 상태로 스폰한 몬스터) */
 	void SpawnStarterCorpse(ADungeonRoomBase* StartRoom) const;
+	/** 매 층: 시작 방 StartFeature 자리에 증강 화톳불 (Config->StartRoomBonfireClass) */
+	void SpawnStartBonfire(ADungeonRoomBase* StartRoom) const;
 	void MovePlayersToStartRoom(const ADungeonRoomBase* StartRoom);
 	bool PlacePlayerAtSpot(ACharacter* Character, const ADungeonRoomBase* StartRoom, int32 Index) const;
 	void RefreshPayload();

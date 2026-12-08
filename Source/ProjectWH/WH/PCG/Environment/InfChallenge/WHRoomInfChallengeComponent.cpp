@@ -277,9 +277,20 @@ void UWHRoomInfChallengeComponent::BeginWave()
 	if (bSpawnFromVillages)
 	{
 		// MaxLivingMonsters로 대기 중인 이전 웨이브 요청은 지우지 않고 뒤에 이어 붙인다.
-		for (auto* Exit:GetVillageExits()) for (FName Name:PendingSpawners)
+		// MinSpawnCount는 웨이브 총 소환 수. 움막마다 균등 분배하고 나머지는 무작위 움막에 1마리씩 더한다.
+		const auto Exits=GetVillageExits();
+		for (FName Name:PendingSpawners)
 		{
-			if (auto* S=FindInfSpawner(GetOwner(),Name)) PendingVillageSpawns.Add({Name,Exit,S->MinSpawnCount,0,CurrentWave-1});
+			auto* S=FindInfSpawner(GetOwner(),Name);
+			if (!S || Exits.IsEmpty()) continue;
+			TArray<UWHMonsterSpawnExitComponent*> Shuffled=Exits;
+			for (int32 I=Shuffled.Num()-1;I>0;--I) Shuffled.Swap(I,FMath::RandRange(0,I));
+			const int32 Base=S->MinSpawnCount/Shuffled.Num(), Extra=S->MinSpawnCount%Shuffled.Num();
+			for (int32 I=0;I<Shuffled.Num();++I)
+			{
+				const int32 Count=Base+(I<Extra?1:0);
+				if (Count>0) PendingVillageSpawns.Add({Name,Shuffled[I],Count,0,CurrentWave-1});
+			}
 		}
 		PendingSpawners.Reset();
 		UE_LOG(LogTemp,Log,TEXT("[InfChallenge] Wave %d: %d villages, %d monsters total"),CurrentWave,GetVillageExits().Num(),ExpectedCounts[CurrentWave-1]);
@@ -296,9 +307,9 @@ TArray<UWHMonsterSpawnExitComponent*> UWHRoomInfChallengeComponent::GetVillageEx
 int32 UWHRoomInfChallengeComponent::GetWaveTargetCount(int32 WaveIndex) const
 {
 	if (!Waves.IsValidIndex(WaveIndex)) return 0;
-	int32 PerVillage=0;
-	for (FName Name:Waves[WaveIndex].SpawnerComponentNames) if (auto* S=FindInfSpawner(GetOwner(),Name)) PerVillage+=S->MinSpawnCount;
-	return PerVillage*(bSpawnFromVillages?GetVillageExits().Num():1);
+	int32 Total=0;
+	for (FName Name:Waves[WaveIndex].SpawnerComponentNames) if (auto* S=FindInfSpawner(GetOwner(),Name)) Total+=S->MinSpawnCount;
+	return Total;
 }
 bool UWHRoomInfChallengeComponent::ShouldAdvanceWave(EWHInfWaveAdvanceType Mode,bool bClear,bool bTimer)
 {
