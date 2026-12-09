@@ -128,6 +128,9 @@ void AWHLichBeamDuel::LockParticipant(ACharacter& Player, APlayerController& Con
     auto* Movement = Player.GetCharacterMovement();
     Movement->StopMovementImmediately();
     Movement->ClearAccumulatedForces();
+    // Tick after the player so its own facing (e.g. a running attack's turn) cannot override ours.
+    AddTickPrerequisiteActor(&Player);
+    FaceLich(Player);
     if (HasAuthority())
     {
         LockedMovement = Movement;
@@ -136,6 +139,15 @@ void AWHLichBeamDuel::LockParticipant(ACharacter& Player, APlayerController& Con
         Movement->DisableMovement();
         Player.ForceNetUpdate();
     }
+}
+
+void AWHLichBeamDuel::FaceLich(ACharacter& Player) const
+{
+    // The owning client keeps its own rotation, so both the server and that client turn here;
+    // other clients receive the replicated result.
+    if (!Finale || !Finale->GetOwner()) return;
+    const FVector ToLich = (Finale->GetOwner()->GetActorLocation() - Player.GetActorLocation()).GetSafeNormal2D();
+    if (!ToLich.IsNearlyZero()) Player.SetActorRotation(FRotator(0.f, ToLich.Rotation().Yaw, 0.f));
 }
 
 void AWHLichBeamDuel::ServerTap_Implementation()
@@ -150,14 +162,38 @@ void AWHLichBeamDuel::ServerTap_Implementation()
     ForceNetUpdate();
 }
 
+void AWHLichBeamDuel::DecayTaps(float Dt)
+{
+    // A completed duel is already committed and must not slip back.
+    if (!HasAuthority() || Taps == 0 || Taps >= Required || GetWorld()->GetTimeSeconds() - LastTap < DecayDelay)
+    {
+        DecayCarry = 0.f;
+        return;
+    }
+    DecayCarry += DecayTapsPerSecond * Dt;
+    const int32 Lost = FMath::Min<int32>(Taps, FMath::FloorToInt32(DecayCarry));
+    if (Lost <= 0) return;
+    DecayCarry -= Lost;
+    Taps -= Lost;
+    ForceNetUpdate();
+}
+
 void AWHLichBeamDuel::Tick(float Dt)
 {
     Super::Tick(Dt);
     auto* PC = Cast<APlayerController>(GetOwner());
+    // Hold the clash facing for the whole duel on the server and the owning client.
+    if (PC && LockedController.IsValid() && !bDefeated && !bReturnedFromWall && PC->GetCharacter())
+        FaceLich(*PC->GetCharacter());
     if (!PC || !PC->IsLocalController() || !PC->GetPawn() || !Finale || !Finale->GetOwner()) return;
     if (!HasAuthority() && PC->GetCharacter() && Finale->CounterCaster == PC->GetCharacter())
         LockParticipant(*PC->GetCharacter(), *PC);
     if (bReturnedFromWall) return;
+    if (bDefeated)
+    {
+        UpdateDefeatView(*PC);
+        return;
+    }
     if (Finale->HasCounterWallImpact() && PC->PlayerCameraManager)
     {
         constexpr float FlashIn=.46f;
@@ -329,6 +365,51 @@ void AWHLichBeamDuel::Tick(float Dt)
     bMouseDown = bDown;
 }
 
+void AWHLichBeamDuel::BeginDefeatView(const FVector& Origin, const FVector& Hit, float Seconds)
+{
+    if (!HasAuthority() || bDefeated) return;
+    bDefeated = true;
+    DefeatOrigin = Origin;
+    DefeatHit = Hit;
+    SetLifeSpan(FMath::Max(.5f, Seconds));
+    ForceNetUpdate();
+}
+
+void AWHLichBeamDuel::UpdateDefeatView(APlayerController& Controller)
+{
+    // The duel camera was never taken; the normal view already shows the player.
+    if (!PreviousView.IsValid() || !Controller.GetPawn()) return;
+    if (Overlay && Overlay->GetVisibility() != EVisibility::Collapsed) Overlay->SetVisibility(EVisibility::Collapsed);
+    const double Now = GetWorld()->GetTimeSeconds();
+    const FVector Player = Controller.GetPawn()->GetActorLocation();
+    FVector Axis = (FVector(DefeatHit) - FVector(DefeatOrigin)).GetSafeNormal2D();
+    if (Axis.IsNearlyZero()) Axis = Controller.GetPawn()->GetActorForwardVector().GetSafeNormal2D();
+    const FVector Side(-Axis.Y, Axis.X, 0.f);
+    if (DefeatSeenAt < 0.)
+    {
+        DefeatSeenAt = Now;
+        DefeatFrom = GetActorTransform();
+        DefeatFromLens = GetCameraComponent()->FieldOfView;
+        // Swing out on the side the shoulder camera already favours.
+        DefeatSide = FVector::DotProduct(GetActorLocation() - Player, Side) >= 0.f ? 1.f : -1.f;
+    }
+    // Frame the player and the struck surface behind them from beside the beam line.
+    constexpr float Lens = 70.f;
+    const float Span = FMath::Min(float(FVector::Dist2D(Player, FVector(DefeatHit))), 1400.f);
+    const FVector Focus = Player + Axis * (Span * .5f) + FVector::UpVector * 40.f;
+    const float TanHalf = FMath::Tan(FMath::DegreesToRadians(Lens * .5f));
+    const float Distance = FMath::Clamp(Span * .5f / TanHalf * 1.25f + 250.f, 420.f, 1300.f);
+    const FVector Eye = Focus + Side * (DefeatSide * Distance) - Axis * (Distance * .15f) + FVector::UpVector * 110.f;
+    const float Swing = FMath::SmoothStep(0.f, .45f, float(Now - DefeatSeenAt));
+    SetActorLocationAndRotation(FMath::Lerp(DefeatFrom.GetLocation(), Eye, Swing),
+        FQuat::Slerp(DefeatFrom.GetRotation(), (Focus - Eye).Rotation().Quaternion(), Swing));
+    GetCameraComponent()->SetFieldOfView(FMath::Lerp(DefeatFromLens, Lens, Swing));
+    // Same rule as the victory shot: clear foreground walls but keep the struck one.
+    const FVector Sightline = Focus - GetActorLocation();
+    const float StopShort = FMath::Min(350.f, float(Sightline.Size() * .35));
+    UpdateWallVisibility(Controller, Focus - Sightline.GetSafeNormal() * StopShort, GetActorLocation());
+}
+
 void AWHLichBeamDuel::UpdateWallVisibility(APlayerController& Controller, const FVector& Subject, const FVector& Eye)
 {
     WallViewOwner=&Controller;
@@ -453,4 +534,7 @@ void AWHLichBeamDuel::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AWHLichBeamDuel,Finale);
     DOREPLIFETIME(AWHLichBeamDuel,Taps);
+    DOREPLIFETIME(AWHLichBeamDuel,bDefeated);
+    DOREPLIFETIME(AWHLichBeamDuel,DefeatOrigin);
+    DOREPLIFETIME(AWHLichBeamDuel,DefeatHit);
 }

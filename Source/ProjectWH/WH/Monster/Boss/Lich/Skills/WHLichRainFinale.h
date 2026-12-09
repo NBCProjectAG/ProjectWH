@@ -66,9 +66,7 @@ private:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> PalmPulse;
     UPROPERTY(Replicated) uint8 ClashTaps=0;
     uint8 ShownClashTaps=0;
-    float TapPressureStart=-1.f;
-    float TapPressureFrom=0.f;
-    float TapPressurePeak=0.f;
+    float LastPressureAge=-1.f;
     float TapPressureOffset=0.f;
     TArray<FVector> StreamVertices;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> ClashWind;
@@ -96,6 +94,8 @@ private:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ClashRings;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ClashSparks;
     UPROPERTY() TObjectPtr<class AWHLichBeamDuel> Duel;
+    // A lost duel kept alive for its defeat camera; released from the finale.
+    TWeakObjectPtr<class AWHLichBeamDuel> DefeatedDuel;
     TWeakObjectPtr<class UAbilitySystemComponent> ProtectedASC;
     static constexpr float DuelWindow = BraceEnd + 12.f;
     float StormEndTime() const { return RainSeconds + (bLastStand ? DuelWindow+CounterEnd+.1f : 0.f); }
@@ -135,6 +135,25 @@ private:
     TWeakObjectPtr<class UAnimInstance> DuelAnimator;
     void UpdateDuelPose();
     void StopDuelPose();
+    // Lost duel: the loser is thrown to the burst point, stays down, then gets up.
+    // Every machine drives the same frames from the replicated FailedShotAge.
+    static constexpr float DefeatHoldSeconds = 1.f;
+    UPROPERTY(Replicated) TObjectPtr<ACharacter> DefeatVictim;
+    UPROPERTY(Replicated) FVector_NetQuantize DefeatStart;
+    UPROPERTY(Replicated) FVector_NetQuantize DefeatLanding;
+    UPROPERTY() TObjectPtr<UAnimSequence> DefeatFall;
+    UPROPERTY() TObjectPtr<class UAnimMontage> ActiveFallMontage;
+    TWeakObjectPtr<class UAnimInstance> FallAnimator;
+    float CachedDownTime = -1.f;
+    float KnockdownShotAge = -100.f;
+    bool bKnockdownLanded = false;
+    float DefeatDownTime();
+    float DefeatTotalSeconds() const;
+    float DefeatFlightSeconds() const;
+    bool IsDefeatKnockdown(float Age) const;
+    FVector FindDefeatLanding(const ACharacter& Victim, const FVector& Axis) const;
+    void UpdateDefeatKnockdown(float Age);
+    void StopDefeatKnockdown();
     bool bVictoryCommitted=false;
     void ResolveCounterVictory();
     void UpdateCounterBeam(const TArray<ACharacter*>& Players);
