@@ -1335,10 +1335,15 @@ void AWHLichRainFinale::UpdateAuthority(float Age)
             // It also keeps the loser locked until they are back on their feet.
             if (IsValid(Duel))
             {
-                Duel->BeginDefeatView(FVector(FireOrigin), FVector(FailedShotHit), DefeatTotalSeconds() + .2f);
+                Duel->BeginDefeatView(FVector(FireOrigin), FVector(FailedShotHit), DefeatTotalSeconds() + DefeatViewTail);
                 DefeatedDuel = Duel;
                 Duel = nullptr;
             }
+            // Keep the duel's invulnerability through the fall; EndDuel would drop it here.
+            // The defeat cost above is applied directly and is not blocked by it.
+            ReleaseDefeatProtection();
+            DefeatProtectedASC = ProtectedASC;
+            ProtectedASC.Reset();
             WaitForDuelTarget(Age);
             // Do not aim the next duel while the loser is still down.
             NextSightCheck = FMath::Max(NextSightCheck, Age + DefeatTotalSeconds() + .3f);
@@ -2071,12 +2076,22 @@ FVector AWHLichRainFinale::FindDefeatLanding(const ACharacter& Victim, const FVe
     return Goal;
 }
 
+void AWHLichRainFinale::ReleaseDefeatProtection()
+{
+    if (DefeatProtectedASC.IsValid())
+        DefeatProtectedASC->RemoveLooseGameplayTag(FGameplayTag::RequestGameplayTag(TEXT("State.Buff.Invulnerable")),1,EGameplayTagReplicationState::TagAndCountToAll);
+    DefeatProtectedASC.Reset();
+}
+
 void AWHLichRainFinale::UpdateDefeatKnockdown(float Age)
 {
     ACharacter* Victim = DefeatVictim;
     if (!IsDefeatKnockdown(Age) || !IsValid(Victim) || !DefeatFall)
     {
         StopDefeatKnockdown();
+        // Release together with the defeat camera, when the loser can move again.
+        const bool bStillLocked = IsValid(Victim) && FailedShotAge > -50.f && Age - FailedShotAge < DefeatTotalSeconds() + DefeatViewTail;
+        if (HasAuthority() && !bStillLocked) ReleaseDefeatProtection();
         return;
     }
     if (KnockdownShotAge != FailedShotAge)
@@ -2387,6 +2402,7 @@ void AWHLichRainFinale::EndPlay(const EEndPlayReason::Type Reason)
     if (HasAuthority() && Reason == EEndPlayReason::Destroyed) ResolveCounterVictory();
     StopDuelPose();
     StopDefeatKnockdown();
+    if (HasAuthority()) ReleaseDefeatProtection();
     if (bLastStand && DistantRumble.IsValid()) DistantRumble->FadeOut(.2f, 0.f);
     if (Reason == EEndPlayReason::Destroyed && (VictoryDissolveStart < 0.f || !HasAuthority())) ReturnFromPalmPose();
     BeamFlowAudio->Stop();

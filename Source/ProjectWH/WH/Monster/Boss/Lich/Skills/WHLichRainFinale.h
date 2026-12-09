@@ -97,6 +97,9 @@ private:
     // A lost duel kept alive for its defeat camera; released from the finale.
     TWeakObjectPtr<class AWHLichBeamDuel> DefeatedDuel;
     TWeakObjectPtr<class UAbilitySystemComponent> ProtectedASC;
+    // The duel's invulnerability, handed over at defeat and held until the loser is back up.
+    TWeakObjectPtr<class UAbilitySystemComponent> DefeatProtectedASC;
+    void ReleaseDefeatProtection();
     static constexpr float DuelWindow = BraceEnd + 12.f;
     float StormEndTime() const { return RainSeconds + (bLastStand ? DuelWindow+CounterEnd+.1f : 0.f); }
     bool StormActive(float Age) const;
@@ -138,6 +141,9 @@ private:
     // Lost duel: the loser is thrown to the burst point, stays down, then gets up.
     // Every machine drives the same frames from the replicated FailedShotAge.
     static constexpr float DefeatHoldSeconds = 1.f;
+    // The defeat camera (and the loser's lock) outlives the get-up by this much;
+    // invulnerability is released at the same moment.
+    static constexpr float DefeatViewTail = .2f;
     UPROPERTY(Replicated) TObjectPtr<ACharacter> DefeatVictim;
     UPROPERTY(Replicated) FVector_NetQuantize DefeatStart;
     UPROPERTY(Replicated) FVector_NetQuantize DefeatLanding;
