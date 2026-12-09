@@ -1,4 +1,9 @@
 #include "WHLichCombatAI.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
+#include "WH/Monster/Boss/Lich/Skills/WHLichFingerFlick.h"
+#include "WH/Monster/Boss/Lich/Skills/WHLichHoverRetreat.h"
+#include "WH/Monster/Boss/Lich/Skills/WHLichRoyalSeal.h"
+#include "WH/Monster/Boss/Lich/Skills/WHLichScythe.h"
 #include "WH/Core/WHGameState.h"
 #include "WH/Monster/Boss/Lich/PhaseTwo/WHLichCocoon.h"
 #include "WH/Monster/Boss/Lich/Skills/WHLichSpear.h"
@@ -351,6 +356,7 @@ bool UWHLichCombatAI::Plan()
                 if (!CombatArena->ContainsLocation(Player->GetActorLocation())) continue;
                 if (!Spells->StartLastStand(Player, Floor)) break;
                 bSpentLastStand = true;
+                UWHMonsterAudioComponent::Emit(GetOwner(), TEXT("LastStandStart"), GetOwner()->GetActorLocation());
                 // StartLastStand already committed this decision. The BT execute task must not replay the previous attack.
                 Target.Reset();
                 if (Walk) Walk->RequestWalkVelocity(FVector::ZeroVector);
@@ -460,11 +466,41 @@ void UWHLichCombatAI::Execute()
     if (Walk) Walk->RequestWalkVelocity(FVector::ZeroVector);
     if (NextStep.Action==EAction::RearBlinkSlash) { BeginRearSlash(*Pawn); return; }
     if (NextStep.Action==EAction::ChargedSlash) { BeginChargedSlash(*Pawn); return; }
-    if (NextStep.Action==EAction::ReaperSweep) { BeginSweep(*Pawn); return; }
+    if (NextStep.Action == EAction::ReaperSweep)
+    {
+        if (BeginSweep(*Pawn))
+            UWHMonsterAudioComponent::Emit(GetOwner(), TEXT("ReaperSweep"), GetOwner()->GetActorLocation());
+        return;
+    }
     if (FMath::Abs(FMath::FindDeltaAngleDegrees(WHLichFacing::Forward(*GetOwner()).Rotation().Yaw,Direction.Rotation().Yaw))>12.f) return;
-    if (NextStep.Action==EAction::Rain) {if (Spells->TryCastRain(Pawn,Now)) bLastWasOrb=false;}
-    else if (NextStep.Action==EAction::Orb) {if (Spells->CastAt(Pawn)) bLastWasOrb=true;}
-    else if (NextStep.Skill && NextStep.Skill->StartSkill(Pawn)) ActiveSkill=NextStep.Skill;
+    FName Voice;
+    const bool bEmpowered = UsesEmpoweredOrb();
+    if (NextStep.Action == EAction::Rain && Spells->TryCastRain(Pawn, Now))
+    {
+        bLastWasOrb = false;
+        Voice = bReaperForm ? TEXT("ReaperRain") : bEmpowered ? TEXT("EmpoweredRain") : TEXT("RainCast");
+    }
+    else if (NextStep.Action == EAction::Orb && Spells->CastAt(Pawn))
+    {
+        bLastWasOrb = true;
+        Voice = bEmpowered ? TEXT("EmpoweredOrb") : TEXT("OrbCast");
+    }
+    else if (NextStep.Action == EAction::Extra && NextStep.Skill && NextStep.Skill->StartSkill(Pawn))
+    {
+        ActiveSkill = NextStep.Skill;
+        if (ActiveSkill->IsA<UWHLichSpearRack>())
+            Voice = bReaperForm ? TEXT("WingBarrage") : bEmpowered ? TEXT("SpearRain") : TEXT("SpearSummon");
+        else if (ActiveSkill->IsA<UWHLichDeadWave>())
+            Voice = bReaperForm ? TEXT("ReaperWave") : TEXT("WaveCast");
+        else if (ActiveSkill->IsA<UWHLichRoyalSeal>())
+            Voice = bEmpowered ? TEXT("EmpoweredSeal") : TEXT("SealCast");
+        else if (ActiveSkill->IsA<UWHLichScythe>() && !bReaperForm)
+            Voice = bEmpowered ? TEXT("EmpoweredScythe") : TEXT("ScytheCast");
+        else if (ActiveSkill->IsA<UWHLichFingerFlick>() || ActiveSkill->IsA<UWHLichHoverRetreat>())
+            Voice = bEmpowered ? TEXT("EscapeBlink") : TEXT("CloseRange");
+    }
+    if (!Voice.IsNone())
+        UWHMonsterAudioComponent::Emit(GetOwner(), Voice, GetOwner()->GetActorLocation());
 }
 
 bool UWHLichCombatAI::HasStepSpace(const FVector& Direction) const

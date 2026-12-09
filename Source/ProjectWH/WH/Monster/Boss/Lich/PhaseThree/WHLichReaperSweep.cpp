@@ -1,4 +1,5 @@
 #include "WHReaperCrescentFan.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WH/Monster/Boss/Lich/Skills/WHLichFingerFlick.h"
 #include "WHReaperGreatCrescent.h"
 #include "Components/BoxComponent.h"
@@ -578,6 +579,7 @@ void UWHLichCombatAI::BeginChargedSlash(APawn& Victim)
     SweepHits.Reset();
     LastSweepFrame=ChargeFirst-1;
     SweepStart=ChargeCue=GetWorld()->GetTimeSeconds();
+    UWHMonsterAudioComponent::Emit(GetOwner(), TEXT("ChargedCrescent"), GetOwner()->GetActorLocation());
     OnRep_SweepStart();
     Boss->ForceNetUpdate();
 }
@@ -720,6 +722,7 @@ void UWHLichCombatAI::BeginRearSlash(APawn& Victim)
     ShowBlinkVeil(Departure,false);
     ShowBlinkVeil(Spot,true);
     bRearSlash=true;
+    UWHMonsterAudioComponent::Emit(GetOwner(), TEXT("RearBlinkSlash"), GetOwner()->GetActorLocation());
     bRearSnapReleased=false;
     PlanCloseSlash(Victim);
     LastSweepFrame=CloseFirst-1;
