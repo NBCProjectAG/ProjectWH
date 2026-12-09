@@ -470,7 +470,13 @@ bool UWHLichCombatAI::BeginFalling(APawn& Victim)
     FCollisionQueryParams Query(SCENE_QUERY_STAT(ReaperBlinkCut), false, Boss);
     FCollisionQueryParams Sight = Query;
     Sight.AddIgnoredActor(&Victim);
-    const FVector Head = Victim.GetActorLocation() + FVector::UpVector * (Victim.GetSimpleCollisionHalfHeight() * .85f);
+    FVector Head = Victim.GetActorLocation() + FVector::UpVector * (Victim.GetSimpleCollisionHalfHeight() * .85f);
+    FVector Velocity = Victim.GetVelocity();
+    Velocity.Z = 0.f;
+    const FVector Lead = (Velocity * FMath::Clamp(FallingLeadSeconds, 0.f, FallContact / 60.f)).GetClampedToMaxSize(240.f);
+    if ((!CombatArena || CombatArena->ContainsLocation(Victim.GetActorLocation() + Lead))
+        && !GetWorld()->LineTraceTestByChannel(Head, Head + Lead, ECC_Visibility, Sight))
+        Head += Lead;
     const FVector Edge = SweepMeshLocal.TransformPosition(FallEdge[FallContact-FallFirst][2]);
     const float FirstYaw = FMath::FRandRange(-180.f,180.f);
     for (int32 I=0; I<12; ++I)

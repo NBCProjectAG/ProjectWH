@@ -587,14 +587,22 @@ bool UWHLichOrbCast::CanUsePreTransformMagic() const
     return !AI || !AI->IsTransformedReaper();
 }
 
-bool UWHLichOrbCast::StartLastStand(APawn* Target, const FVector& Floor)
+bool UWHLichOrbCast::StartLastStand(APawn* Target, const FVector& Floor, bool bEmergency)
 {
+    auto* AI = GetOwner()->FindComponentByClass<UWHLichCombatAI>();
+    if (!AI || AI->bSpentLastStand || AI->bFinalDefeat) return false;
+    if (bEmergency) NextSearch = GetWorld()->GetTimeSeconds();
     if (!CanChooseSpell() || IsValid(Finale) || !Rain || !IsValid(Target)) return false;
     FActorSpawnParameters Params;
     Params.Owner = GetOwner();
+    AI->bSpentLastStand = true;
     auto* Field = GetWorld()->SpawnActor<AWHLichRainFinale>(Floor, FRotator::ZeroRotator, Params);
-    if (!Field) return false;
-    if (!Field->Start(this, Target, true)) { Field->Destroy(); return false; }
+    if (!Field || !Field->Start(this, Target, true))
+    {
+        if (Field) Field->Destroy();
+        AI->bSpentLastStand = false;
+        return false;
+    }
     Finale = Field;
     Casting = true;
     Aim = Target;

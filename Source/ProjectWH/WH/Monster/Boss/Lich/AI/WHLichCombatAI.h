@@ -88,6 +88,10 @@ public:
     float GetReaperHeight() const { return ReaperHeight; }
     UPROPERTY(EditDefaultsOnly, Category="리치|최후의 발악", meta=(DisplayName="발동 체력 비율", ClampMin="0", ClampMax="1"))
     float LastStandHealthRatio = .1f;
+    float LastStandFloor(float MaxHealth) const;
+    friend class UWHLichOrbCast;
+    void OnDamagedByField();
+    void AllowFinalDefeat() { bFinalDefeat = true; }
     bool IsTransformedReaper() const { return bReaperForm; }
     bool TryBeginMarshWave(class UWHLichDeadWave& Wave);
     bool Plan();
@@ -143,6 +147,8 @@ private:
     bool bPhaseChangePending = false;
     TArray<TWeakObjectPtr<class AWHLichLifeVessel>> LifeVessels;
     bool bSpentLastStand = false;
+    bool bFinalDefeat = false;
+    bool TryEmergencyLastStand();
     enum class EAction : uint8 { Approach, Rain, Orb, Extra, RearBlinkSlash, ChargedSlash, ReaperSweep };
     struct FStep { EAction Action; UWHLichPlannedSkill* Skill=nullptr; };
     UPROPERTY(Transient) TObjectPtr<UWHLichOrbCast> Spells;
@@ -193,6 +199,9 @@ private:
     float RearBlinkRange = 1400.f;
     UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 후방 기습", meta=(DisplayName="재사용 대기시간", Units="s", ClampMin="0"))
     float RearBlinkCooldown = 14.f;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 후방 기습", meta=(DisplayName="장판 피격 시 추가 쿨타임 감소", Units="s", ClampMin="0"))
+    float FieldBlinkReduction = 2.f;
+    double LastFieldHit = -1000.;
     double NextRearBlink = 0.;
     bool bRearSlash = false;
     bool bRearSnapReleased = false;
@@ -206,6 +215,8 @@ private:
     UPROPERTY() TObjectPtr<UAnimSequence> FallingRecovery;
     UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 낫 연계", meta=(DisplayName="블링크 종베기 피해",ClampMin="0"))
     float FallingDamage = 55.f;
+    UPROPERTY(EditDefaultsOnly, Category="리치|3페이즈 공중 내려찍기", meta=(DisplayName="블링크 내려찍기 예측 시간", Units="s", ClampMin="0"))
+    float FallingLeadSeconds = .4f;
     UPROPERTY(ReplicatedUsing=OnRep_FallingCue) double FallingCue = 0.;
     UFUNCTION() void OnRep_FallingCue();
     bool BeginFalling(APawn& Victim);

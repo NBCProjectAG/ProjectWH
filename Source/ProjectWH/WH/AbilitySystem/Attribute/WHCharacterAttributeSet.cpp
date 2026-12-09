@@ -8,6 +8,7 @@
 #include "WH/Core/WHPlayerController.h"
 #include "WH/Core/WHPlayerState.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
+#include "WH/Monster/Boss/Lich/AI/WHLichCombatAI.h"
 #include "WH/PCG/Environment/Breakables/WHBreakableProp.h"
 #include "WH/PCG/RoomTraps/WHRoomTrapBase.h"
 
@@ -63,13 +64,34 @@ void UWHCharacterAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProper
 	DOREPLIFETIME_CONDITION_NOTIFY(UWHCharacterAttributeSet, DamageTakenMultiplier, COND_OwnerOnly, REPNOTIFY_Always);
 }
 
+namespace
+{
+float ProtectLastStandHealth(const UWHCharacterAttributeSet& Stats, float Value)
+{
+    if (Value > Stats.GetMaxHealth() * .01f) return Value;
+    const auto* ASC = Stats.GetOwningAbilitySystemComponent();
+    const auto* Actor = ASC ? ASC->GetAvatarActor() : nullptr;
+    if (Actor && Actor->HasAuthority())
+        if (const auto* Lich = Actor->FindComponentByClass<UWHLichCombatAI>())
+            return FMath::Max(Value, Lich->LastStandFloor(Stats.GetMaxHealth()));
+    return Value;
+}
+}
+
+void UWHCharacterAttributeSet::PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const
+{
+    Super::PreAttributeBaseChange(Attribute, NewValue);
+    if (Attribute == GetHealthAttribute())
+        NewValue = ProtectLastStandHealth(*this, NewValue);
+}
+
 void UWHCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
 {
 	Super::PreAttributeChange(Attribute, NewValue);
 
 	if (Attribute == GetHealthAttribute())
 	{
-		NewValue = FMath::Clamp(NewValue, 0.f, GetMaxHealth());
+		NewValue = FMath::Clamp(ProtectLastStandHealth(*this, NewValue), 0.f, GetMaxHealth());
 	}
 	else if (Attribute == GetManaAttribute())
 	{

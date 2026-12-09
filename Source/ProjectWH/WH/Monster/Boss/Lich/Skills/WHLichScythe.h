@@ -62,6 +62,8 @@ public:
     float FinalHold = .32f;
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="착지 피해 반경", ClampMin="1", Units="cm"))
     float SlamOuterRadius = 1000.f;
+    UPROPERTY(EditDefaultsOnly, Category="망령의 낫", meta=(DisplayName="내려찍기 이동 예측 시간", Units="s", ClampMin="0"))
+    float SlamLeadSeconds = .55f;
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="구역 폭발 간격",ClampMin=".15",Units="s"))
     float SlamBandInterval = .4f;
     UPROPERTY(EditDefaultsOnly, Category="망령의 낫|3페이즈 내려찍기", meta=(DisplayName="내려찍기 피해 배율", ClampMin="0"))

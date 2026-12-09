@@ -720,6 +720,7 @@ void AWHLichRainFinale::ResolveCounterVictory()
     if (IsValid(Boss) && !Boss->IsDead())
         if (auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Boss))
         {
+            if (auto* AI = Boss->FindComponentByClass<UWHLichCombatAI>()) AI->AllowFinalDefeat();
             ASC->SetNumericAttributeBase(UWHCharacterAttributeSet::GetHealthAttribute(), 0.f);
         }
 }
