@@ -282,6 +282,8 @@ AWHLichRainFinale::AWHLichRainFinale()
     DuelRaise=Raise.Object; DuelBrace=Brace.Object; DuelPush=Push.Object;
     static ConstructorHelpers::FObjectFinder<UAnimSequence> DefeatFallAnim(TEXT("/Game/WH/Characters/Heroes/BattleMage/VRM/Animations/Hurt/A_WHBattleMage_Hurt_Heavy_VRM"));
     DefeatFall=DefeatFallAnim.Object;
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> DefeatGetUpAnim(TEXT("/Game/WH/Characters/Heroes/BattleMage/VRM/Animations/Hurt/A_WHBattleMage_Hurt_GetUp_VRM"));
+    DefeatGetUp=DefeatGetUpAnim.Object;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
     static ConstructorHelpers::FObjectFinder<USoundWave> Choir(TEXT("/Game/WH/Monster/Audio/Lich/Music/SW_Lich_EpicDuelChoir"));
     MusicChoir = Choir.Object;
@@ -2022,7 +2024,7 @@ float AWHLichRainFinale::DefeatDownTime()
 
 float AWHLichRainFinale::DefeatTotalSeconds() const
 {
-    return (DefeatFall ? DefeatFall->GetPlayLength() : 1.f) + DefeatHoldSeconds;
+    return (DefeatFall ? DefeatFall->GetPlayLength() : 1.f) + DefeatHoldSeconds + (DefeatGetUp ? DefeatGetUp->GetPlayLength() : 0.f);
 }
 
 float AWHLichRainFinale::DefeatFlightSeconds() const
@@ -2092,11 +2094,16 @@ void AWHLichRainFinale::UpdateDefeatKnockdown(float Age)
     }
     auto* Mesh = Victim->GetMesh();
     auto* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
-    if (!Anim || !Mesh->GetSkeletalMeshAsset() || DefeatFall->GetSkeleton() != Mesh->GetSkeletalMeshAsset()->GetSkeleton()) return;
-    if (Anim != FallAnimator || !ActiveFallMontage || !Anim->Montage_IsActive(ActiveFallMontage))
+    // Fall (with the hold on the lying pose), then the get-up, which starts on the fall's last frame.
+    const float GetUpAt = DefeatFall->GetPlayLength() + DefeatHoldSeconds;
+    const bool bGettingUp = DefeatGetUp && Since >= GetUpAt;
+    UAnimSequence* Clip = bGettingUp ? DefeatGetUp.Get() : DefeatFall.Get();
+    if (!Anim || !Mesh->GetSkeletalMeshAsset() || Clip->GetSkeleton() != Mesh->GetSkeletalMeshAsset()->GetSkeleton()) return;
+    if (Anim != FallAnimator || !ActiveFallMontage || !Anim->Montage_IsActive(ActiveFallMontage) || ActiveFallMontage->GetFirstAnimReference() != Clip)
     {
-        StopDefeatKnockdown();
-        auto* Montage = UAnimMontage::CreateSlotAnimationAsDynamicMontage(DefeatFall, TEXT("DefaultSlot"), .08f, .30f, 1.f, 1);
+        // Switching fall -> get-up on the same animator: Montage_Play cross-fades the two identical poses.
+        if (Anim != FallAnimator) StopDefeatKnockdown();
+        auto* Montage = UAnimMontage::CreateSlotAnimationAsDynamicMontage(Clip, TEXT("DefaultSlot"), .08f, .30f, 1.f, 1);
         if (!Montage) return;
         Montage->bEnableAutoBlendOut = false;
         if (Anim->Montage_Play(Montage, 1.f) <= 0.f) return;
@@ -2105,7 +2112,12 @@ void AWHLichRainFinale::UpdateDefeatKnockdown(float Age)
         ActiveFallMontage = Montage;
         FallAnimator = Anim;
     }
-    // Play to the lying pose, hold it, then finish the get-up.
+    if (bGettingUp)
+    {
+        Anim->Montage_SetPosition(ActiveFallMontage, FMath::Min(Since - GetUpAt, DefeatGetUp->GetPlayLength() - .001f));
+        return;
+    }
+    // Play to the lying pose, hold it, then finish the fall.
     const float Down = DefeatDownTime();
     const float AnimTime = Since < Down ? Since : (Since < Down + DefeatHoldSeconds ? Down : Since - DefeatHoldSeconds);
     Anim->Montage_SetPosition(ActiveFallMontage, FMath::Min(AnimTime, DefeatFall->GetPlayLength() - .001f));

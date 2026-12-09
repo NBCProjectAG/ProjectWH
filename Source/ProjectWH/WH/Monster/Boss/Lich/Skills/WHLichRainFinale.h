@@ -142,6 +142,8 @@ private:
     UPROPERTY(Replicated) FVector_NetQuantize DefeatStart;
     UPROPERTY(Replicated) FVector_NetQuantize DefeatLanding;
     UPROPERTY() TObjectPtr<UAnimSequence> DefeatFall;
+    // Starts on DefeatFall's last (lying) pose and ends standing, so the montage blends out into idle.
+    UPROPERTY() TObjectPtr<UAnimSequence> DefeatGetUp;
     UPROPERTY() TObjectPtr<class UAnimMontage> ActiveFallMontage;
     TWeakObjectPtr<class UAnimInstance> FallAnimator;
     float CachedDownTime = -1.f;
