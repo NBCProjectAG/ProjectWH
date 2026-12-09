@@ -67,7 +67,7 @@ public:
     friend class UWHLichSpearRack;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="마무리 광선 1회 피해 줄",ToolTip="타격 표(DT_WHDamage) 줄. 피해 = 리치 공격력 × 줄 계수")) FName FinaleDamageId=TEXT("Lich_Finale");
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="검은 낙뢰 피해 줄",ToolTip="타격 표(DT_WHDamage) 줄. 피해 = 리치 공격력 × 줄 계수")) FName StormDamageId=TEXT("Lich_Storm");
-    UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="마무리 광선 타격 간격",ClampMin="0.05",Units="s")) float FinaleHitInterval=.35f;
+    UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="발악 광선 타격 간격",ToolTip="발악 패턴에서 맞빔 대상 외 플레이어의 재피격 간격입니다. 일반 검은 비 마무리 광선은 시전당 한 번 적중합니다.",ClampMin="0.05",Units="s")) float FinaleHitInterval=.35f;
     UPROPERTY(EditDefaultsOnly,Category="리치|강화 검은 비",meta=(DisplayName="그로기 지속 시간",Units="s",ClampMin="0.2")) float FinaleGroggySeconds=4.f;
     UPROPERTY(Transient) TObjectPtr<class AWHLichRainFinale> Finale;
     UFUNCTION(BlueprintCallable,Category="리치|검은 비",meta=(DisplayName="검은 비 시전")) bool CastBlackRain(APawn* Target);

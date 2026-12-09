@@ -172,6 +172,7 @@ private:
     UPROPERTY() TObjectPtr<class UWHLichOrbCast> Spell;
     TWeakObjectPtr<APawn> Aim;
     TWeakObjectPtr<class AWHLichMarshHands> MarshHands;
+    TSet<TWeakObjectPtr<ACharacter>> FinaleHitPlayers;
     TMap<TWeakObjectPtr<ACharacter>, float> NextBeamHit;
     TSet<TWeakObjectPtr<ACharacter>> CursedByBeam;
     void ReleaseBeamCurses();

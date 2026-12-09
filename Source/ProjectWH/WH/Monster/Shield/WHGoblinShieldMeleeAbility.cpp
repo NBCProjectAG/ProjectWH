@@ -79,9 +79,15 @@ void UWHGoblinShieldMeleeAbility::TickRush()
     // 플레이어에 막힌 경우는 방패로 계속 압박하지만, 지형 벽을 만났으면 즉시 끝낸다.
     FCollisionQueryParams Query(SCENE_QUERY_STAT(ShieldRushWall),false,M);
     FCollisionObjectQueryParams Objects;Objects.AddObjectTypesToQuery(ECC_WorldStatic);Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
-    FHitResult Hit;const FVector Start=M->GetActorLocation();
-    if(GetWorld()->SweepSingleByObjectType(Hit,Start,Start+M->GetActorForwardVector()*20.f,FQuat::Identity,Objects,
-        FCollisionShape::MakeCapsule(M->GetCapsuleComponent()->GetScaledCapsuleRadius(),FMath::Max(M->GetCapsuleComponent()->GetScaledCapsuleRadius(),M->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()-8.f)),Query))
+    TArray<FHitResult> Hits;
+    const FVector Start=M->GetActorLocation();
+    GetWorld()->SweepMultiByObjectType(Hits,Start,Start+M->GetActorForwardVector()*20.f,FQuat::Identity,Objects,
+        FCollisionShape::MakeCapsule(M->GetCapsuleComponent()->GetScaledCapsuleRadius(),FMath::Max(M->GetCapsuleComponent()->GetScaledCapsuleRadius(),M->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()-8.f)),Query);
+    if (Hits.ContainsByPredicate([](const FHitResult& Hit)
+    {
+        return Hit.GetComponent() && !Cast<APawn>(Hit.GetActor()) &&
+            Hit.GetComponent()->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block;
+    }))
         EndAbility(CurrentSpecHandle,CurrentActorInfo,CurrentActivationInfo,true,false);
 }
 void UWHGoblinShieldMeleeAbility::OnRushHit(const FHitResult& Hit)

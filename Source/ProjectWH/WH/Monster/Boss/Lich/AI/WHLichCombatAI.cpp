@@ -55,7 +55,8 @@ bool UWHLichCombatAI::GetArenaGroundCenter(FVector& GroundCenter) const
     GetWorld()->LineTraceMultiByObjectType(Hits, Center + Up * HalfHeight, Center - Up * (HalfHeight + 10.f), GroundObjects, Query);
     for (const FHitResult& Hit : Hits)
     {
-        if (Hit.ImpactPoint.Z > Center.Z + Character->GetCharacterMovement()->MaxStepHeight ||
+        if (!Hit.GetComponent() || Hit.GetComponent()->GetCollisionResponseToChannel(ECC_Pawn) != ECR_Block ||
+            Hit.ImpactPoint.Z > Center.Z + Character->GetCharacterMovement()->MaxStepHeight ||
             !Character->GetCharacterMovement()->IsWalkable(Hit)) continue;
         GroundCenter = Hit.ImpactPoint;
         return true;

@@ -498,10 +498,10 @@ void AWHLichSpear::Tick(float Dt)
             if (HasAuthority())
             {
                 FCollisionQueryParams Q(SCENE_QUERY_STAT(LichSpearHit),false,GetOwner());Q.AddIgnoredActor(this);
-                FCollisionObjectQueryParams Objects;Objects.AddObjectTypesToQuery(ECC_Pawn);
-                Objects.AddObjectTypesToQuery(ECC_WorldStatic);Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+                // The room's overlap volume contains the launch point. Only blocking projectile hits stop the spear.
+                static const FName ProjectileProfile(TEXT("Projectile"));
                 FHitResult Hit;
-                if (GetWorld()->SweepSingleByObjectType(Hit,GetActorLocation(),Next,FQuat::Identity,Objects,FCollisionShape::MakeSphere(Settings->HitRadius),Q))
+                if (GetWorld()->SweepSingleByProfile(Hit,GetActorLocation(),Next,FQuat::Identity,ProjectileProfile,FCollisionShape::MakeSphere(Settings->HitRadius),Q))
                 {Strike(Hit,Settings->DamageId);Destroy();return;}
             }
             SetActorLocation(Next);
