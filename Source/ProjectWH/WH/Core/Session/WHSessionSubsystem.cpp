@@ -388,7 +388,7 @@ void UWHSessionSubsystem::TravelToRunServer(const TArray<FString>& InRunServerUR
 	}
 }
 
-bool UWHSessionSubsystem::StartSoloRun()
+bool UWHSessionSubsystem::StartSoloRun(int32 Seed)
 {
 	const TSoftObjectPtr<UWorld>& SoloRunMap = GetDefault<AWHLobbyGameMode>()->GetSoloRunMap();
 	if (SoloRunMap.IsNull())
@@ -406,9 +406,9 @@ bool UWHSessionSubsystem::StartSoloRun()
 	{
 		URL += FString::Printf(TEXT("?PartyHeroes=%s"), *HeroId.PrimaryAssetName.ToString());
 	}
-	if (CustomRunSeed >= 0)
+	if (Seed >= 0)
 	{
-		URL += FString::Printf(TEXT("?Seed=%d"), CustomRunSeed);
+		URL += FString::Printf(TEXT("?Seed=%d"), Seed);
 	}
 	URL += TEXT("?Slot=0");
 
