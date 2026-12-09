@@ -1,4 +1,5 @@
 #include "WHSuicideZombieDeathComponent.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "WH/Combat/WHDamageTypes.h"
@@ -141,13 +142,19 @@ void UWHSuicideZombieDeathComponent::DrawWarning(float Progress)
 {
     if (!WarningMaterial) return;
     // 바닥에 수직 투영한다. 시체가 밀리거나 뛰어들다 막히면 중심도 따라간다.
-    FHitResult Floor;
+    TArray<FHitResult> Hits;
     const FVector Start = Warning.Center + FVector(0,0,30);
     FCollisionObjectQueryParams Ground(ECC_WorldStatic);
     // 움직이는 바닥도 경고 원을 받을 수 있게 같이 검사한다.
     Ground.AddObjectTypesToQuery(ECC_WorldDynamic);
     FCollisionQueryParams Params(SCENE_QUERY_STAT(ZombieWarningGround),false,GetOwner());
-    if (!GetWorld()->LineTraceSingleByObjectType(Floor,Start,Start-FVector(0,0,2500),Ground,Params))
+    GetWorld()->LineTraceMultiByObjectType(Hits,Start,Start-FVector(0,0,2500),Ground,Params);
+    const FHitResult* Floor = Hits.FindByPredicate([](const FHitResult& Hit)
+    {
+        return Hit.GetComponent() && !Cast<APawn>(Hit.GetActor()) && Hit.ImpactNormal.Z > 0.f &&
+            Hit.GetComponent()->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block;
+    });
+    if (!Floor)
     {
         if (WarningCircle) WarningCircle->SetVisibility(false);
         return;
@@ -161,7 +168,7 @@ void UWHSuicideZombieDeathComponent::DrawWarning(float Progress)
     }
     const float Size = FMath::Max(.1f, Warning.Radius * Progress);
     WarningCircle->DecalSize = FVector(25.f,Size,Size);
-    WarningCircle->SetWorldLocationAndRotation(Floor.ImpactPoint,FRotator(-90,0,0));
+    WarningCircle->SetWorldLocationAndRotation(Floor->ImpactPoint,FRotator(-90,0,0));
     WarningCircle->SetVisibility(true);
     WarningCircle->MarkRenderStateDirty();
 }
@@ -239,6 +246,10 @@ void UWHSuicideZombieDeathComponent::OnRep_Exploded()
 {
     if (!bExploded || bVisualPlayed || GetNetMode() == NM_DedicatedServer) return;
     bVisualPlayed = true;
+    if (auto* Audio = GetOwner()->FindComponentByClass<UWHMonsterAudioComponent>())
+    {
+        Audio->PlayLocal(TEXT("DeathExplosion"), ExplosionLocation);
+    }
     Warning.Center = ExplosionLocation;
     if (Warning.Radius > 0.f) DrawWarning(1.f);
     if (WarningCircle)

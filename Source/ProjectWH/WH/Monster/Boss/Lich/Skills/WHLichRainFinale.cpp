@@ -1266,8 +1266,23 @@ void AWHLichRainFinale::UpdateAuthority(float Age)
             FHitResult Cover;
             if (bLastStand && TraceBeamCover(*this, FireOrigin, B, Cover)) continue;
             if (CursedByBeam.Contains(P)) StillInBeam.Add(P);
-            if (Age < NextBeamHit.FindRef(P)) continue;
-            NextBeamHit.Add(P, Age + FMath::Max(.05f, Spell->FinaleHitInterval));
+            if (bLastStand)
+            {
+                if (Age < NextBeamHit.FindRef(P)) continue;
+                NextBeamHit.Add(P, Age + FMath::Max(.05f, Spell->FinaleHitInterval));
+            }
+            else
+            {
+                constexpr float SidePushSpeed = 180.f; // cm/s
+                FVector Side = FVector::CrossProduct(FVector::UpVector, Path).GetSafeNormal2D();
+                if (Side.IsNearlyZero())
+                    Side = (P->GetActorLocation() - FireOrigin).GetSafeNormal2D(UE_SMALL_NUMBER, FVector::RightVector);
+                if (FVector::DotProduct(P->GetActorLocation() - FireOrigin, Side) < 0.f)
+                    Side *= -1.f;
+                P->AddActorWorldOffset(Side * SidePushSpeed * GetWorld()->GetDeltaSeconds(), true);
+                if (FinaleHitPlayers.Contains(P)) continue;
+                FinaleHitPlayers.Add(P);
+            }
             if (!StillInBeam.Contains(P))
             {
                 const auto& Rain = *Spell->Rain;
