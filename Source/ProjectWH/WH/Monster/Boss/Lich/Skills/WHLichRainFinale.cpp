@@ -1,4 +1,5 @@
 #include "WHLichRainFinale.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WHLichCastingSeal.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/LocalPlayer.h"
@@ -718,7 +719,9 @@ void AWHLichRainFinale::ResolveCounterVictory()
     auto* Boss = Cast<AWHMonsterCharacterBase>(GetOwner());
     if (IsValid(Boss) && !Boss->IsDead())
         if (auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Boss))
+        {
             ASC->SetNumericAttributeBase(UWHCharacterAttributeSet::GetHealthAttribute(), 0.f);
+        }
 }
 
 void AWHLichRainFinale::WaitForDuelTarget(float Age)
@@ -1031,6 +1034,7 @@ void AWHLichRainFinale::UpdateCounterBeam(const TArray<ACharacter*>& Players)
     if (!bCounterWon && Duel->Taps >= AWHLichBeamDuel::Required && DuelStrideClock(Age) >= 2.88f)
     {
         bCounterWon=true;
+        UWHMonsterAudioComponent::Emit(GetOwner(), TEXT("FinalFarewell"), GetOwner()->GetActorLocation());
         WinShotAge=Age;
         ForceNetUpdate();
     }
@@ -1184,6 +1188,7 @@ void AWHLichRainFinale::UpdateAuthority(float Age)
         }
         Aim = Visible;
         RainSeconds = Age + Warn;
+        UWHMonsterAudioComponent::Emit(GetOwner(), TEXT("DuelAim"), GetOwner()->GetActorLocation());
         Beat = ELichRainBeat::Aim;
         ForceNetUpdate();
     }
@@ -1218,6 +1223,7 @@ void AWHLichRainFinale::UpdateAuthority(float Age)
             }
             if (!Duel) { WaitForDuelTarget(Age); return; }
             DuelPoseTarget=CounterCaster;
+            UWHMonsterAudioComponent::Emit(GetOwner(), TEXT("DuelFire"), GetOwner()->GetActorLocation());
         }
         ForceNetUpdate();
     }
