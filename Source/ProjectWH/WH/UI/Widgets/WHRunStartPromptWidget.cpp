@@ -3,11 +3,15 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/EditableTextBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
+#include "Components/Spacer.h"
+#include "Components/WidgetSwitcher.h"
+#include "Components/WidgetSwitcherSlot.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -21,6 +25,7 @@
 #include "WH/UI/Core/WHUIManagerSubsystem.h"
 #include "WH/UI/Core/WHUISettings.h"
 #include "WH/UI/Core/WHUISound.h"
+#include "WH/UI/Widgets/WHToggleButton.h"
 
 #define LOCTEXT_NAMESPACE "WHRunStart"
 
@@ -32,6 +37,12 @@ namespace
 	const FLinearColor AccentColor(FColor(0xA8, 0x90, 0x60));
 	const FLinearColor TextColor(FColor(0xDA, 0xD3, 0xC5));
 	const FLinearColor SubTextColor(FColor(0xB8, 0xB0, 0xA2));
+	// 파티 보드 시드 스위치·입력칸 색 (WBP_WHPartyBoard 값 그대로)
+	const FLinearColor SwitchOffColor(0.042311f, 0.036889f, 0.030713f);
+	const FLinearColor KnobOffColor(0.102242f, 0.088656f, 0.072272f);
+	const FLinearColor InputFillColor(0.006049f, 0.005182f, 0.004391f);
+	const FLinearColor InputOutlineColor(0.027321f, 0.024158f, 0.021219f);
+	const FLinearColor InputTextColor(0.701102f, 0.651406f, 0.558340f);
 
 	FSlateFontInfo MakeFont(int32 Size, FName Typeface)
 	{
@@ -110,6 +121,103 @@ void UWHRunStartPromptWidget::BuildLayout()
 		MessageSlot->SetHorizontalAlignment(HAlign_Fill);
 	}
 
+	// 시드 고정 스위치 + 입력칸. 모양은 허브 파티 보드(WBP_WHPartyBoard)의 시드 스위치·입력칸과 같게
+	UVerticalBox* Seed = WidgetTree->ConstructWidget<UVerticalBox>();
+	SeedRow = Seed;
+	if (UVerticalBoxSlot* SeedSlot = Column->AddChildToVerticalBox(Seed))
+	{
+		SeedSlot->SetHorizontalAlignment(HAlign_Fill);
+		SeedSlot->SetPadding(FMargin(0.f, 28.f, 0.f, 0.f));
+	}
+
+	UHorizontalBox* SwitchRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Seed->AddChildToVerticalBox(SwitchRow);
+
+	UTextBlock* SeedLabel = MakeText(WidgetTree, 15, TEXT("Light"), SubTextColor);
+	SeedLabel->SetText(LOCTEXT("FixSeed", "시드 고정"));
+	if (UHorizontalBoxSlot* LabelSlot = SwitchRow->AddChildToHorizontalBox(SeedLabel))
+	{
+		LabelSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	if (UHorizontalBoxSlot* SpacerSlot = SwitchRow->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>()))
+	{
+		SpacerSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	}
+
+	// 스위치: 테두리만 있는 틀(켜면 금색 테두리) 안에서 네모 손잡이가 왼쪽(끔)/오른쪽(켬, 금색)
+	SeedSwitch = WidgetTree->ConstructWidget<UWHToggleButton>();
+	FButtonStyle SwitchStyle = SeedSwitch->GetStyle();
+	const FSlateRoundedBoxBrush SwitchOff(FLinearColor::Transparent, 0.f, SwitchOffColor, 1.f);
+	SwitchStyle.SetNormal(SwitchOff).SetHovered(SwitchOff).SetDisabled(SwitchOff)
+		.SetPressed(FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f, AccentColor, 1.f))
+		.SetNormalPadding(FMargin(0.f)).SetPressedPadding(FMargin(0.f));
+	SeedSwitch->SetStyle(SwitchStyle);
+	WHUISound::ApplyClickSound(SeedSwitch);
+	SeedSwitch->OnClicked.AddDynamic(this, &ThisClass::HandleSeedSwitchClicked);
+	if (UHorizontalBoxSlot* SwitchSlot = SwitchRow->AddChildToHorizontalBox(SeedSwitch))
+	{
+		SwitchSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	USizeBox* SwitchSize = WidgetTree->ConstructWidget<USizeBox>();
+	SwitchSize->SetWidthOverride(66.f);
+	SwitchSize->SetHeightOverride(36.f);
+	SeedSwitch->SetContent(SwitchSize);
+
+	SeedKnob = WidgetTree->ConstructWidget<UWidgetSwitcher>();
+	SwitchSize->SetContent(SeedKnob);
+	for (const bool bOn : { false, true })
+	{
+		USizeBox* KnobSize = WidgetTree->ConstructWidget<USizeBox>();
+		KnobSize->SetWidthOverride(12.f);
+		KnobSize->SetHeightOverride(12.f);
+		UBorder* Knob = WidgetTree->ConstructWidget<UBorder>();
+		Knob->SetBrush(FSlateRoundedBoxBrush(bOn ? AccentColor : KnobOffColor, 0.f));
+		KnobSize->SetContent(Knob);
+		if (UWidgetSwitcherSlot* KnobSlot = Cast<UWidgetSwitcherSlot>(SeedKnob->AddChild(KnobSize)))
+		{
+			KnobSlot->SetHorizontalAlignment(bOn ? HAlign_Right : HAlign_Left);
+			KnobSlot->SetVerticalAlignment(VAlign_Center);
+			KnobSlot->SetPadding(bOn ? FMargin(0.f, 0.f, 10.5f, 0.f) : FMargin(10.5f, 0.f, 0.f, 0.f));
+		}
+	}
+
+	// 입력칸 + 안내 (켰을 때만)
+	UVerticalBox* InputArea = WidgetTree->ConstructWidget<UVerticalBox>();
+	SeedInputArea = InputArea;
+	if (UVerticalBoxSlot* AreaSlot = Seed->AddChildToVerticalBox(InputArea))
+	{
+		AreaSlot->SetPadding(FMargin(0.f, 18.f, 0.f, 0.f));
+	}
+
+	USizeBox* InputSize = WidgetTree->ConstructWidget<USizeBox>();
+	InputSize->SetHeightOverride(48.f);
+	InputArea->AddChildToVerticalBox(InputSize);
+
+	SeedInput = WidgetTree->ConstructWidget<UEditableTextBox>();
+	FEditableTextBoxStyle InputStyle = SeedInput->GetWidgetStyle();
+	const FSlateRoundedBoxBrush InputBrush(InputFillColor, 0.f, InputOutlineColor, 1.f);
+	InputStyle.SetBackgroundImageNormal(InputBrush)
+		.SetBackgroundImageHovered(InputBrush)
+		.SetBackgroundImageFocused(InputBrush)
+		.SetBackgroundImageReadOnly(InputBrush)
+		.SetFont(MakeFont(15, TEXT("Light")))
+		.SetForegroundColor(FSlateColor(InputTextColor))
+		.SetFocusedForegroundColor(FSlateColor(InputTextColor))
+		.SetPadding(FMargin(21.f, 0.f));
+	SeedInput->SetWidgetStyle(InputStyle);
+	SeedInput->SetHintText(LOCTEXT("SeedInputHint", "시드 입력"));
+	InputSize->SetContent(SeedInput);
+
+	UTextBlock* SeedHint = MakeText(WidgetTree, 14, TEXT("Light"), SubTextColor);
+	SeedHint->SetJustification(ETextJustify::Left);
+	SeedHint->SetText(LOCTEXT("SeedSameTower", "같은 시드를 입력하면 같은 탑이 생성된다."));
+	if (UVerticalBoxSlot* HintSlot = InputArea->AddChildToVerticalBox(SeedHint))
+	{
+		HintSlot->SetPadding(FMargin(0.f, 15.f, 0.f, 0.f));
+	}
+	SetUseSeed(false);
+
 	UHorizontalBox* Buttons = WidgetTree->ConstructWidget<UHorizontalBox>();
 	if (UVerticalBoxSlot* ButtonsSlot = Column->AddChildToVerticalBox(Buttons))
 	{
@@ -157,6 +265,7 @@ void UWHRunStartPromptWidget::RefreshMode()
 	const UWHRunSaveGame* SaveGame = RunSave ? RunSave->LoadSuspendedRun() : nullptr;
 
 	Mode = SaveGame ? EMode::Resume : EMode::Start;
+	SeedRow->SetVisibility(SaveGame ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	if (SaveGame)
 	{
 		MessageText->SetText(SaveGame->Checkpoint == EWHRunCheckpointType::Bonfire
@@ -195,8 +304,22 @@ void UWHRunStartPromptWidget::HandlePrimaryClicked()
 		return;
 	}
 
+	// 파티 보드와 같은 규칙: 0 이상, int32 범위의 숫자만
+	int32 Seed = -1;
+	if (bUseSeed)
+	{
+		const FString SeedString = SeedInput->GetText().ToString().TrimStartAndEnd();
+		const int64 Parsed = SeedString.IsNumeric() ? FCString::Atoi64(*SeedString) : -1;
+		if (Parsed < 0 || Parsed > MAX_int32)
+		{
+			MessageText->SetText(LOCTEXT("InvalidSeed", "시드는 0 이상의 숫자로 입력해 주세요."));
+			return;
+		}
+		Seed = static_cast<int32>(Parsed);
+	}
+
 	UWHSessionSubsystem* Sessions = GameInstance->GetSubsystem<UWHSessionSubsystem>();
-	if (Sessions && Sessions->StartSoloRun())
+	if (Sessions && Sessions->StartSoloRun(Seed))
 	{
 		ClosePrompt();
 		return;
@@ -218,6 +341,23 @@ void UWHRunStartPromptWidget::HandleSecondaryClicked()
 		return;
 	}
 	ClosePrompt();
+}
+
+void UWHRunStartPromptWidget::HandleSeedSwitchClicked()
+{
+	SetUseSeed(!bUseSeed);
+	if (bUseSeed)
+	{
+		SeedInput->SetKeyboardFocus();
+	}
+}
+
+void UWHRunStartPromptWidget::SetUseSeed(bool bInUseSeed)
+{
+	bUseSeed = bInUseSeed;
+	SeedSwitch->SetPressedLook(bUseSeed);
+	SeedKnob->SetActiveWidgetIndex(bUseSeed ? 1 : 0);
+	SeedInputArea->SetVisibility(bUseSeed ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 }
 
 void UWHRunStartPromptWidget::ClosePrompt()
