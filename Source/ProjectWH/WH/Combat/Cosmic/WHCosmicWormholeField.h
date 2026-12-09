@@ -7,6 +7,7 @@
 
 class AWHCosmicCollapse;
 class UNiagaraComponent;
+class UAudioComponent;
 class UNiagaraSystem;
 class USoundBase;
 
@@ -102,6 +103,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Wormhole|Sound", meta = (ClampMin = "0.1"))
 	float StrikeFallSoundPitchMax = 1.1f;
 
+	/** 타겟이 죽어 마법진이 닫힐 때 아직 울리는 별조각 소리를 이 시간(초)에 걸쳐 끈다 */
+	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Wormhole|Sound", meta = (ClampMin = "0.0", Units = "s"))
+	float StrikeFallSoundFadeOutSeconds = 0.1f;
+
 	/** 타겟마다 하나, 머리 꼭대기에: 조각이 닿을 때마다 터지는 폭발 (같은 User 파라미터로 발마다 반복) */
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Cosmic|Wormhole|VFX")
 	TObjectPtr<UNiagaraSystem> StrikeHitVFX;
@@ -160,6 +165,7 @@ private:
 	{
 		TWeakObjectPtr<UNiagaraComponent> Portal;
 		TWeakObjectPtr<UNiagaraComponent> Hit;
+		TArray<TWeakObjectPtr<UAudioComponent>> FallSounds;
 		FTimerHandle HitStartTimer;
 		FTimerHandle FallSoundTimer;
 		int32 FallSoundsPlayed = 0;
