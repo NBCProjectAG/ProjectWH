@@ -10,6 +10,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/AudioComponent.h"
 #include "WH/Audio/WHMusicSubsystem.h"
+#include "WH/Audio/WHAudioSettings.h"
+#include "WH/Audio/WHAnimNotify_Footstep.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundConcurrency.h"
@@ -324,9 +326,7 @@ AWHLichRainFinale::AWHLichRainFinale()
     ThunderConcurrency->Concurrency.MaxCount = 2;
     ThunderConcurrency->Concurrency.ResolutionRule = EMaxConcurrentResolutionRule::StopOldest;
     ThunderConcurrency->Concurrency.VoiceStealReleaseTime = .22f;
-    static ConstructorHelpers::FObjectFinder<USoundWave> StepSound(TEXT("/Game/WH/Audio/SFX/Footstep/SW_WH_Footstep_RunStop_2"));
     static ConstructorHelpers::FObjectFinder<USoundWave> ImpactSound(TEXT("/Game/WH/Monster/Audio/Lich/SW_LichFlickTuwung0791"));
-    DuelFootfall = StepSound.Object;
     CounterImpact = ImpactSound.Object;
     GatherSound = BeamGather.Object;
     ReleaseSound = BeamRelease.Object;
@@ -908,16 +908,6 @@ void AWHLichRainFinale::RenderImpactBursts(const FVector& End, const FQuat& Basi
 {
     const bool bSurge=bCounterWon && CounterAge()>=CounterWaveTime;
     const bool bFirstSurge=bSurge && !bSurgeBurst;
-    if (StepShotAge >= 0.f)
-    {
-        const float StepAge = DuelStrideClock(DuelShotAge());
-        const uint8 Planted = StepAge >= 2.88f ? 3 : (StepAge >= 1.88f ? 2 : (StepAge >= .88f ? 1 : 0));
-        if (Planted > StepsHeard)
-        {
-            StepsHeard = Planted;
-            UGameplayStatics::PlaySoundAtLocation(this, DuelFootfall, CounterPalm(), Planted == 1 ? .86f : 1.f, Planted == 1 ? 1.03f : .91f);
-        }
-    }
     if (bFirstSurge)
         UGameplayStatics::PlaySoundAtLocation(this, CounterImpact, End, .85f, .93f);
     const uint8 ImpactAccent=FMath::Min<int32>(3, ClashTaps / (AWHLichBeamDuel::Required / 3));
@@ -989,6 +979,57 @@ float AWHLichRainFinale::DuelStrideClock(float Age) const
     return FMath::Clamp(Age - StepShotAge, 0.f, 1.f);
 }
 
+void AWHLichRainFinale::PlayGroundedDuelStep(float StepAge)
+{
+    if (!IsValid(DuelPoseTarget) || GetNetMode() == NM_DedicatedServer) return;
+    auto* Mesh = DuelPoseTarget->GetMesh();
+    if (!Mesh) return;
+    const uint8 Step = StepAge >= 2.65f ? 3 : (StepAge >= 1.65f ? 2 : (StepAge >= .65f ? 1 : 0));
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(DuelFootPlant),false,DuelPoseTarget);
+    Query.AddIgnoredActor(this);
+    float Gap[2] = {MAX_flt, MAX_flt};
+    FVector Contacts[2] = {};
+    for (int32 Side=0; Side<2; ++Side)
+    {
+        const bool Left = Side == 0;
+        const FName Heel = Left ? TEXT("Foot_L") : TEXT("Foot_R");
+        const FName Toe = Left ? TEXT("Toe_L") : TEXT("Toe_R");
+        if (!Mesh->DoesSocketExist(Heel) || !Mesh->DoesSocketExist(Toe)) continue;
+        // Local sole landmarks sampled from the battle mage's shoe mesh.
+        const FVector SolePoints[] = {
+            Mesh->GetSocketTransform(Heel).TransformPosition(FVector(Left ? 1.565 : -1.565,-1.042,-13.886)),
+            Mesh->GetSocketTransform(Toe).TransformPosition(FVector(Left ? 1.802 : -1.802,-.551,-9.490))};
+        for (const FVector& Sole : SolePoints)
+        {
+            FHitResult Hit;
+            if (!GetWorld()->LineTraceSingleByChannel(Hit,Sole+FVector::UpVector*12.f,Sole-FVector::UpVector*35.f,
+                ECC_Visibility,Query) || !DuelPoseTarget->GetCharacterMovement()->IsWalkable(Hit)) continue;
+            const float Height = Sole.Z-Hit.ImpactPoint.Z;
+            if (Height < Gap[Side]) { Gap[Side]=Height; Contacts[Side]=Hit.ImpactPoint; }
+        }
+    }
+    const float Lowest=FMath::Min(Gap[0],Gap[1]);
+    if (Lowest == MAX_flt) return;
+    if (!GroundedMesh.IsValid())
+    {
+        GroundedMesh=Mesh;
+        GroundBaseZ=Mesh->GetRelativeLocation().Z;
+    }
+    const float ParentScale=FMath::Max(.01f,FMath::Abs(Mesh->GetAttachParent()->GetComponentScale().Z));
+    FVector Relative=Mesh->GetRelativeLocation();
+    const float TargetZ=FMath::Clamp(float(Relative.Z)-Lowest/ParentScale,GroundBaseZ-12.f/ParentScale,GroundBaseZ+8.f/ParentScale);
+    Relative.Z=FMath::FInterpTo(float(Relative.Z),TargetZ,GetWorld()->GetDeltaSeconds(),18.f);
+    Mesh->SetRelativeLocation(Relative);
+    const int32 LandingSide = Step == 2 ? 1 : 0;
+    if (Step <= StepsHeard || Gap[LandingSide]>1.5f) return;
+    StepsHeard = Step;
+    const UWHAudioSettings* Audio = GetDefault<UWHAudioSettings>();
+    if (USoundBase* Sound = Audio->GetFootstepSound(EWHFootstepType::Walk))
+        UGameplayStatics::PlaySoundAtLocation(this,Sound,Contacts[LandingSide],FRotator::ZeroRotator,
+            Step == 3 ? 1.22f : 1.10f,1.f,0.f,Audio->GetFootstepAttenuation());
+    UE_LOG(LogTemp, Verbose, TEXT("Lich duel plant %d: sole gap %.2f cm"),Step,Gap[LandingSide]);
+}
+
 void AWHLichRainFinale::UpdateCounterBeam(const TArray<ACharacter*>& Players)
 {
     if (!Duel) return;
@@ -1045,13 +1086,26 @@ void AWHLichRainFinale::UpdateCounterBeam(const TArray<ACharacter*>& Players)
         StepShotAge = Age;
         ForceNetUpdate();
     }
-    // Match the planted foot offset baked into A_DuelRanged01ThreeSteps.
     const float StepAge = DuelStrideClock(Age);
-    const float Stride = StepShotAge < 0.f ? 0.f :
-        FMath::SmoothStep(.08f, .88f, StepAge) + FMath::SmoothStep(1.08f, 1.88f, StepAge) + FMath::SmoothStep(2.08f, 2.88f, StepAge);
-    const float FootTravel = -42.f * Yield + 18.f * Stride;
-    CounterCaster->AddActorWorldOffset(DuelForward*(FootTravel-LastFootTravel),true);
-    LastFootTravel=FootTravel;
+    static const FName TravelCurve(TEXT("DuelPlantTravel"));
+    const float Travel = DuelPush && StepShotAge >= 0.f ? DuelPush->EvaluateCurveData(TravelCurve,
+        FAnimExtractContext(double(DuelPush->GetPlayLength() * StepAge / 3.f))) * CounterCaster->GetMesh()->GetComponentScale().Y : 0.f;
+    const float FootTravel = -42.f * Yield + Travel;
+    if (!FMath::IsNearlyEqual(FootTravel,LastFootTravel))
+    {
+        CounterCaster->AddActorWorldOffset(DuelForward*(FootTravel-LastFootTravel),true);
+        LastFootTravel=FootTravel;
+        // During the clash normal walking floor adjustment is suspended.
+        auto* Move=CounterCaster->GetCharacterMovement();
+        FFindFloorResult Floor;
+        Move->FindFloor(CounterCaster->GetActorLocation(),Floor,false);
+        if (Floor.IsWalkableFloor())
+        {
+            const float Dz=2.15f-Floor.GetDistanceToFloor();
+            if (FMath::Abs(Dz)>.1f && FMath::Abs(Dz)<=Move->MaxStepHeight)
+                CounterCaster->AddActorWorldOffset(FVector::UpVector*Dz,true);
+        }
+    }
     if (bCounterWon)
     {
         constexpr float BreakPoint=.70f;
@@ -1903,6 +1957,13 @@ void AWHLichRainFinale::StopDuelPose()
         Anim->Montage_Stop(.50f,ActiveDuelMontage);
     ActiveDuelMontage=nullptr;
     DuelAnimator.Reset();
+    if (auto* Mesh=GroundedMesh.Get())
+    {
+        FVector Relative=Mesh->GetRelativeLocation();
+        Relative.Z=GroundBaseZ;
+        Mesh->SetRelativeLocation(Relative);
+    }
+    GroundedMesh.Reset();
 }
 
 void AWHLichRainFinale::UpdateDuelPose()
@@ -1911,7 +1972,9 @@ void AWHLichRainFinale::UpdateDuelPose()
     auto* Anim=Mesh ? Mesh->GetAnimInstance() : nullptr;
     UAnimSequence* Clip = nullptr;
     const float ShotAge = DuelShotAge();
-    if (Beat == ELichRainBeat::Fire && ShotAge >= HandLiftStart)
+    constexpr float FollowMidpoint = (BeamFollowStart + BeamImpactTime) * .5f;
+    const bool bCameraPassedPlayer = bCounterWon && CounterAge() >= FollowMidpoint;
+    if (Beat == ELichRainBeat::Fire && ShotAge >= HandLiftStart && !bCameraPassedPlayer)
     {
         Clip = ShotAge < BeamArrival ? DuelRaise.Get() : DuelBrace.Get();
         if (StepShotAge >= 0.f) Clip = DuelPush.Get();
@@ -1921,10 +1984,16 @@ void AWHLichRainFinale::UpdateDuelPose()
         StopDuelPose();
         return;
     }
-    if (Anim==DuelAnimator && ActiveDuelMontage && ActiveDuelMontage->GetFirstAnimReference()==Clip)
+    if (Anim==DuelAnimator && ActiveDuelMontage && Anim->Montage_IsActive(ActiveDuelMontage) && ActiveDuelMontage->GetFirstAnimReference()==Clip)
     {
         if (Clip==DuelPush)
-            Anim->Montage_SetPosition(ActiveDuelMontage, Clip->GetPlayLength() * (DuelStrideClock(ShotAge) / 3.f));
+        {
+            const float Clock = DuelStrideClock(ShotAge);
+            // The montage segment ends at an exclusive boundary. Sample inside it to hold the extended palm.
+            const float LastPoseTime = FMath::Max(0.f, Clip->GetPlayLength() - .001f);
+            Anim->Montage_SetPosition(ActiveDuelMontage, FMath::Min(LastPoseTime, Clip->GetPlayLength() * (Clock / 3.f)));
+            PlayGroundedDuelStep(Clock);
+        }
         return;
     }
     if (Anim!=DuelAnimator) StopDuelPose();
@@ -1935,7 +2004,7 @@ void AWHLichRainFinale::UpdateDuelPose()
         Clip, TEXT("DefaultSlot"), BlendIn, .50f, 1.f, Clip == DuelBrace ? 32 : 1);
     if (Montage)
     {
-        // Each pose hands off to the next beat. Keep the last frame through wall impact.
+        // Each pose hands off to the next beat. Release the final pose once the beam camera has traveled halfway.
         Montage->bEnableAutoBlendOut = false;
         ActiveDuelMontage = Anim->Montage_Play(Montage, Rate) > 0.f ? Montage : nullptr;
         if (ActiveDuelMontage && Clip==DuelPush)

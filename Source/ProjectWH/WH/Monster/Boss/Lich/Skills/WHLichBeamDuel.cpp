@@ -157,26 +157,38 @@ void AWHLichBeamDuel::Tick(float Dt)
     const float Depth=FVector::DotProduct(ToChest,FRotator(0,Yaw,0).Vector());
     const float Pitch=FMath::RadiansToDegrees(FMath::Atan2(ToChest.Z,Depth)+
         FMath::Atan((.30f-.34f*Rise)*TanHalf/(16.f/9.f)));
-    SetActorLocationAndRotation(Cam, FRotator(Pitch + 2.4f * Kick, Yaw, 1.35f * Kick));
-    GetCameraComponent()->SetFieldOfView(Lens);
+    // Begin the dolly as the second foot takes weight; it continues through the
+    // input-gated pause, then finishes with the third plant.
+    const float Stride = Finale->DuelStrideClock(ShotAge);
+    const float SecondPlant = Finale->SecondStepAge >= 0.f
+        ? FMath::SmoothStep(.65f, 1.40f, ShotAge-Finale->SecondStepAge) : 0.f;
+    const float ShoulderBlend = .48f*SecondPlant + .52f*FMath::SmoothStep(2.f,2.84f,Stride);
+    const FVector ShoulderEye = Chest - Axis*122.f + Side*122.f + FVector::UpVector*34.f;
+    const FQuat ShoulderLook = FQuat::Slerp((Chest-ShoulderEye).Rotation().Quaternion(),
+        ((Boss+FVector::UpVector*24.f)-ShoulderEye).Rotation().Quaternion(),.49f);
+    const FQuat WideLook = FRotator(Pitch+2.4f*Kick,Yaw,1.35f*Kick).Quaternion();
+    SetActorLocationAndRotation(FMath::Lerp(Cam,ShoulderEye,ShoulderBlend),
+        FQuat::Slerp(WideLook,ShoulderLook,ShoulderBlend));
+    const float ShotLens=FMath::Lerp(Lens,63.f,ShoulderBlend);
+    GetCameraComponent()->SetFieldOfView(ShotLens);
     const float WonAge=Finale->CounterAge();
-    if (WonAge>=.42f)
+    if (WonAge>=AWHLichRainFinale::BeamFollowStart)
     {
         if (!bFollowingBeam)
         {
             FollowStart=GetActorTransform();
             bFollowingBeam=true;
         }
-        const float Travel=FMath::SmoothStep(.42f,AWHLichRainFinale::BeamImpactTime,WonAge);
+        const float Travel=FMath::SmoothStep(AWHLichRainFinale::BeamFollowStart,AWHLichRainFinale::BeamImpactTime,WonAge);
         const FVector Target=Finale->GetBeamClashPoint();
         const FVector RailEnd=Boss-Axis*210.f+Side*495.f+FVector::UpVector*65.f;
         const FVector Desired=FMath::Lerp(FollowStart.GetLocation(),RailEnd,Travel)+Side*60.f*FMath::Sin(PI*Travel);
         const FVector RailEye=Desired;
         const FQuat Look=(Target-RailEye).Rotation().Quaternion();
-        SetActorLocationAndRotation(RailEye,FQuat::Slerp(FollowStart.GetRotation(),Look,FMath::SmoothStep(.42f,AWHLichRainFinale::BeamImpactTime,WonAge)));
-        GetCameraComponent()->SetFieldOfView(FMath::Lerp(Lens,65.f,Travel));
+        SetActorLocationAndRotation(RailEye,FQuat::Slerp(FollowStart.GetRotation(),Look,FMath::SmoothStep(AWHLichRainFinale::BeamFollowStart,AWHLichRainFinale::BeamImpactTime,WonAge)));
+        GetCameraComponent()->SetFieldOfView(FMath::Lerp(ShotLens,65.f,Travel));
     }
-    const float Track=FMath::SmoothStep(.42f,AWHLichRainFinale::BeamImpactTime,WonAge);
+    const float Track=FMath::SmoothStep(AWHLichRainFinale::BeamFollowStart,AWHLichRainFinale::BeamImpactTime,WonAge);
     // Keep the struck wall visible while removing foreground occluders.
     const FVector ViewSubject=FMath::Lerp(Chest,Finale->GetBeamClashPoint(),Track);
     const FVector Sightline=ViewSubject-GetActorLocation();
