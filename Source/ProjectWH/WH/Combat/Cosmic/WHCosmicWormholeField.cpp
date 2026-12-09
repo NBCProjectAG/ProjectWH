@@ -3,6 +3,7 @@
 #include "WHCosmicStatics.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Components/AudioComponent.h"
 #include "Components/SphereComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraComponent.h"
@@ -137,6 +138,13 @@ void AWHCosmicWormholeField::SyncWormholes()
 			FWormhole& Wormhole = It.Value();
 			GetWorldTimerManager().ClearTimer(Wormhole.HitStartTimer);
 			GetWorldTimerManager().ClearTimer(Wormhole.FallSoundTimer);
+			for (const TWeakObjectPtr<UAudioComponent>& Sound : Wormhole.FallSounds)
+			{
+				if (Sound.IsValid())
+				{
+					Sound->FadeOut(StrikeFallSoundFadeOutSeconds, 0.0f);
+				}
+			}
 			if (Wormhole.Portal.IsValid())
 			{
 				const float PortalAge = GetWorld()->GetTimeSeconds() - Wormhole.PortalStartTime;
@@ -208,8 +216,10 @@ void AWHCosmicWormholeField::SyncWormholes()
 					{
 						return;
 					}
-					UGameplayStatics::PlaySoundAtLocation(this, StrikeFallSound, Found->Portal->GetComponentLocation(), 1.0f,
-						FMath::FRandRange(StrikeFallSoundPitchMin, StrikeFallSoundPitchMax), 0.0f, FieldSoundAttenuation);
+					// 소리가 발 간격보다 길어 여러 개가 겹친다 → 타겟이 죽으면 끌 수 있게 잡아 둔다
+					Found->FallSounds.RemoveAll([](const TWeakObjectPtr<UAudioComponent>& Sound) { return !Sound.IsValid(); });
+					Found->FallSounds.Add(UGameplayStatics::SpawnSoundAtLocation(this, StrikeFallSound, Found->Portal->GetComponentLocation(),
+						FRotator::ZeroRotator, 1.0f, FMath::FRandRange(StrikeFallSoundPitchMin, StrikeFallSoundPitchMax), 0.0f, FieldSoundAttenuation));
 					if (++Found->FallSoundsPlayed >= StrikeCount)
 					{
 						GetWorldTimerManager().ClearTimer(Found->FallSoundTimer);

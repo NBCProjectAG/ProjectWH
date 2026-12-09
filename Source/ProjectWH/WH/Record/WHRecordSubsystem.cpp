@@ -281,11 +281,22 @@ void UWHRecordSubsystem::ApplyStats(const FWHRunResultStruct& Result, const FWHP
 	{
 		SaveGame->AugmentPickCounts.FindOrAdd(NodeId) += 1;
 	}
+	if (SaveGame->MostKilledBy.IsNone())
+	{
+		// 이 값이 생기기 전 저장: 지금까지의 최다로 시작
+		int32 Count;
+		GetMostKilledBy(SaveGame->MostKilledBy, Count);
+	}
 	for (const FGameplayTag& Cause : Local.DeathCauses)
 	{
 		if (Cause.IsValid())
 		{
-			SaveGame->KilledByCounts.FindOrAdd(Cause.GetTagName()) += 1;
+			// 죽은 순서대로 → 횟수가 같으면 나중 것(가장 최근)으로 바뀐다
+			const int32 Count = ++SaveGame->KilledByCounts.FindOrAdd(Cause.GetTagName());
+			if (Count >= SaveGame->KilledByCounts.FindRef(SaveGame->MostKilledBy))
+			{
+				SaveGame->MostKilledBy = Cause.GetTagName();
+			}
 		}
 	}
 }
@@ -476,7 +487,12 @@ bool UWHRecordSubsystem::GetMostKilledBy(FName& OutSpecies, int32& OutCount) con
 {
 	OutSpecies = NAME_None;
 	OutCount = 0;
-	if (SaveGame)
+	if (SaveGame && SaveGame->KilledByCounts.Contains(SaveGame->MostKilledBy))
+	{
+		OutSpecies = SaveGame->MostKilledBy;
+		OutCount = SaveGame->KilledByCounts[OutSpecies];
+	}
+	else if (SaveGame)
 	{
 		for (const TPair<FName, int32>& Killer : SaveGame->KilledByCounts)
 		{
