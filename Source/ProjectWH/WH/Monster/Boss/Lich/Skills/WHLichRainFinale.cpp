@@ -2047,10 +2047,11 @@ void AWHLichRainFinale::UpdateLastStandMusic()
     {
         if (bPlayingChoir)
         {
-            if (IsValid(Score)) Score->FadeOut(.5f, 0.f);
+            constexpr float ReturnToBattleFade = 1.25f;
+            if (IsValid(Score)) Score->FadeOut(ReturnToBattleFade, 0.f, EAudioFaderCurve::SCurve);
             Score = nullptr;
             bPlayingChoir = false;
-            Music->SetDuelMusicGain(1.f, .5f);
+            Music->SetDuelMusicGain(1.f, ReturnToBattleFade);
         }
         return;
     }
@@ -2060,7 +2061,9 @@ void AWHLichRainFinale::UpdateLastStandMusic()
         if (!Score) return;
         const float Fade = FMath::Clamp(BeamArrival - ShotAge, .04f, .72f);
         Score->FadeIn(Fade, .78f, ShotAge);
-        Music->SetDuelMusicGain(0.f, Fade);
+        // A zero AdjustVolume target stops the battle loop. Keep its playhead alive during the QTE.
+        constexpr float BattleUnderChoir = .025f;
+        Music->SetDuelMusicGain(BattleUnderChoir, Fade);
         bPlayingChoir = true;
         bPalmDucked = false;
     }
@@ -2069,6 +2072,7 @@ void AWHLichRainFinale::UpdateLastStandMusic()
     {
         bScoreWon = true;
         Score->AdjustVolume(.8f, 1.f);
+        Music->SetDuelMusicGain(0.f, .8f);
         Music->FinishBossScore(Score);
         return;
     }
