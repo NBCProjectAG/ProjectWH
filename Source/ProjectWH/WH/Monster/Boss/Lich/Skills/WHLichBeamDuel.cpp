@@ -29,6 +29,65 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Styling/CoreStyle.h"
+#include "Blueprint/GameViewportSubsystem.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Containers/Ticker.h"
+
+// Fade the viewport hosts so bindings and individual HUD elements keep their own visibility.
+class FDuelHudMask : public TSharedFromThis<FDuelHudMask>
+{
+public:
+    void Begin(APlayerController& PC)
+    {
+        Owner = &PC;
+        if (auto* Viewport = UGameViewportSubsystem::Get(PC.GetWorld()))
+            Viewport->OnWidgetAdded.AddSP(AsShared(), &FDuelHudMask::Track);
+        TArray<UUserWidget*> Roots;
+        UWidgetBlueprintLibrary::GetAllWidgetsOfClass(&PC, Roots, UUserWidget::StaticClass(), true);
+        for (auto* Root : Roots) Track(Root, nullptr);
+    }
+
+    ~FDuelHudMask() { SetAlpha(1.f); }
+
+    void FollowWhiteout(APlayerCameraManager& Camera)
+    {
+        FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+            [Mask=AsShared(), WeakCamera=TWeakObjectPtr<APlayerCameraManager>(&Camera)](float)
+            {
+                const auto* Cam = WeakCamera.Get();
+                if (!Cam || !Mask->Owner.IsValid() || !Cam->bEnableFading) return false;
+                Mask->SetAlpha(1.f - FMath::Clamp(Cam->FadeAmount, 0.f, 1.f));
+                return Cam->FadeAmount > 0.f;
+            }));
+    }
+
+private:
+    void Track(UWidget* Widget, ULocalPlayer* Player)
+    {
+        const auto* Root = Cast<UUserWidget>(Widget);
+        if (!Owner.IsValid() || !Root || Root->GetWorld() != Owner->GetWorld()) return;
+        if (Player ? Player != Owner->GetLocalPlayer() : Root->GetOwningPlayer() != Owner.Get()) return;
+        const auto Slate = Root->GetCachedWidget();
+        const auto Host = Slate ? Slate->GetParentWidget() : nullptr;
+        if (!Host || Host->GetType() != FName(TEXT("SConstraintCanvas"))) return;
+        const float Original = Host->GetRenderOpacity();
+        Hosts.Emplace(Host, Original);
+        Host->SetRenderOpacity(Original * Alpha);
+    }
+
+    void SetAlpha(float Value)
+    {
+        Alpha = Value;
+        for (const auto& Entry : Hosts)
+            if (auto Host = Entry.Key.Pin()) Host->SetRenderOpacity(Entry.Value * Alpha);
+    }
+
+    TWeakObjectPtr<APlayerController> Owner;
+    TArray<TPair<TWeakPtr<SWidget>, float>> Hosts;
+    float Alpha = 0.f;
+};
 
 AWHLichBeamDuel::AWHLichBeamDuel()
 {
@@ -197,6 +256,8 @@ void AWHLichBeamDuel::Tick(float Dt)
     if (!PreviousView.IsValid())
     {
         PreviousView = PC->GetViewTarget();
+        HudMask = MakeShared<FDuelHudMask>();
+        HudMask->Begin(*PC);
         if (auto* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
         {
             DuelInput = NewObject<UInputMappingContext>(this);
@@ -209,32 +270,46 @@ void AWHLichBeamDuel::Tick(float Dt)
         PC->SetViewTargetWithBlend(this,.12f,VTBlend_EaseInOut,2.f);
         if (auto* Viewport = GetWorld()->GetGameViewport(); Viewport && PC->GetLocalPlayer())
         {
-            static const FSlateRoundedBoxBrush Mouse(FLinearColor(.012f,.012f,.018f,.88f), 8.f,
-                FLinearColor(.82f,.80f,.86f), 1.5f);
-            static const FSlateRoundedBoxBrush Button(FLinearColor::White, FVector4(6.f,0.f,0.f,1.f));
-            Overlay = SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0,0,0,126)
+            static const FSlateRoundedBoxBrush Mouse(FLinearColor(.018f,.018f,.022f,.98f), 9.f,
+                FLinearColor(.95f,.91f,.84f), 2.f);
+            static const FSlateRoundedBoxBrush Button(FLinearColor::White, FVector4(7.f,0.f,0.f,2.f));
+            static const FSlateRoundedBoxBrush Plate(FLinearColor(.014f,.012f,.018f,.90f), 7.f);
+            constexpr float PromptWidth = 148.f;
+            Overlay = SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Bottom)
+                .Padding(0,0,0,126)
             [
-                SNew(SOverlay)
-                + SOverlay::Slot().HAlign(HAlign_Left)[SNew(SBox).WidthOverride(20).HeightOverride(29)
+                SNew(SBox).WidthOverride(PromptWidth).HeightOverride(46.f)
                 [
                     SNew(SOverlay)
-                    + SOverlay::Slot()[SNew(SImage).Image(&Mouse)]
-                    + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(2,2,0,0)
+                    + SOverlay::Slot()[SNew(SImage).Image(&Plate)]
+                    + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(5,0,0,0)
                     [
-                        SNew(SBox).WidthOverride(7.5f).HeightOverride(11)
-                        [SNew(SImage).Image(&Button).ColorAndOpacity_Lambda([this]
-                        {
-                            const float Pulse = .66f + .25f*FMath::Cos(GetWorld()->GetTimeSeconds()*15.f);
-                            return FSlateColor(FLinearColor(1.f,.93f,1.f,bMouseDown ? 1.f : Pulse));
-                        })]
+                        SNew(SBox).WidthOverride(27.f).HeightOverride(38.f)
+                        [
+                            SNew(SOverlay)
+                            + SOverlay::Slot()[SNew(SImage).Image(&Mouse)]
+                            + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(2,2,0,0)
+                            [
+                                SNew(SBox).WidthOverride(11.f).HeightOverride(16.f)
+                                [SNew(SImage).Image(&Button).ColorAndOpacity_Lambda([this]
+                                {
+                                    const float Pulse = .74f + .26f*FMath::Cos(GetWorld()->GetTimeSeconds()*9.f);
+                                    return FSlateColor(bMouseDown ? FLinearColor(1.f,.46f,.055f) :
+                                        FLinearColor(Pulse,.19f*Pulse,.006f));
+                                })]
+                            ]
+                        ]
                     ]
+                    + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(39,0,0,0)
+                    [SNew(STextBlock).Text(NSLOCTEXT("WHLichDuel","TapRepeatedly","연타"))
+                        .Font(FCoreStyle::GetDefaultFontStyle("Bold",19)).ColorAndOpacity(FLinearColor(1.f,.42f,.055f))]
+                    + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(0,0,6,0)
+                    [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",16)).Text_Lambda([this]
+                    {
+                        return FText::AsPercent(ProgressPercent()*.01);
+                    })]
                 ]
-                ]
-                + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(25,0,0,0)
-                [SNew(STextBlock).Text_Lambda([this]
-                {
-                    return FText::AsPercent(ProgressPercent()*.01);
-                })]            ];
+            ];
             Overlay->SetVisibility(EVisibility::Collapsed);
             Viewport->AddViewportWidgetForPlayer(PC->GetLocalPlayer(),Overlay.ToSharedRef(),150);
         }
@@ -343,9 +418,10 @@ void AWHLichBeamDuel::EndPlay(const EEndPlayReason::Type Reason)
             {
                 auto* Camera=PC->PlayerCameraManager.Get();
                 FTimerHandle Settle;
-                GetWorldTimerManager().SetTimer(Settle,FTimerDelegate::CreateWeakLambda(Camera,[Camera]()
+                GetWorldTimerManager().SetTimer(Settle,FTimerDelegate::CreateWeakLambda(Camera,[Camera, Mask=HudMask]()
                 {
                     Camera->StartCameraFade(1.f,0.f,1.15f,FLinearColor::White);
+                    if (Mask) Mask->FollowWhiteout(*Camera);
                 }),.30f,false);
             }
             else PC->PlayerCameraManager->StopCameraFade();
@@ -358,6 +434,7 @@ void AWHLichBeamDuel::EndPlay(const EEndPlayReason::Type Reason)
         if (PreviousView.IsValid() && PC->GetViewTarget()==this)
             PC->SetViewTargetWithBlend(PreviousView.Get(),.25f);
     }
+    HudMask.Reset();
     if (auto* Controller = LockedController.Get()) Controller->SetIgnoreMoveInput(false);
     if (auto* ASC = LockedAbilities.Get()) ASC->UnBlockAbilitiesWithTags(DuelMovementAbilities());
     if (auto* Movement = LockedMovement.Get(); Movement && Movement->MovementMode == MOVE_None)

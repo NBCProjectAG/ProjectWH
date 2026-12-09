@@ -51,4 +51,5 @@ private:
     UPROPERTY() TObjectPtr<class UInputMappingContext> DuelInput;
     TWeakObjectPtr<AActor> PreviousView;
     TSharedPtr<SWidget> Overlay;
+    TSharedPtr<class FDuelHudMask> HudMask;
 };
