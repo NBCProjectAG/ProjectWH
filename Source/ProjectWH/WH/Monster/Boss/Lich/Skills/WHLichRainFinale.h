@@ -120,6 +120,11 @@ private:
     UPROPERTY(Replicated) float ThirdStepAge=-1.f;
     UPROPERTY(Replicated) float SecondStepAge=-1.f;
     UPROPERTY(Replicated) float StepShotAge=-1.f;
+    UPROPERTY() TObjectPtr<USoundWave> EffortA;
+    UPROPERTY() TObjectPtr<USoundWave> EffortB;
+    UPROPERTY() TObjectPtr<USoundWave> ResolveVoice;
+    bool bResolveHeard=false;
+    void PlayDuelVoice(USoundWave* Sound, float Gain, float Offset=0.f) const;
     UPROPERTY(Replicated) float WinShotAge=0.f;
     UPROPERTY(Replicated) bool bCounterWon=false;
     UPROPERTY(Replicated) TObjectPtr<ACharacter> DuelPoseTarget;

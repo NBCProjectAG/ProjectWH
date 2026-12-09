@@ -273,6 +273,12 @@ AWHLichRainFinale::AWHLichRainFinale()
     static ConstructorHelpers::FObjectFinder<UAnimSequence> Raise(TEXT("/Game/WH/Monster/BP/Anima/Lich/Duel/A_DuelRanged01Raise"));
     static ConstructorHelpers::FObjectFinder<UAnimSequence> Brace(TEXT("/Game/WH/Monster/BP/Anima/Lich/Duel/A_DuelRanged01Hold"));
     static ConstructorHelpers::FObjectFinder<UAnimSequence> Push(TEXT("/Game/WH/Monster/BP/Anima/Lich/Duel/A_DuelRanged01ThreeSteps"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> GruntA(TEXT("/Game/WH/Monster/Audio/Lich/DuelPlayer/SW_DuelPlayerEffortA"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> GruntB(TEXT("/Game/WH/Monster/Audio/Lich/DuelPlayer/SW_DuelPlayerEffortB"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> Resolve(TEXT("/Game/WH/Monster/Audio/Lich/DuelPlayer/SW_DuelPlayerResolve"));
+    EffortA=GruntA.Object;
+    EffortB=GruntB.Object;
+    ResolveVoice=Resolve.Object;
     DuelRaise=Raise.Object; DuelBrace=Brace.Object; DuelPush=Push.Object;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
     static ConstructorHelpers::FObjectFinder<USoundWave> Choir(TEXT("/Game/WH/Monster/Audio/Lich/Music/SW_Lich_EpicDuelChoir"));
@@ -979,6 +985,16 @@ float AWHLichRainFinale::DuelStrideClock(float Age) const
     return FMath::Clamp(Age - StepShotAge, 0.f, 1.f);
 }
 
+void AWHLichRainFinale::PlayDuelVoice(USoundWave* Sound, float Gain, float Offset) const
+{
+    if (!IsValid(DuelPoseTarget) || !Sound || GetNetMode()==NM_DedicatedServer) return;
+    if (DuelPoseTarget->IsLocallyControlled())
+        UGameplayStatics::PlaySound2D(this, Sound, Gain, 1.f, Offset);
+    else
+        UGameplayStatics::PlaySoundAtLocation(this, Sound, DuelPoseTarget->GetPawnViewLocation(),
+            FRotator::ZeroRotator, Gain, 1.f, Offset, GetDefault<UWHAudioSettings>()->GetFootstepAttenuation());
+}
+
 void AWHLichRainFinale::PlayGroundedDuelStep(float StepAge)
 {
     if (!IsValid(DuelPoseTarget) || GetNetMode() == NM_DedicatedServer) return;
@@ -1023,6 +1039,7 @@ void AWHLichRainFinale::PlayGroundedDuelStep(float StepAge)
     const int32 LandingSide = Step == 2 ? 1 : 0;
     if (Step <= StepsHeard || Gap[LandingSide]>1.5f) return;
     StepsHeard = Step;
+    PlayDuelVoice(Step == 2 ? EffortB.Get() : EffortA.Get(), Step == 3 ? 1.35f : 1.2f);
     const UWHAudioSettings* Audio = GetDefault<UWHAudioSettings>();
     if (USoundBase* Sound = Audio->GetFootstepSound(EWHFootstepType::Walk))
         UGameplayStatics::PlaySoundAtLocation(this,Sound,Contacts[LandingSide],FRotator::ZeroRotator,
@@ -1972,6 +1989,12 @@ void AWHLichRainFinale::UpdateDuelPose()
     auto* Anim=Mesh ? Mesh->GetAnimInstance() : nullptr;
     UAnimSequence* Clip = nullptr;
     const float ShotAge = DuelShotAge();
+    if (!bResolveHeard && bCounterWon && ResolveVoice && IsValid(DuelPoseTarget))
+    {
+        const float Offset = CounterAge();
+        if (Offset < ResolveVoice->Duration) PlayDuelVoice(ResolveVoice, 1.25f, Offset);
+        bResolveHeard = true;
+    }
     constexpr float FollowMidpoint = (BeamFollowStart + BeamImpactTime) * .5f;
     const bool bCameraPassedPlayer = bCounterWon && CounterAge() >= FollowMidpoint;
     if (Beat == ELichRainBeat::Fire && ShotAge >= HandLiftStart && !bCameraPassedPlayer)
