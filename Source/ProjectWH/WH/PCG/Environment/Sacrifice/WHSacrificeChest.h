@@ -19,6 +19,7 @@ public:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void BeginPlay() override;
 	void MarkOpened(APlayerState* Player);
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USceneComponent> SceneRoot;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USceneComponent> VisualRoot;
@@ -26,6 +27,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USceneComponent> LidHinge;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> LidMesh;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UWHSacrificeChestInteractionComponent> Interaction;
+	/** 열기 전 평소 발광 + 열 때 빛줄기 연출 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class UWHChestGlowComponent> Glow;
 	UPROPERTY(BlueprintReadOnly, Replicated) TObjectPtr<UWHRoomSacrificeComponent> Ritual;
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_OpenedPlayers) TArray<TObjectPtr<APlayerState>> OpenedPlayers;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ritual|Chest") TObjectPtr<UStaticMesh> ClosedBaseMesh;
@@ -39,5 +42,6 @@ private:
 	UFUNCTION() void OnRep_OpenedPlayers();
 	void UpdateOpenedVisual();
 	bool bLocalOpened = false;
+	bool bLocalGlow = false;
 	float CurrentLidAngle = 0.f;
 };

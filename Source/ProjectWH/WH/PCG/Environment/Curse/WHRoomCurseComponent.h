@@ -23,7 +23,7 @@ class UWHRoomMonsterSpawnerComponent;
 
 UENUM(BlueprintType) enum class EWHCurseRoomState : uint8 { Waiting, Preparing, Intro, Combat, Completing, Cleared, ConfigurationError };
 UENUM(BlueprintType) enum class EWHCurseRole : uint8 { Shaman, Escort, Archer, Goblin };
-UENUM(BlueprintType) enum class EWHCurseKind : uint8 { Slow, AttackDown, DefenseDown, BasicSeal, Skill1Seal, Skill2Seal, PotionBlocked, ReverseMovement, DashSeal };
+UENUM(BlueprintType) enum class EWHCurseKind : uint8 { Slow, AttackDown, DefenseDown, BasicSeal, Skill1Seal, Skill2Seal, PotionBlocked, ReverseForwardBack, DashSeal, ReverseLeftRight };
 
 /** A source actor and an existing room spawner. New encounters install no summon bindings. */
 USTRUCT(BlueprintType)
@@ -139,7 +139,7 @@ public:
     UWHCurseIntroWidget(const FObjectInitializer& ObjectInitializer);
     void PresentCurses(const FText& Heading, const TArray<FWHCursePresentationStruct>& Entries);
     /** 안내창 전체 크기 배율(글자·아이콘·여백). 기본 0.8. */
-    static constexpr float PanelScale = .8f;
+    static constexpr float PanelScale = .56f; // 0.8에서 30% 축소
 protected:
     virtual void NativeOnInitialized() override;
     /** 튜토리얼 목표창(WBP_WHTutorialObjective)과 같은 바탕·폰트. */

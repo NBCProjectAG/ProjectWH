@@ -26,8 +26,9 @@ UCLASS() class PROJECTWH_API UWHCurseDashSealEffect : public UWHCurseEffect { GE
 /** Item use (WHItemUseComponent) rejects items whose BlockedOwnerTags match these states: healing potions only / every potion. */
 UCLASS() class PROJECTWH_API UWHCursePotionBlockEffect : public UWHCurseEffect { GENERATED_BODY() public: UWHCursePotionBlockEffect(); };
 UCLASS() class PROJECTWH_API UWHCurseAllPotionBlockEffect : public UWHCurseEffect { GENERATED_BODY() public: UWHCurseAllPotionBlockEffect(); };
-/** The room adds a reversed movement mapping on the owning client while this state is present. */
-UCLASS() class PROJECTWH_API UWHCurseReverseMovementEffect : public UWHCurseEffect { GENERATED_BODY() public: UWHCurseReverseMovementEffect(); };
+/** The room adds a reversed movement mapping on the owning client while this state is present: forward/back (Y) / left/right (X). */
+UCLASS() class PROJECTWH_API UWHCurseReverseForwardBackEffect : public UWHCurseEffect { GENERATED_BODY() public: UWHCurseReverseForwardBackEffect(); };
+UCLASS() class PROJECTWH_API UWHCurseReverseLeftRightEffect : public UWHCurseEffect { GENERATED_BODY() public: UWHCurseReverseLeftRightEffect(); };
 UCLASS() class PROJECTWH_API UWHCurseProtectionEffect : public UWHCurseEffect { GENERATED_BODY() public: UWHCurseProtectionEffect(); };
 UCLASS() class PROJECTWH_API UWHCurseFullProtectionEffect : public UWHCurseEffect { GENERATED_BODY() public: UWHCurseFullProtectionEffect(); };
 UCLASS() class PROJECTWH_API UWHCurseArcherEnrageEffect : public UWHCurseEffect { GENERATED_BODY() public: UWHCurseArcherEnrageEffect(); };

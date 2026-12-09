@@ -7,6 +7,7 @@
 #include "GameFramework/PlayerState.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
+#include "WH/Interaction/WHChestGlowComponent.h"
 
 AWHSacrificeChest::AWHSacrificeChest()
 {
@@ -40,6 +41,13 @@ AWHSacrificeChest::AWHSacrificeChest()
 	LidMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	LidMesh->SetReceivesDecals(false);
 	Interaction = CreateDefaultSubobject<UWHSacrificeChestInteractionComponent>(TEXT("Interaction"));
+	Glow = CreateDefaultSubobject<UWHChestGlowComponent>(TEXT("Glow"));
+}
+
+void AWHSacrificeChest::BeginPlay()
+{
+	Super::BeginPlay();
+	UpdateOpenedVisual();
 }
 
 void AWHSacrificeChest::OnConstruction(const FTransform& Transform)
@@ -81,9 +89,13 @@ void AWHSacrificeChest::UpdateOpenedVisual()
 		const APlayerController* PC=It->Get();
 		if (PC && PC->IsLocalController() && OpenedPlayers.Contains(PC->PlayerState)) { bOpened=true;break; }
 	}
+	// 내가 아직 안 연 상자만 빛난다(개인 몫이라 화면마다 다름)
+	const bool bGlow=!bOpened;
+	if (HasActorBegunPlay() && bGlow!=bLocalGlow) { bLocalGlow=bGlow; Glow->SetIdleGlow(Mesh,LidMesh,bGlow); }
 	if (bOpened==bLocalOpened) return;
 	bLocalOpened=bOpened;
 	OnLocalOpenedChanged(bOpened);
+	if (bOpened && HasActorBegunPlay()) Glow->PlayOpenBurst(Mesh);
 }
 
 void AWHSacrificeChest::SetRitual(UWHRoomSacrificeComponent* InRitual)
