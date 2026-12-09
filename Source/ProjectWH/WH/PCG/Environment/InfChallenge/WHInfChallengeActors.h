@@ -80,6 +80,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> Lid;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UBoxComponent> InteractionBounds;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UWHInfChestLootComponent> Loot;
+	/** 열기 전 평소 발광(테두리 빛 + 약한 조명) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class UWHChestGlowComponent> Glow;
 	UPROPERTY(BlueprintReadOnly, Replicated) TArray<TObjectPtr<APlayerState>> EligiblePlayers;
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Visual) TArray<TObjectPtr<APlayerState>> OpenedPlayers;
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Visual) FName RewardGrade;
@@ -103,6 +105,7 @@ private:
 	float OpenGlowAge = 0.f;
 	float CurrentLidAngle = 0.f;
 	bool bLocalOpened = false;
+	bool bLocalGlow = false;
 	FName LocalGrade;
 	UPROPERTY(Transient) TObjectPtr<class UNiagaraComponent> RewardEffect;
 };

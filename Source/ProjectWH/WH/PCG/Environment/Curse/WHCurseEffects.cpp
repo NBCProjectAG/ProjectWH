@@ -14,7 +14,8 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseSkill2, "State.Room.Curse.Blue.Skill2Seal
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseDash, "State.Room.Curse.Blue.DashSeal");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseHealingPotion, "State.Room.Curse.Blue.PotionBlocked.Healing");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseAllPotion, "State.Room.Curse.Blue.PotionBlocked.All");
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseReverse, "State.Room.Curse.Blue.ReverseMovement");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseReverseForwardBack, "State.Room.Curse.Blue.ReverseForwardBack");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_CurseReverseLeftRight, "State.Room.Curse.Blue.ReverseLeftRight");
 
 UWHCurseEffect::UWHCurseEffect()
 {
@@ -64,7 +65,8 @@ UWHCurseSkill2SealEffect::UWHCurseSkill2SealEffect() { ConfigureBlock(TEXT("Abil
 UWHCurseDashSealEffect::UWHCurseDashSealEffect() { ConfigureBlock(TEXT("Ability.Movement.Dash"), TEXT("State.Room.Curse.Blue.DashSeal")); ConfigureIcon(TEXT("DashSeal")); }
 UWHCursePotionBlockEffect::UWHCursePotionBlockEffect() { ConfigureState(TEXT("State.Room.Curse.Blue.PotionBlocked.Healing")); ConfigureIcon(TEXT("PotionBlocked")); }
 UWHCurseAllPotionBlockEffect::UWHCurseAllPotionBlockEffect() { ConfigureState(TEXT("State.Room.Curse.Blue.PotionBlocked.All")); ConfigureIcon(TEXT("PotionBlocked")); }
-UWHCurseReverseMovementEffect::UWHCurseReverseMovementEffect() { ConfigureState(TEXT("State.Room.Curse.Blue.ReverseMovement")); ConfigureIcon(TEXT("ReverseMovement")); }
+UWHCurseReverseForwardBackEffect::UWHCurseReverseForwardBackEffect() { ConfigureState(TEXT("State.Room.Curse.Blue.ReverseForwardBack")); ConfigureIcon(TEXT("ReverseMovement")); }
+UWHCurseReverseLeftRightEffect::UWHCurseReverseLeftRightEffect() { ConfigureState(TEXT("State.Room.Curse.Blue.ReverseLeftRight")); ConfigureIcon(TEXT("ReverseMovement")); }
 UWHCurseProtectionEffect::UWHCurseProtectionEffect() { ConfigureMultiplier(UWHCharacterAttributeSet::GetDamageTakenMultiplierAttribute()); }
 UWHCurseArcherEnrageEffect::UWHCurseArcherEnrageEffect() { ConfigureMultiplier(UWHCharacterAttributeSet::GetAttackPowerAttribute()); }
 UWHCurseFullProtectionEffect::UWHCurseFullProtectionEffect()

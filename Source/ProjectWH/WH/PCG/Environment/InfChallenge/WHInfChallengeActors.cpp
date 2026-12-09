@@ -14,6 +14,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundAttenuation.h"
 #include "UObject/ConstructorHelpers.h"
+#include "WH/Interaction/WHChestGlowComponent.h"
 
 namespace
 {
@@ -120,6 +121,7 @@ AWHInfChallengeChest::AWHInfChallengeChest()
 	InteractionBounds->SetRelativeLocation(FVector(0,0,55)); InteractionBounds->InitBoxExtent(FVector(90,80,65));
 	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly); InteractionBounds->SetCollisionObjectType(ECC_WorldDynamic); InteractionBounds->SetCollisionResponseToAllChannels(ECR_Overlap);
 	Loot=CreateDefaultSubobject<UWHInfChestLootComponent>(TEXT("Loot"));
+	Glow=CreateDefaultSubobject<UWHChestGlowComponent>(TEXT("Glow"));
 }
 void AWHInfChallengeChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -165,6 +167,9 @@ void AWHInfChallengeChest::OnRep_Visual()
 		}
 	}
 	if (RewardEffect) RewardEffect->SetVisibility(!bOpened,true);
+	// 보상이 준비됐고 내가 아직 안 연 상자만 빛난다(개인 몫이라 화면마다 다름)
+	const bool bGlow=!bOpened && !RewardGrade.IsNone();
+	if (HasActorBegunPlay() && bGlow!=bLocalGlow) { bLocalGlow=bGlow; Glow->SetIdleGlow(Mesh,Lid,bGlow); }
 }
 void AWHInfChallengeChest::Tick(float Delta)
 {

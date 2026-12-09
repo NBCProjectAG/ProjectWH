@@ -32,8 +32,8 @@ public:
     /** 아래 진행 줄. Accent는 강조색 문구(빈 문자열이면 숨김). */
     void SetProgress(const FText& Progress, const FText& Accent, const FLinearColor& AccentColor);
 
-    /** 안내창 전체 크기 배율. 저주방 안내창과 같은 0.8. */
-    static constexpr float PanelScale = .8f;
+    /** 안내창 전체 크기 배율. 저주방 안내창과 같은 0.56 (0.8에서 30% 축소). */
+    static constexpr float PanelScale = .56f;
     static constexpr float PanelWidth = 680.f;
 
     UPROPERTY(EditDefaultsOnly, Category="Objective|Style") TObjectPtr<UTexture2D> FrameTexture;

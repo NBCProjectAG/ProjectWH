@@ -14,6 +14,7 @@ class UWHLootComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UPointLightComponent;
+class UWHChestGlowComponent;
 
 /**
  * AWHTreasureChest — PCG 던전에 스폰하는 보물상자.
@@ -51,6 +52,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "WH|Chest|Effects")
 	TObjectPtr<UMaterialInterface> OpenGlowMaterial;
 
+	/** 열기 전 평소 발광(테두리 빛 + 약한 조명). 열리면 꺼진다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Chest|Effects")
+	TObjectPtr<UWHChestGlowComponent> GlowComponent;
+
+	virtual void BeginPlay() override;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WH|Chest")
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
@@ -77,6 +84,7 @@ protected:
 private:
 	void PlayOpenGlow();
 	void UpdateOpenGlow(float DeltaSeconds);
+	void ApplyIdleGlow();
 	UFUNCTION() void OnRep_EscortRewardLocked();
 	UFUNCTION() void OnRep_Opened();
 	UFUNCTION() void OnRep_HingedVisuals();

@@ -42,6 +42,8 @@ struct FWHCurseInputRequestStruct
     UPROPERTY() TSoftObjectPtr<UInputAction> Action;
     UPROPERTY() TSoftObjectPtr<UInputMappingContext> SourceContext;
     UPROPERTY() int32 Priority = 100;
+    UPROPERTY() bool bReverseForwardBack = false;
+    UPROPERTY() bool bReverseLeftRight = false;
     UPROPERTY() bool bReverseSkillTargetingMovement = false;
 };
 
@@ -74,6 +76,9 @@ class PROJECTWH_API UWHCurseMoveInputModifier : public UInputModifier
     GENERATED_BODY()
 public:
     UPROPERTY(Transient) bool bReverseSkillTargetingMovement = false;
+    /** Forward/back = action Y, left/right = action X (AWHCharacter::Input_Move). Not Transient: Enhanced Input duplicates modifiers when it rebuilds mappings. */
+    UPROPERTY() bool bReverseForwardBack = false;
+    UPROPERTY() bool bReverseLeftRight = false;
 protected:
     virtual FInputActionValue ModifyRaw_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime) override;
 };
