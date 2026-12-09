@@ -147,6 +147,7 @@ void UWHLichCombatAI::TickComponent(float DeltaTime, ELevelTick TickType, FActor
     Super::TickComponent(DeltaTime, TickType, TickFunction);
     if (!LifeVessels.IsEmpty() && CastChecked<AWHMonsterCharacterBase>(GetOwner())->IsDead())
         ClearLifeVessels();
+    if (bReaperForm && !bSpentLastStand && !IsChangingPhase() && TryEmergencyLastStand()) return;
     if (SweepStart >= 0.) { UpdateSweep(); return; }
     if (UpdateBlink(GetWorld()->GetTimeSeconds())) return;
     if (bVesselRitual)
@@ -285,8 +286,51 @@ bool UWHLichCombatAI::TryBeginMarshWave(UWHLichDeadWave& Wave)
     return true;
 }
 
+bool UWHLichCombatAI::TryEmergencyLastStand()
+{
+    auto* Boss = Cast<AWHMonsterCharacterBase>(GetOwner());
+    if (!Boss || Boss->IsDead() || !Spells || !IsValid(CombatArena)) return false;
+    const auto* Stats = Boss->GetAbilitySystemComponent()->GetSet<UWHCharacterAttributeSet>();
+    if (!Stats || Stats->GetHealth() <= 0.f || Stats->GetHealth() > LastStandFloor(Stats->GetMaxHealth()) + KINDA_SMALL_NUMBER)
+        return false;
+    FVector Floor;
+    if (!GetArenaGroundCenter(Floor)) return false;
+    const auto Dead = FGameplayTag::RequestGameplayTag(TEXT("State.Debuff.Dead"));
+    for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        APawn* Player = It->Get() ? It->Get()->GetPawn() : nullptr;
+        const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
+        if (!IsValid(Player) || !ASC || ASC->HasMatchingGameplayTag(Dead) || !CombatArena->ContainsLocation(Player->GetActorLocation())) continue;
+        StopCombat();
+        Spells->CancelForPhaseChange();
+        if (Spells->IsHeavyStaggerActive()) Spells->SetHeavyStagger(false, 0.f);
+        if (!Spells->StartLastStand(Player, Floor, true)) return false;
+        if (auto* Controller = Cast<AAIController>(Boss->GetController())) Controller->StopMovement();
+        UWHMonsterAudioComponent::Emit(Boss, TEXT("LastStandStart"), Boss->GetActorLocation());
+        return true;
+    }
+    return false;
+}
+
+float UWHLichCombatAI::LastStandFloor(float MaxHealth) const
+{
+    return bReaperForm && IsValid(CombatArena) && !bFinalDefeat ? MaxHealth * .01f : 0.f;
+}
+
+void UWHLichCombatAI::OnDamagedByField()
+{
+    if (!bReaperForm || bSpentLastStand || bFinalDefeat || IsChangingPhase()) return;
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Now - LastFieldHit < .5) return;
+    LastFieldHit = Now;
+    const double Before = FMath::Max(0., NextRearBlink - Now);
+    NextRearBlink = FMath::Max(Now, NextRearBlink - FieldBlinkReduction);
+    UE_LOG(LogTemp, Verbose, TEXT("Lich field hit: rear blink remaining %.2f -> %.2f"), Before, NextRearBlink - Now);
+}
+
 bool UWHLichCombatAI::Plan()
 {
+    if (bSpentLastStand || bFinalDefeat) return false;
     bRecoveryFlight=false;
     if (IsChangingPhase() || SweepStart >= 0.) return false;
     auto* Boss=Cast<AWHMonsterCharacterBase>(GetOwner());
@@ -355,7 +399,6 @@ bool UWHLichCombatAI::Plan()
             {
                 if (!CombatArena->ContainsLocation(Player->GetActorLocation())) continue;
                 if (!Spells->StartLastStand(Player, Floor)) break;
-                bSpentLastStand = true;
                 UWHMonsterAudioComponent::Emit(GetOwner(), TEXT("LastStandStart"), GetOwner()->GetActorLocation());
                 // StartLastStand already committed this decision. The BT execute task must not replay the previous attack.
                 Target.Reset();
@@ -385,9 +428,10 @@ bool UWHLichCombatAI::Plan()
         const bool CanRain=Rain && Spells->CanUseRain();
         TArray<FEdge,TInlineAllocator<8>> Edges;
         FVector RearSpot;
+        const bool bFieldPressure = Now - LastFieldHit <= 2.;
         if (bReaperForm && CloseSlash && Now>=NextRearBlink && Distance<=RearBlinkRange &&
-            Distance>RisingCutRange && FindRearSpot(*Pawn,RearSpot))
-            Edges.Add({{EAction::RearBlinkSlash},RearBlinkRange,false,false,.07f});
+            (bFieldPressure || Distance>RisingCutRange) && FindRearSpot(*Pawn,RearSpot))
+            Edges.Add({{EAction::RearBlinkSlash},RearBlinkRange,false,false,bFieldPressure ? 0.f : .07f});
         if (bReaperForm && ChargeSlash && ChargeRecovery && Now >= NextCharge && Distance <= ChargeRange)
             Edges.Add({{EAction::ChargedSlash},ChargeRange,false,false,.08f});
         if (bReaperForm && SweepAnimation && Now >= NextSweep && Distance <= 1100.f)
@@ -454,6 +498,7 @@ bool UWHLichCombatAI::Plan()
 }
 void UWHLichCombatAI::Execute()
 {
+    if (bSpentLastStand || bFinalDefeat) return;
     APawn* Pawn=Target.Get();
     if (!Pawn || !Spells || (ActiveSkill && ActiveSkill->IsSkillRunning())) return;
     const double Now=GetWorld()->GetTimeSeconds();

@@ -3,6 +3,8 @@
 
 #include "WHMonsterCharacterBase.h"
 #include "WH/Monster/Boss/Lich/Skills/WHLichOrb.h"
+#include "WH/Monster/Boss/Lich/AI/WHLichCombatAI.h"
+#include "WH/Combat/WHPersistentField.h"
 #include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WH/Monster/Shield/WHGoblinShieldRushComponent.h"
 #include "WHMonsterEquipmentDissolveComponent.h"
@@ -230,6 +232,13 @@ void AWHMonsterCharacterBase::HandleHealthChanged(
     if (Data.NewValue >= Data.OldValue)
     {
         return;
+    }
+
+    if (Data.GEModData && IsLichSpecies(SpeciesTag))
+    {
+        const auto* Field = Cast<AWHPersistentField>(Data.GEModData->EffectSpec.GetContext().GetEffectCauser());
+        if (Field && Field->GetInstigator() && Field->GetInstigator()->IsPlayerControlled())
+            if (auto* AI = FindComponentByClass<UWHLichCombatAI>()) AI->OnDamagedByField();
     }
 
     static const FName HurtEvent(TEXT("Hurt"));

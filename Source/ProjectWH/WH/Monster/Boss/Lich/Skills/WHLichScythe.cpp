@@ -240,7 +240,20 @@ void UWHLichScythe::BeginStrike(APawn& Target)
             return;
         }
         Cast.Origin = Floor.ImpactPoint;
+        FVector Velocity = Target.GetVelocity();
+        Velocity.Z = 0.f;
+        const FVector Lead = (Velocity * FMath::Clamp(SlamLeadSeconds, 0.f, CurrentWarning()+Sweep)).GetClampedToMaxSize(350.f);
+        if (!Lead.IsNearlyZero())
+        {
+            const FVector SightStart = Cast.Origin + FVector::UpVector * 60.f;
+            FHitResult Ahead;
+            if (!GetWorld()->LineTraceTestByChannel(SightStart, SightStart + Lead, ECC_Visibility, Query)
+                && GetWorld()->LineTraceSingleByChannel(Ahead, SightStart + Lead, SightStart + Lead - FVector::UpVector*180.f, ECC_Visibility, Query)
+                && Ahead.ImpactNormal.Z >= .5f && !::Cast<APawn>(Ahead.GetActor()))
+                Cast.Origin = Ahead.ImpactPoint;
+        }
         Cast.Yaw = (Target.GetActorLocation()-GetOwner()->GetActorLocation()).Rotation().Yaw;
+        UE_LOG(LogTemp, Verbose, TEXT("Lich slam: target speed %.1f, lead %.1f cm"), Velocity.Size2D(), FVector::Dist2D(Feet, Cast.Origin));
         NextSlamBand = 0;
     }
     else
