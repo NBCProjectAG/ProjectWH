@@ -24,7 +24,10 @@ FInputActionValue UWHCurseMoveInputModifier::ModifyRaw_Implementation(const UEnh
                 if (IsValid(Target) && Target->IsA<AWHTargetActor_FieldGrid>() && Target->PrimaryPC==PC)
                     return CurrentValue;
     }
-    return CurrentValue * -1.f;
+    FVector Value=CurrentValue.Get<FVector>();
+    if (bReverseLeftRight) Value.X=-Value.X;
+    if (bReverseForwardBack) Value.Y=-Value.Y;
+    return FInputActionValue(CurrentValue.GetValueType(),Value);
 }
 
 UWHGimmickCurseComponent::UWHGimmickCurseComponent()
@@ -71,8 +74,11 @@ bool UWHGimmickCurseComponent::ApplyCurse(AActor* Target,FName CurseId,const FWH
     if (MagnitudeTag.IsValid()) Spec.SetSetByCallerMagnitude(MagnitudeTag,Curse.Multiplier);
     if (Curse.Duration>0.f) Spec.SetDuration(Curse.Duration,true);
     FGameplayTagContainer Granted;Spec.GetAllGrantedTags(Granted);
-    const auto ReverseTag=FGameplayTag::RequestGameplayTag(TEXT("State.Room.Curse.Blue.ReverseMovement"),false);
-    const bool bReverse=ReverseTag.IsValid() && Granted.HasTag(ReverseTag);
+    const auto ForwardBackTag=FGameplayTag::RequestGameplayTag(TEXT("State.Room.Curse.Blue.ReverseForwardBack"),false);
+    const auto LeftRightTag=FGameplayTag::RequestGameplayTag(TEXT("State.Room.Curse.Blue.ReverseLeftRight"),false);
+    const bool bReverseForwardBack=ForwardBackTag.IsValid() && Granted.HasTag(ForwardBackTag);
+    const bool bReverseLeftRight=LeftRightTag.IsValid() && Granted.HasTag(LeftRightTag);
+    const bool bReverse=bReverseForwardBack || bReverseLeftRight;
     if (bReverse && (!Target->GetIsReplicated() || !ReverseMoveAction.LoadSynchronous() || !ReverseMoveSourceContext.LoadSynchronous()))
     {
         UE_LOG(LogWHGimmickCurse,Warning,TEXT("%s: reverse movement needs an input action and mapping context"),*GetNameSafe(GetOwner()));
@@ -94,6 +100,7 @@ bool UWHGimmickCurseComponent::ApplyCurse(AActor* Target,FName CurseId,const FWH
         }
         FWHCurseInputRequestStruct Request;Request.Id=FGuid::NewGuid();
         Request.Action=ReverseMoveAction;Request.SourceContext=ReverseMoveSourceContext;Request.Priority=ReverseMovePriority;
+        Request.bReverseForwardBack=bReverseForwardBack;Request.bReverseLeftRight=bReverseLeftRight;
         Request.bReverseSkillTargetingMovement=Curse.bReverseSkillTargetingMovement;
         Receiver->AddRequest(Request);Entry.InputRequestId=Request.Id;
     }
@@ -177,11 +184,12 @@ void UWHCurseInputReceiverComponent::RefreshInput()
     if (!PC || !PC->IsLocalController() || Requests.IsEmpty()) { ResetInput();return; }
     auto* Subsystem=ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer());
     if (!Subsystem) { ResetInput();return; }
-    const FWHCurseInputRequestStruct* Selected=&Requests[0];bool bReverseTargeting=false;
+    const FWHCurseInputRequestStruct* Selected=&Requests[0];bool bReverseTargeting=false,bReverseForwardBack=false,bReverseLeftRight=false;
     for (const auto& Request:Requests)
     {
         if (Request.Priority>Selected->Priority) Selected=&Request;
         bReverseTargeting|=Request.bReverseSkillTargetingMovement;
+        bReverseForwardBack|=Request.bReverseForwardBack;bReverseLeftRight|=Request.bReverseLeftRight;
     }
     if (LocalSubsystem.Get()!=Subsystem || CachedAction!=Selected->Action.ToSoftObjectPath() || CachedSource!=Selected->SourceContext.ToSoftObjectPath()) ResetInput();
     if (!LocalContext)
@@ -200,7 +208,10 @@ void UWHCurseInputReceiverComponent::RefreshInput()
     bool bPolicyChanged=false;
     for (const auto& Mapping:LocalContext->GetMappings()) for (const auto& Modifier:Mapping.Modifiers)
         if (auto* Policy=Cast<UWHCurseMoveInputModifier>(Modifier))
-        { bPolicyChanged|=Policy->bReverseSkillTargetingMovement!=bReverseTargeting;Policy->bReverseSkillTargetingMovement=bReverseTargeting; }
+        {
+            bPolicyChanged|=Policy->bReverseSkillTargetingMovement!=bReverseTargeting || Policy->bReverseForwardBack!=bReverseForwardBack || Policy->bReverseLeftRight!=bReverseLeftRight;
+            Policy->bReverseSkillTargetingMovement=bReverseTargeting;Policy->bReverseForwardBack=bReverseForwardBack;Policy->bReverseLeftRight=bReverseLeftRight;
+        }
     if (!Subsystem->HasMappingContext(LocalContext))
     {
         FModifyContextOptions Options;Options.bIgnoreAllPressedKeysUntilRelease=false;

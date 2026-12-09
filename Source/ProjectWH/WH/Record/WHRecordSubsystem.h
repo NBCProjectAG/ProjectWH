@@ -78,7 +78,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WH|Record")
 	bool GetMostPickedAugment(FName& OutNodeId, int32& OutCount) const;
 
-	/** 나를 가장 많이 죽인 적 (몬스터 종류 태그 이름). 없으면 false */
+	/** 나를 가장 많이 죽인 적 (몬스터 종류 태그 이름). 횟수가 같으면 가장 최근 것. 없으면 false */
 	UFUNCTION(BlueprintCallable, Category = "WH|Record")
 	bool GetMostKilledBy(FName& OutSpecies, int32& OutCount) const;
 

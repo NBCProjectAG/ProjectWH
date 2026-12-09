@@ -40,6 +40,10 @@ public:
 	UPROPERTY()
 	TMap<FName, int32> KilledByCounts;
 
+	/** 나를 가장 많이 죽인 적. 횟수가 같으면 가장 최근에 나를 죽인 적 */
+	UPROPERTY()
+	FName MostKilledBy;
+
 	UPROPERTY()
 	TMap<FName, int32> ElementPlays;
 

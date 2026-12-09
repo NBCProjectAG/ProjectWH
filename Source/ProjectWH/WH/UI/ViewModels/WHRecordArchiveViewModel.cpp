@@ -581,12 +581,19 @@ void UWHRecordArchiveViewModel::ShowAugmentDetail(FName Id)
 	const FWHCollectionEntryStruct Entry = Records->GetCollectionEntry(EWHCollectionType::Augment, Id);
 
 	FText Kind = Row->IsComboNode() ? LOCTEXT("KindCombo", "융합 마법") : FText::Format(LOCTEXT("KindTier", "단계 강화 {0}"), ArcRoman(Row->Tier));
-	if (Row->IsComboNode() && !Row->PrerequisiteNodeID.IsNone())
+	if (Row->IsComboNode() && Entry.bUnlocked)
 	{
-		if (const FWHAugmentNodeRow* Required = ArcFindAugment(Row->PrerequisiteNodeID))
+		// 얻은 융합 마법만 조건을 보여 준다: 스킬1 n티어 + 스킬2 m티어 (0 = 조건 없음인 칸은 뺀다)
+		TArray<FText> Conditions;
+		if (Row->RequiredSkill1Tier > 0)
 		{
-			Kind = FText::Format(LOCTEXT("KindRequired", "{0} · 필요: {1}"), Kind, Required->DisplayName);
+			Conditions.Add(FText::Format(LOCTEXT("ComboSkill1Tier", "스킬1 {0}티어"), Row->RequiredSkill1Tier));
 		}
+		if (Row->RequiredSkill2Tier > 0)
+		{
+			Conditions.Add(FText::Format(LOCTEXT("ComboSkill2Tier", "스킬2 {0}티어"), Row->RequiredSkill2Tier));
+		}
+		Kind = FText::Format(LOCTEXT("KindComboCondition", "{0} · 조건: {1}"), Kind, FText::Join(LOCTEXT("ComboJoin", " + "), Conditions));
 	}
 
 	TArray<TPair<FText, FText>> Stats;

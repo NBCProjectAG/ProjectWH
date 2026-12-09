@@ -9,13 +9,12 @@
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
-#include "WH/PCG/Environment/Escort/WHCartActor.h"
+#include "WHChestGlowComponent.h"
 
 namespace
 {
 	constexpr float OpenGlowDuration = 1.35f;
 	const FName OpenGlowAgeParameter(TEXT("OpenAge"));
-	constexpr TCHAR StandardChestClassPath[] = TEXT("/Game/WH/Interaction/BP_WHTreasureChest.BP_WHTreasureChest_C");
 }
 
 AWHTreasureChest::AWHTreasureChest()
@@ -44,11 +43,28 @@ AWHTreasureChest::AWHTreasureChest()
 	LidMesh->SetRelativeLocation(FVector(0.f, 30.f, -38.f));
 	LidMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	GlowComponent = CreateDefaultSubobject<UWHChestGlowComponent>(TEXT("GlowComponent"));
+
 	LootComponent = CreateDefaultSubobject<UWHLootComponent>(TEXT("LootComponent"));
 	LootComponent->bLootableFromStart = true;
 	LootComponent->AutoLootRadius = 0.0f;
 	LootComponent->bUseRunSeed = true;
 	LootComponent->InteractionText = NSLOCTEXT("WHChest", "Open", "열기");
+}
+
+void AWHTreasureChest::BeginPlay()
+{
+	Super::BeginPlay();
+	ApplyIdleGlow();
+}
+
+void AWHTreasureChest::ApplyIdleGlow()
+{
+	// 열리기 전까지만 빛난다. BeginPlay 전 복제 콜백에서는 BeginPlay가 맞춘다.
+	if (HasActorBegunPlay() && GlowComponent)
+	{
+		GlowComponent->SetIdleGlow(Mesh, LidMesh, !bOpened);
+	}
 }
 
 void AWHTreasureChest::Tick(float DeltaSeconds)
@@ -73,10 +89,8 @@ void AWHTreasureChest::Tick(float DeltaSeconds)
 
 void AWHTreasureChest::PlayOpenGlow()
 {
-	// The cart owns its reward chest even when it moves the chest to a separate spawn marker.
-	const bool bCartReward = GetOwner() && GetOwner()->IsA<AWHCartActor>();
-	const bool bStandardChest = GetClass()->GetPathName() == StandardChestClassPath;
-	if ((!bCartReward && !bStandardChest) || !OpenGlowMaterial || !OpenGlowPlane || !Mesh->GetStaticMesh())
+	// 모든 보물상자 BP(문 보상 상자 등 포함)에서 재생한다
+	if (OpenGlowInstance || !OpenGlowMaterial || !OpenGlowPlane || !Mesh->GetStaticMesh())
 	{
 		return;
 	}
@@ -164,6 +178,7 @@ void AWHTreasureChest::OnRep_HingedVisuals()
 	if (Mesh && ReplicatedBaseMesh) Mesh->SetStaticMesh(ReplicatedBaseMesh);
 	if (LidMesh) LidMesh->SetStaticMesh(ReplicatedLidMesh);
 	if (bOpened && LidMesh && LidMesh->GetStaticMesh()) SetActorTickEnabled(true);
+	ApplyIdleGlow();
 }
 
 void AWHTreasureChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -200,6 +215,7 @@ void AWHTreasureChest::OnRep_Opened()
 		}
 		PlayOpenGlow();
 	}
+	ApplyIdleGlow();
 }
 
 void AWHTreasureChest::SetEscortRewardLocked(bool bLocked)

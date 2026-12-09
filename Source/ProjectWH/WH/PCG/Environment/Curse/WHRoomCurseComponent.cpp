@@ -328,7 +328,7 @@ bool UWHRoomCurseComponent::ValidateConfiguration(FString& Reason) const
             if (Kind==EWHCurseKind::PotionBlocked && !bBlockHealingPotions && !bBlockAllPotions) continue;
             if (!EffectFor(Kind)) { Reason=TEXT("A group curse has no effect configured");return false; }
             if (Kind==EWHCurseKind::Skill1Seal && !EffectFor(EWHCurseKind::Skill2Seal)) { Reason=TEXT("Skill-slot selection requires both seal effects");return false; }
-            if (Kind==EWHCurseKind::ReverseMovement && (ReverseMoveAction.IsNull() || ReverseMoveSourceContext.IsNull())) { Reason=TEXT("Missing reverse movement input action/context");return false; }
+            if ((Kind==EWHCurseKind::ReverseForwardBack || Kind==EWHCurseKind::ReverseLeftRight) && (ReverseMoveAction.IsNull() || ReverseMoveSourceContext.IsNull())) { Reason=TEXT("Missing reverse movement input action/context");return false; }
         }
     }
     if (ClearPolicy==EWHCurseClearPolicy::RequiredLeadersDead && !bHasClearGroup) { Reason=TEXT("Select a group required for leader-death completion, or another clear policy");return false; }
@@ -673,7 +673,9 @@ FText UWHRoomCurseComponent::Describe(EWHCurseKind Kind,float Reduction) const
     case EWHCurseKind::Skill2Seal:return NSLOCTEXT("WHCurse","Skill2","스킬 2 봉인");
     case EWHCurseKind::DashSeal:return NSLOCTEXT("WHCurse","Dash","대시 사용 불가");
     case EWHCurseKind::PotionBlocked:return bBlockAllPotions?NSLOCTEXT("WHCurse","AllPotion","포션 사용 불가"):NSLOCTEXT("WHCurse","Potion","회복 포션 사용 불가");
-    default:return NSLOCTEXT("WHCurse","Reverse","이동 입력 반전");
+    case EWHCurseKind::ReverseForwardBack:return NSLOCTEXT("WHCurse","ReverseForwardBack","전후 이동 반전");
+    case EWHCurseKind::ReverseLeftRight:return NSLOCTEXT("WHCurse","ReverseLeftRight","좌우 이동 반전");
+    default:return FText::GetEmpty();
     }
 }
 TSubclassOf<UGameplayEffect> UWHRoomCurseComponent::EffectFor(EWHCurseKind Kind) const
