@@ -280,6 +280,8 @@ AWHLichRainFinale::AWHLichRainFinale()
     EffortB=GruntB.Object;
     ResolveVoice=Resolve.Object;
     DuelRaise=Raise.Object; DuelBrace=Brace.Object; DuelPush=Push.Object;
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> DefeatFallAnim(TEXT("/Game/WH/Characters/Heroes/BattleMage/VRM/Animations/Hurt/A_WHBattleMage_Hurt_Heavy_VRM"));
+    DefeatFall=DefeatFallAnim.Object;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
     static ConstructorHelpers::FObjectFinder<USoundWave> Choir(TEXT("/Game/WH/Monster/Audio/Lich/Music/SW_Lich_EpicDuelChoir"));
     MusicChoir = Choir.Object;
@@ -739,7 +741,7 @@ void AWHLichRainFinale::WaitForDuelTarget(float Age)
     LastFootTravel = 0.f;
     ClashTaps = 0;
     TapPressureOffset = 0.f;
-    TapPressureStart = StepShotAge = SecondStepAge = ThirdStepAge = -1.f;
+    LastPressureAge = StepShotAge = SecondStepAge = ThirdStepAge = -1.f;
     Beat = ELichRainBeat::WaitingForTarget;
     NextSightCheck = Age + 1.f;
     ForceNetUpdate();
@@ -750,6 +752,9 @@ void AWHLichRainFinale::BeginDuel(ACharacter* Player)
     auto* PC = Player ? Cast<APlayerController>(Player->GetController()) : nullptr;
     auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
     if (!PC || !ASC) return;
+    // A lingering defeat camera must restore its lock before a new duel takes the player.
+    if (DefeatedDuel.IsValid()) DefeatedDuel->Destroy();
+    DefeatedDuel.Reset();
     FActorSpawnParameters Params;
     Params.Owner = PC;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -782,8 +787,9 @@ void AWHLichRainFinale::RenderCounterStream(const FVector& Hand, const FVector& 
     const FVector Axis=(End-Hand).GetSafeNormal();
     if (ShownClashTaps!=ClashTaps)
     {
+        // Only an accepted tap sends a palm pulse; decay just resyncs the count.
+        if (ClashTaps>ShownClashTaps) PulseStart=Age;
         ShownClashTaps=ClashTaps;
-        PulseStart=Age;
     }
     // Replicated victory time keeps the final pulse in sync with the impact burst.
     const float PulseAge=bCounterWon ? CounterAge() : Age-PulseStart;
@@ -1057,27 +1063,18 @@ void AWHLichRainFinale::UpdateCounterBeam(const TArray<ACharacter*>& Players)
     }
     const float Age=DuelShotAge();
     const float Yield=FMath::SmoothStep(BeamArrival,BraceEnd,Age);
-    constexpr float TapRiseSeconds = .09f;
-    constexpr float HoldSeconds = .35f;
-    constexpr float ReturnSpeed = 32.f; // cm/s before easing
-    if (TapPressureStart >= 0.f)
-    {
-        const float SinceTap = Age - TapPressureStart;
-        const float Rise = FMath::SmoothStep(0.f, TapRiseSeconds, SinceTap);
-        const float ReturnDuration = FMath::Max(.25f, TapPressurePeak / ReturnSpeed);
-        const float Return = FMath::SmoothStep(HoldSeconds, HoldSeconds + ReturnDuration, SinceTap);
-        TapPressureOffset = FMath::Lerp(TapPressureFrom, TapPressurePeak, Rise) * (1.f - Return);
-    }
-    if (Duel->Taps > ClashTaps)
-    {
-        // Preserve any unfinished rise when several accepted inputs arrive in one frame.
-        const bool bStillHolding = TapPressureStart >= 0.f && Age - TapPressureStart <= HoldSeconds;
-        const float Advance = (Duel->Taps - ClashTaps) * AWHLichBeamDuel::CentimetersPerTap;
-        TapPressurePeak = (bStillHolding ? TapPressurePeak : TapPressureOffset) + Advance;
-        TapPressureFrom = TapPressureOffset;
-        TapPressureStart = Age;
-        ClashTaps = Duel->Taps;
-    }
+    constexpr float TapRiseSpeed = 12.f; // exponential rate toward the pushed position
+    const float PressureDt = LastPressureAge >= 0.f ? FMath::Max(0.f, Age - LastPressureAge) : 0.f;
+    LastPressureAge = Age;
+    // The pressure shown at the clash is the duel progress itself: taps push it out,
+    // idle decay on the server pulls both back together.
+    Duel->DecayTaps(PressureDt);
+    ClashTaps = Duel->Taps;
+    const float PressureTarget = ClashTaps * AWHLichBeamDuel::CentimetersPerTap;
+    TapPressureOffset = PressureTarget > TapPressureOffset
+        ? FMath::FInterpTo(TapPressureOffset, PressureTarget, PressureDt, TapRiseSpeed)
+        : FMath::FInterpConstantTo(TapPressureOffset, PressureTarget, PressureDt,
+            AWHLichBeamDuel::DecayTapsPerSecond * AWHLichBeamDuel::CentimetersPerTap);
     if (SecondStepAge < 0.f && StepShotAge >= 0.f && Age-StepShotAge >= 1.15f &&
         Duel->ProgressPercent() >= 53)
     {
@@ -1145,11 +1142,15 @@ void AWHLichRainFinale::UpdateCounterBeam(const TArray<ACharacter*>& Players)
     }
     const FVector Hand=CounterPalm();
     const FVector BeamPath = FVector(FireOrigin) - Hand;
-    constexpr float BracedGap = 7.f;
+    // At 0% the clash stops this far in front of the palm. The lich front is about
+    // StreamRadius*LastStandBeamScale (105 cm) wide, so a closer stop swallows the player.
+    constexpr float BracedGap = 150.f;
+    // Push range is still measured from the palm, so large rooms keep the same visible push.
+    constexpr float PalmGap = 7.f;
     constexpr float HoldingTravel = (AWHLichBeamDuel::Required - 1) * AWHLichBeamDuel::CentimetersPerTap;
     // Show the push early in the struggle, even when the lich casts across a large room.
     const float Effort = FMath::Clamp(TapPressureOffset / HoldingTravel, 0.f, 1.f);
-    const float LaneTravel = FMath::Max(0.f, float(BeamPath.Size()) * .10f - BracedGap);
+    const float LaneTravel = FMath::Max(0.f, float(BeamPath.Size()) * .10f - PalmGap);
     // Thirty sustained taps regain the contact distance seen one second into the clash.
     constexpr float RallyPressure = 30.f * AWHLichBeamDuel::CentimetersPerTap;
     const float RallyDistance = FMath::Lerp(FirstContactDistance, BracedGap, FMath::SmoothStep(BeamArrival, BraceEnd, 1.f));
@@ -1324,7 +1325,21 @@ void AWHLichRainFinale::UpdateAuthority(float Age)
                 ProtectedASC->ApplyModToAttributeUnsafe(Health, EGameplayModOp::Additive, -.9f * Before);
                 UE_LOG(LogTemp, Verbose, TEXT("Beam duel timeout HP %.3f -> %.3f"), Before, ProtectedASC->GetNumericAttribute(Health));
             }
+            // Throw the loser to the burst point; every machine plays the fall from FailedShotAge.
+            DefeatVictim = CounterCaster;
+            DefeatStart = CounterCaster->GetActorLocation();
+            DefeatLanding = FindDefeatLanding(*CounterCaster, Axis);
+            // Hand the camera to the defeat shot instead of tearing it down; EndDuel then skips it.
+            // It also keeps the loser locked until they are back on their feet.
+            if (IsValid(Duel))
+            {
+                Duel->BeginDefeatView(FVector(FireOrigin), FVector(FailedShotHit), DefeatTotalSeconds() + .2f);
+                DefeatedDuel = Duel;
+                Duel = nullptr;
+            }
             WaitForDuelTarget(Age);
+            // Do not aim the next duel while the loser is still down.
+            NextSightCheck = FMath::Max(NextSightCheck, Age + DefeatTotalSeconds() + .3f);
             return;
         }
         if (Duel) UpdateCounterBeam(Players);
@@ -1968,6 +1983,142 @@ void AWHLichRainFinale::RenderChargeSpiral(FVector Tip, FVector Center, FVector 
     ChargeSpiral->MarkRenderStateDirty();
 }
 
+float AWHLichRainFinale::DefeatDownTime()
+{
+    if (CachedDownTime >= 0.f || !DefeatFall) return FMath::Max(0.f, CachedDownTime);
+    const float Length = DefeatFall->GetPlayLength();
+    CachedDownTime = Length * .45f;
+    const USkeleton* Skeleton = DefeatFall->GetSkeleton();
+    if (!Skeleton) return CachedDownTime;
+    // The lying pose is where the hips sit lowest in component space.
+    const FReferenceSkeleton& Ref = Skeleton->GetReferenceSkeleton();
+    int32 Hips = INDEX_NONE;
+    for (const TCHAR* Name : {TEXT("pelvis"), TEXT("J_Bip_C_Hips"), TEXT("hips"), TEXT("Hips")})
+        if ((Hips = Ref.FindBoneIndex(FName(Name))) != INDEX_NONE) break;
+    if (Hips == INDEX_NONE) return CachedDownTime;
+    TArray<int32, TInlineAllocator<8>> Chain;
+    for (int32 Bone = Hips; Bone != INDEX_NONE; Bone = Ref.GetParentIndex(Bone)) Chain.Add(Bone);
+    constexpr int32 Samples = 60;
+    float Lowest = MAX_flt;
+    for (int32 Sample = 0; Sample <= Samples; ++Sample)
+    {
+        const double Time = double(Length) * Sample / Samples;
+        FTransform Component = FTransform::Identity;
+        for (int32 Index = Chain.Num() - 1; Index >= 0; --Index)
+        {
+            FTransform Local;
+            DefeatFall->GetBoneTransform(Local, FSkeletonPoseBoneIndex(Chain[Index]), FAnimExtractContext(Time), false);
+            Component = Local * Component;
+        }
+        if (Component.GetLocation().Z < Lowest)
+        {
+            Lowest = Component.GetLocation().Z;
+            CachedDownTime = float(Time);
+        }
+    }
+    UE_LOG(LogTemp, Verbose, TEXT("Lich duel defeat fall: %.2fs of %.2fs is the lying pose"), CachedDownTime, Length);
+    return CachedDownTime;
+}
+
+float AWHLichRainFinale::DefeatTotalSeconds() const
+{
+    return (DefeatFall ? DefeatFall->GetPlayLength() : 1.f) + DefeatHoldSeconds;
+}
+
+float AWHLichRainFinale::DefeatFlightSeconds() const
+{
+    const float Distance = FVector::Dist2D(FVector(DefeatStart), FVector(DefeatLanding));
+    return FMath::Clamp(Distance / 1600.f, .25f, .55f);
+}
+
+bool AWHLichRainFinale::IsDefeatKnockdown(float Age) const
+{
+    const float Since = Age - FailedShotAge;
+    return FailedShotAge > -50.f && Since >= 0.f && Since < DefeatTotalSeconds();
+}
+
+FVector AWHLichRainFinale::FindDefeatLanding(const ACharacter& Victim, const FVector& Axis) const
+{
+    const FVector Start = Victim.GetActorLocation();
+    const FVector Forward = Axis.GetSafeNormal2D();
+    const float Radius = Victim.GetCapsuleComponent()->GetScaledCapsuleRadius();
+    const FVector Normal = FVector(FailedHitNormal).GetSafeNormal2D();
+    FVector Goal;
+    if (FailedHitNormal.IsNearlyZero())
+        Goal = Start + Forward * FMath::Min(1200.f, float(FVector::Dist2D(Start, FVector(FailedShotHit))));
+    else if (FMath::Abs(FailedHitNormal.Z) > .7f)
+        Goal = FVector(FailedShotHit); // the beam struck the floor
+    else
+        Goal = FVector(FailedShotHit) + Normal * (Radius + 30.f);
+    // Stay inside the encounter footprint and never move toward the lich.
+    const FTransform Frame = GetActorTransform();
+    FVector Local = Frame.InverseTransformPositionNoScale(Goal);
+    const float Margin = Radius + 60.f;
+    Local.X = FMath::Clamp(Local.X, -FMath::Max(0.f, Extent.X - Margin), FMath::Max(0.f, Extent.X - Margin));
+    Local.Y = FMath::Clamp(Local.Y, -FMath::Max(0.f, Extent.Y - Margin), FMath::Max(0.f, Extent.Y - Margin));
+    Goal = Frame.TransformPositionNoScale(Local);
+    if (FVector::DotProduct(Goal - Start, Forward) < 0.f) Goal = Start;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(LichDefeatLanding), false, this);
+    Query.AddIgnoredActor(GetOwner());
+    Query.AddIgnoredActor(&Victim);
+    FHitResult Ground;
+    const float HalfHeight = Victim.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    Goal.Z = GetWorld()->LineTraceSingleByChannel(Ground, FVector(Goal.X, Goal.Y, Start.Z + 300.f),
+        FVector(Goal.X, Goal.Y, Start.Z - 2000.f), ECC_Visibility, Query)
+        ? Ground.ImpactPoint.Z + HalfHeight + 2.f : Start.Z;
+    return Goal;
+}
+
+void AWHLichRainFinale::UpdateDefeatKnockdown(float Age)
+{
+    ACharacter* Victim = DefeatVictim;
+    if (!IsDefeatKnockdown(Age) || !IsValid(Victim) || !DefeatFall)
+    {
+        StopDefeatKnockdown();
+        return;
+    }
+    if (KnockdownShotAge != FailedShotAge)
+    {
+        KnockdownShotAge = FailedShotAge;
+        bKnockdownLanded = false;
+    }
+    const float Since = Age - FailedShotAge;
+    // The server owns the position; the owning client mirrors it so its own view stays smooth.
+    if (!bKnockdownLanded && (HasAuthority() || Victim->IsLocallyControlled()))
+    {
+        const float Flight = FMath::Clamp(Since / DefeatFlightSeconds(), 0.f, 1.f);
+        Victim->SetActorLocation(FMath::Lerp(FVector(DefeatStart), FVector(DefeatLanding), 1.f - FMath::Square(1.f - Flight)));
+        bKnockdownLanded = Flight >= 1.f;
+    }
+    auto* Mesh = Victim->GetMesh();
+    auto* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
+    if (!Anim || !Mesh->GetSkeletalMeshAsset() || DefeatFall->GetSkeleton() != Mesh->GetSkeletalMeshAsset()->GetSkeleton()) return;
+    if (Anim != FallAnimator || !ActiveFallMontage || !Anim->Montage_IsActive(ActiveFallMontage))
+    {
+        StopDefeatKnockdown();
+        auto* Montage = UAnimMontage::CreateSlotAnimationAsDynamicMontage(DefeatFall, TEXT("DefaultSlot"), .08f, .30f, 1.f, 1);
+        if (!Montage) return;
+        Montage->bEnableAutoBlendOut = false;
+        if (Anim->Montage_Play(Montage, 1.f) <= 0.f) return;
+        // Driven by the shared clock below, like the duel push.
+        Anim->Montage_SetPlayRate(Montage, 0.f);
+        ActiveFallMontage = Montage;
+        FallAnimator = Anim;
+    }
+    // Play to the lying pose, hold it, then finish the get-up.
+    const float Down = DefeatDownTime();
+    const float AnimTime = Since < Down ? Since : (Since < Down + DefeatHoldSeconds ? Down : Since - DefeatHoldSeconds);
+    Anim->Montage_SetPosition(ActiveFallMontage, FMath::Min(AnimTime, DefeatFall->GetPlayLength() - .001f));
+}
+
+void AWHLichRainFinale::StopDefeatKnockdown()
+{
+    if (auto* Anim = FallAnimator.Get(); Anim && ActiveFallMontage && Anim->Montage_IsActive(ActiveFallMontage))
+        Anim->Montage_Stop(.30f, ActiveFallMontage);
+    ActiveFallMontage = nullptr;
+    FallAnimator.Reset();
+}
+
 void AWHLichRainFinale::StopDuelPose()
 {
     if (auto* Anim=DuelAnimator.Get(); Anim && ActiveDuelMontage && Anim->Montage_IsActive(ActiveDuelMontage))
@@ -1997,7 +2148,10 @@ void AWHLichRainFinale::UpdateDuelPose()
     }
     constexpr float FollowMidpoint = (BeamFollowStart + BeamImpactTime) * .5f;
     const bool bCameraPassedPlayer = bCounterWon && CounterAge() >= FollowMidpoint;
-    if (Beat == ELichRainBeat::Fire && ShotAge >= HandLiftStart && !bCameraPassedPlayer)
+    // Never restart the duel pose over the defeat fall.
+    const auto* GS = GetWorld()->GetGameState();
+    const bool bKnockedDown = GS && IsDefeatKnockdown(float(GS->GetServerWorldTimeSeconds() - StartTime));
+    if (Beat == ELichRainBeat::Fire && ShotAge >= HandLiftStart && !bCameraPassedPlayer && !bKnockedDown)
     {
         Clip = ShotAge < BeamArrival ? DuelRaise.Get() : DuelBrace.Get();
         if (StepShotAge >= 0.f) Clip = DuelPush.Get();
@@ -2129,6 +2283,7 @@ void AWHLichRainFinale::Tick(float DeltaSeconds)
     UpdatePalmPose(Age);
     if(HasAuthority()) UpdateAuthority(Age);
     if(bLastStand && !IsActorBeingDestroyed()) UpdateDuelPose();
+    if(bLastStand && !IsActorBeingDestroyed()) UpdateDefeatKnockdown(Age);
     if(VictoryDissolveStart < 0.f && !IsActorBeingDestroyed() && GetNetMode()!=NM_DedicatedServer) Render(Age);
 }
 void AWHLichRainFinale::RenderVictoryDissolve(float Elapsed)
@@ -2219,6 +2374,7 @@ void AWHLichRainFinale::EndPlay(const EEndPlayReason::Type Reason)
     }
     if (HasAuthority() && Reason == EEndPlayReason::Destroyed) ResolveCounterVictory();
     StopDuelPose();
+    StopDefeatKnockdown();
     if (bLastStand && DistantRumble.IsValid()) DistantRumble->FadeOut(.2f, 0.f);
     if (Reason == EEndPlayReason::Destroyed && (VictoryDissolveStart < 0.f || !HasAuthority())) ReturnFromPalmPose();
     BeamFlowAudio->Stop();
@@ -2244,6 +2400,9 @@ void AWHLichRainFinale::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
     DOREPLIFETIME(AWHLichRainFinale,bLastStand);
     DOREPLIFETIME(AWHLichRainFinale,CounterCaster);
     DOREPLIFETIME(AWHLichRainFinale,DuelPoseTarget);
+    DOREPLIFETIME(AWHLichRainFinale,DefeatVictim);
+    DOREPLIFETIME(AWHLichRainFinale,DefeatStart);
+    DOREPLIFETIME(AWHLichRainFinale,DefeatLanding);
     DOREPLIFETIME(AWHLichRainFinale,bCounterWon);
     DOREPLIFETIME(AWHLichRainFinale,VictoryDissolveStart);
     DOREPLIFETIME(AWHLichRainFinale,StepShotAge);
