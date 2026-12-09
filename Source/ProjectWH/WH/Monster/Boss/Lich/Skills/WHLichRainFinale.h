@@ -23,6 +23,7 @@ public:
     float DuelShotAge() const;
     float CounterAge() const { return bCounterWon ? FMath::Max(0.f,DuelShotAge()-WinShotAge) : 0.f; }
     static constexpr float BreakthroughTime=.78f;
+    static constexpr float BeamFollowStart=.42f;
     static constexpr float BeamImpactTime=BreakthroughTime+.18f;
     static constexpr float CounterEnd=BeamImpactTime+1.45f;
     bool HasCounterWallImpact() const { return !CounterWallNormal.IsNearlyZero() && CounterAge()>=BeamImpactTime+.45f; }
@@ -191,7 +192,9 @@ private:
     UPROPERTY() TObjectPtr<class UAudioComponent> BeamAudio;
     UPROPERTY() TObjectPtr<class UAudioComponent> BeamFlowAudio;
     uint8 StepsHeard = 0;
-    UPROPERTY() TObjectPtr<class USoundWave> DuelFootfall;
+    TWeakObjectPtr<class USkeletalMeshComponent> GroundedMesh;
+    float GroundBaseZ = 0.f;
+    void PlayGroundedDuelStep(float StepAge);
     UPROPERTY() TObjectPtr<class USoundWave> CounterImpact;
     UPROPERTY() TObjectPtr<class USoundWave> GatherSound;
     UPROPERTY() TObjectPtr<class USoundWave> ReleaseSound;
