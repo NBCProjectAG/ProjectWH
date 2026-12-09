@@ -1,4 +1,5 @@
 #include "WHSuicideZombieDeathComponent.h"
+#include "WH/Monster/Audio/WHMonsterAudioComponent.h"
 #include "WH/Monster/WHMonsterCharacterBase.h"
 #include "WH/Combat/WHCombatStatics.h"
 #include "WH/Combat/WHDamageTypes.h"
@@ -239,6 +240,10 @@ void UWHSuicideZombieDeathComponent::OnRep_Exploded()
 {
     if (!bExploded || bVisualPlayed || GetNetMode() == NM_DedicatedServer) return;
     bVisualPlayed = true;
+    if (auto* Audio = GetOwner()->FindComponentByClass<UWHMonsterAudioComponent>())
+    {
+        Audio->PlayLocal(TEXT("DeathExplosion"), ExplosionLocation);
+    }
     Warning.Center = ExplosionLocation;
     if (Warning.Radius > 0.f) DrawWarning(1.f);
     if (WarningCircle)
